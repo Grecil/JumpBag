@@ -1,0 +1,128 @@
+# Agent (working name)
+
+An open-source AI system administrator for Windows. It knows your PC in detail, turns plain-language requests into verified changes, and can undo every change it makes.
+
+Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
+
+> **Status: phase 2 (transaction engine) in progress.** The agent can explain your PC (phase 1) and make reversible changes with the startup, storage, registry and recovery packs. Restore points and the CI network test are still to come.
+
+## What works today
+
+**Phase 2: transaction engine** (in progress, [how it works](docs/pack-authoring.md#how-the-engine-runs-an-action))
+
+- `agent plan`, `agent run`, `agent undo`, `agent journal`: actions run as transactions (preconditions, capture, apply, verify, dead-man's switch, commit), and roll back on failure, with the rollback itself verified.
+- Pack scripts are checked against their declared commands before running, then run in PowerShell's ConstrainedLanguage mode.
+- A journal entry for every change, written before the change, and a safety stop after any failed rollback.
+- Packs:
+  - **startup**: turn startup programs off and on, as Task Manager does.
+  - **storage**: delete old temp files (Auto tier) and empty the Recycle Bin (Confirm tier).
+  - **registry**: set or delete any value, with undo, and with protected keys refused.
+  - **recovery**: install Windows File Recovery (winfr), and recover deleted files to a different drive (never onto the drive being recovered).
+- The **windows-file-recovery** skill ([SKILL.md](skill/windows-file-recovery/SKILL.md)): what to stop doing immediately, the quick places to check first, choosing a winfr mode and filters, and an honest read on what can't be recovered. The read-only `get_recovery_options` tool supports it.
+- The **windows-registry** skill ([SKILL.md](skill/windows-registry/SKILL.md)): how the registry works, a map of where settings live, how to edit safely, and troubleshooting.
+
+**Phase 1: read-only insight** ([guide](docs/insight.md))
+
+- Collectors for hardware, disk usage, startup items, boot performance, memory and CPU, installed apps, services, security status and hardware health.
+- An MCP server (`agent-mcp.exe`) with nine read-only tools, and a Claude Code skill with playbooks for "explain my PC", "where did my disk space go", "what slows my boot" and more.
+- `agent snapshot`: the same data as JSON from the command line.
+- Privacy masking: user and computer names, profile paths and emails are masked; serial numbers, MAC addresses and Wi-Fi names are never collected.
+
+**Phase 0: foundations**
+
+- The .NET 10 solution: core library, Windows service host (stub), MCP server and CLI.
+- The action-pack format and a validator that enforces the safety checklist: `agent pack validate`.
+- The Never list: operations no pack may perform, checked in CI.
+- An example pack with a harmless action and Pester tests for apply and rollback.
+- CI on a fresh Windows VM: build, unit tests, pack validation, pack tests.
+
+## Skills
+
+Each skill teaches the agent to use one area of Windows like an expert: read-only checks run freely, and changes are proposed and approved, or go through a pack.
+
+| Skill | For |
+| --- | --- |
+| [windows-insight](skill/windows-insight/SKILL.md) | Explaining the PC: specs, disk space, boot, memory, startup, security, health |
+| [windows-registry](skill/windows-registry/SKILL.md) | Where settings live and how to edit them reversibly |
+| [windows-file-recovery](skill/windows-file-recovery/SKILL.md) | Getting deleted files back, with winfr |
+| [windows-repair](skill/windows-repair/SKILL.md) | DISM, SFC and chkdsk in the right order |
+| [windows-power](skill/windows-power/SKILL.md) | powercfg: battery, sleep, wake sources, plans |
+| [windows-apps](skill/windows-apps/SKILL.md) | winget: install, upgrade, pin, export and import |
+| [windows-event-logs](skill/windows-event-logs/SKILL.md) | Which log and event ID answers which question |
+| [windows-bsod](skill/windows-bsod/SKILL.md) | Analyzing blue screens with WinDbg and kd |
+| [windows-robocopy](skill/windows-robocopy/SKILL.md) | Safe copies, backups and mirrors |
+| [windows-disks](skill/windows-disks/SKILL.md) | Disks, partitions, USB sticks, without wiping the wrong disk |
+| [windows-sysinternals](skill/windows-sysinternals/SKILL.md) | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck |
+| [windows-group-policy](skill/windows-group-policy/SKILL.md) | Why settings are managed or keep reverting |
+| [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
+| [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
+| [windows-sandbox](skill/windows-sandbox/SKILL.md) | Testing files and tweaks in a disposable Windows |
+
+## Try it with Claude Code
+
+```powershell
+./skill/install.ps1
+```
+
+Then start a new Claude Code session and ask "explain my PC". See the [insight guide](docs/insight.md) for details, including what needs administrator rights.
+
+## Repository layout
+
+```
+src/
+  Agent.Core/       insight collectors, pack format and validator, Never list; transaction engine (phase 2)
+  Agent.Service/    elevated Windows service host
+  Agent.Mcp/        MCP server with the read-only insight tools
+  Agent.Cli/        command-line front end (agent.exe)
+packs/              first-party action packs
+skill/              Claude Code skill, playbooks and installer
+tests/              unit tests
+docs/               insight guide, safety policy, pack authoring guide
+```
+
+The tray app (`Agent.Tray`) arrives in phase 8.
+
+## Build and test
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Pack tests also need PowerShell 7 and Pester 5.
+
+```powershell
+dotnet build Agent.slnx
+dotnet test Agent.slnx
+dotnet run --project src/Agent.Cli -- pack validate packs
+```
+
+Pack tests (PowerShell 7):
+
+```powershell
+Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser
+Invoke-Pester -Path packs
+```
+
+## Documentation
+
+- [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
+- [Safety policy](docs/SAFETY.md): design principles, autonomy tiers, the Never list, the CI checklist.
+- [Pack authoring guide](docs/pack-authoring.md): how to write an action pack.
+- [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
+
+## Roadmap
+
+| Phase | Name | What it ships |
+| --- | --- | --- |
+| 0 | Foundations | Repo, CI, pack format, safety policy |
+| 1 | Read-only insight | Machine snapshot, read-only MCP tools, Claude Code skill |
+| 2 | Transaction engine | Capture, verify, rollback, journal, undo; storage and startup packs |
+| 3 | System tuning | Debloat, privacy, registry, services, power, gaming |
+| 4 | Network | Diagnosis ladder, Wi-Fi, DNS and proxy fixes |
+| 5 | Repair and drivers | SFC/DISM, Windows Update repair, BSOD analysis, drivers, devices |
+| 6 | WSL and developer | WSL, CUDA, dev environment, Dev Drive |
+| 7 | Ricing | Rainmeter skin generation, themes |
+| 8 | Watcher | Event collectors, rules engine, tray app |
+| 9 | Declarative state | Desired state, drift detection, migration |
+| 10 | Community | Pack registry, signing, rice sharing |
+| 11 | Fleet | Managing many PCs |
+
+## License
+
+[Apache 2.0](LICENSE).
