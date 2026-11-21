@@ -1,0 +1,23 @@
+id: recovery.winfr.install
+version: 1.0.0
+title: Install Windows File Recovery from the Microsoft Store
+description: >-
+  Installs Microsoft's Windows File Recovery (winfr) with winget from the Microsoft Store,
+  accepting the Store's terms on your behalf once you approve. Undo uninstalls it, unless
+  it was already installed before.
+
+tier: confirm
+elevation: none
+reboot: none
+touches: [apps]
+commands: [winget.exe, Test-Path]
+
+capture:
+  - script: recovery.ps1#WinfrState
+
+apply: recovery.ps1#InstallWinfr
+
+verify:
+  - script: recovery.ps1#WinfrInstalled
+
+rollback: recovery.ps1#UninstallWinfr

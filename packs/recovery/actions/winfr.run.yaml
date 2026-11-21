@@ -1,0 +1,44 @@
+id: recovery.winfr.run
+version: 1.0.0
+title: Recover deleted files with Windows File Recovery
+description: >-
+  Runs winfr to copy recoverable deleted files from a source drive into a folder on a different drive.
+  Nothing on the source drive is changed. Regular mode takes minutes; extensive mode can take hours.
+
+tier: confirm
+irreversible: true
+irreversible_reason: >-
+  Recovery only adds copies to the destination folder and never changes the source drive.
+  To undo, delete the Recovery_ folder that winfr creates in the destination.
+elevation: required
+reboot: none
+touches: [files]
+commands: [winfr.exe, Test-Path, New-Item, Out-Null, Select-Object, ForEach-Object]
+
+params:
+  source:
+    type: string
+    required: true
+    max_length: 3
+  destination:
+    type: path
+    required: true
+  mode:
+    type: string
+    required: true
+    values: [regular, extensive]
+  filter:
+    type: string
+    required: false
+    max_length: 520
+
+preconditions:
+  # Argument problems (such as the same drive twice) come first: they have the clearest fix.
+  - script: recovery.ps1#ValidateRun
+  - script: recovery.ps1#WinfrInstalled
+
+apply: recovery.ps1#RunWinfr
+
+verify:
+  - file_exists:
+      path: $destination

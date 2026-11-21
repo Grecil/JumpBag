@@ -1,0 +1,299 @@
+using Agent.Core.Safety;
+using Agent.Engine;
+using Microsoft.Win32;
+
+namespace Agent.Core.Tests;
+
+/// <summary>
+/// Runs the repository's real packs through the engine. Only placeholder keys, a placeholder
+/// startup entry and scratch folders are touched; the Recycle Bin is never emptied.
+/// </summary>
+public sealed class PackActionTests : IDisposable
+{
+    private readonly string scratch = Path.Combine(Path.GetTempPath(), "agent-pack-tests", Guid.NewGuid().ToString("N"));
+    private readonly string keyName = Guid.NewGuid().ToString("N");
+    private readonly TransactionEngine engine;
+
+    public PackActionTests()
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        Assert.Empty(catalog.Problems);
+        engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")));
+    }
+
+    private string KeySubpath => $@"Software\AgentPlaceholder\Tests\{keyName}";
+    private string KeyPath => $@"HKCU:\{KeySubpath}";
+
+    public void Dispose()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(KeySubpath, throwOnMissingSubKey: false);
+        try
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static readonly RunRequest Approved = new(Approved: true);
+
+    private static string RepositoryRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Agent.slnx")))
+            dir = dir.Parent;
+        return dir!.FullName;
+    }
+
+    // ----- registry pack -----
+
+    [Fact]
+    public void RegistrySetCreatesKeyAndUndoRemovesIt()
+    {
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Flag", ["type"] = "DWord", ["value"] = "1" }, Approved);
+
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        using (var key = Registry.CurrentUser.OpenSubKey(KeySubpath))
+            Assert.Equal(1, key!.GetValue("Flag"));
+
+        Assert.Equal(Outcomes.Undone, engine.Undo(run.Id, Approved).Outcome);
+        using (var key = Registry.CurrentUser.OpenSubKey(KeySubpath))
+            Assert.Null(key);
+    }
+
+    [Fact]
+    public void RegistrySetRestoresPreviousValueAndType()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(KeySubpath))
+            key.SetValue("Mode", new[] { "a", "b" }, RegistryValueKind.MultiString);
+
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath.Replace("HKCU:", "HKEY_CURRENT_USER", StringComparison.Ordinal), ["name"] = "Mode", ["type"] = "String", ["value"] = "plain" }, Approved);
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        engine.Undo(run.Id, Approved);
+        using var restored = Registry.CurrentUser.OpenSubKey(KeySubpath)!;
+        Assert.Equal(RegistryValueKind.MultiString, restored.GetValueKind("Mode"));
+        Assert.Equal(new[] { "a", "b" }, (string[])restored.GetValue("Mode")!);
+    }
+
+    [Fact]
+    public void RegistryDeleteCanBeUndone()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(KeySubpath))
+            key.SetValue("Gone", new byte[] { 3, 0, 1 }, RegistryValueKind.Binary);
+
+        var run = engine.Run("registry.user-value.delete", new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Gone" }, Approved);
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        engine.Undo(run.Id, Approved);
+        using var restored = Registry.CurrentUser.OpenSubKey(KeySubpath)!;
+        Assert.Equal(new byte[] { 3, 0, 1 }, (byte[])restored.GetValue("Gone")!);
+    }
+
+    [Fact]
+    public void RegistrySetsAnEmptyDefaultValueInANewKey()
+    {
+        // The shape of the "classic context menu" tweak: a new nested key with an empty (Default) value.
+        var nested = $@"{KeyPath}\{{86ca1aa0-0000-0000-0000-000000000000}}\InprocServer32";
+
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = nested, ["name"] = "(default)", ["type"] = "String", ["value"] = "" }, Approved);
+
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        using (var key = Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\{{86ca1aa0-0000-0000-0000-000000000000}}\InprocServer32"))
+            Assert.Equal("", key!.GetValue(""));
+
+        Assert.Equal(Outcomes.Undone, engine.Undo(run.Id, Approved).Outcome);
+        using (var key = Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\{{86ca1aa0-0000-0000-0000-000000000000}}\InprocServer32"))
+            Assert.Null(key);
+    }
+
+    [Fact]
+    public void RegistryEditsNeedApproval()
+    {
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Flag", ["type"] = "String", ["value"] = "x" }, new RunRequest());
+
+        Assert.Equal(Outcomes.Refused, run.Outcome);
+        using var key = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        Assert.Null(key);
+    }
+
+    [Theory]
+    [InlineData(@"HKCU:\Software\Classes\exefile\shell\open\command", "")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA")]
+    public void RegistryRefusesProtectedOrWrongHiveKeys(string path, string name)
+    {
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = path, ["name"] = name, ["type"] = "String", ["value"] = "x" }, Approved);
+
+        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
+        Assert.Empty(run.Captured);
+    }
+
+    // ----- startup pack -----
+
+    [Fact]
+    public void StartupDisableAndUndo()
+    {
+        const string run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        var name = "AgentPlaceholderTest-" + keyName[..8];
+
+        using (var key = Registry.CurrentUser.CreateSubKey(run))
+            key.SetValue(name, @"C:\AgentPlaceholder\does-not-exist.exe");
+        try
+        {
+            var disable = engine.Run("startup.user-item.disable", new Dictionary<string, string> { ["name"] = name, ["list"] = "run" }, new RunRequest());
+            Assert.Equal(Outcomes.Committed, disable.Outcome);
+            using (var key = Registry.CurrentUser.OpenSubKey(approved))
+                Assert.Equal(3, ((byte[])key!.GetValue(name)!)[0]);
+
+            Assert.Equal(Outcomes.Undone, engine.Undo(disable.Id, new RunRequest()).Outcome);
+            using (var key = Registry.CurrentUser.OpenSubKey(approved))
+                Assert.Null(key?.GetValue(name));
+        }
+        finally
+        {
+            using var runKey = Registry.CurrentUser.OpenSubKey(run, writable: true);
+            runKey?.DeleteValue(name, throwOnMissingValue: false);
+            using var approvedKey = Registry.CurrentUser.OpenSubKey(approved, writable: true);
+            approvedKey?.DeleteValue(name, throwOnMissingValue: false);
+        }
+    }
+
+    [Fact]
+    public void StartupRefusesEntriesThatDontExist()
+    {
+        var run = engine.Run("startup.user-item.disable", new Dictionary<string, string> { ["name"] = "NoSuchEntry-" + keyName, ["list"] = "Run" }, new RunRequest());
+
+        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
+    }
+
+    // ----- storage pack -----
+
+    [Fact]
+    public void TempCleanupDeletesOnlyOldFilesInATempFolder()
+    {
+        var temp = Path.Combine(scratch, @"AppData\Local\Temp");
+        Directory.CreateDirectory(Path.Combine(temp, "old"));
+        var old = Path.Combine(temp, "old", "old.tmp");
+        var recent = Path.Combine(temp, "recent.tmp");
+        File.WriteAllText(old, "old");
+        File.WriteAllText(recent, "new");
+        File.SetLastWriteTime(old, DateTime.Now.AddDays(-3));
+
+        var script = Path.Combine(RepositoryRoot(), @"packs\storage\actions\storage.ps1");
+        string[] commands = ["Get-ChildItem", "Where-Object", "Sort-Object", "Select-Object", "Remove-Item", "Test-Path", "Get-Date", "New-TimeSpan"];
+        ScriptHost.Invoke(script, "ClearUserTemp", new Dictionary<string, object?> { ["Path"] = temp, ["Older_Than_Hours"] = 24 }, commands);
+
+        Assert.False(File.Exists(old));
+        Assert.False(Directory.Exists(Path.Combine(temp, "old")));
+        Assert.True(File.Exists(recent));
+    }
+
+    [Fact]
+    public void TempCleanupRefusesOtherFolders()
+    {
+        var script = Path.Combine(RepositoryRoot(), @"packs\storage\actions\storage.ps1");
+        string[] commands = ["Get-ChildItem", "Where-Object", "Sort-Object", "Select-Object", "Remove-Item", "Test-Path", "Get-Date", "New-TimeSpan"];
+
+        var error = Assert.Throws<ScriptFailedException>(() =>
+            ScriptHost.Invoke(script, "ClearUserTemp", new Dictionary<string, object?> { ["Path"] = scratch }, commands));
+        Assert.Contains("not a user temp folder", error.Message);
+    }
+
+    // ----- recovery pack (never runs winfr or installs anything) -----
+
+    [Fact]
+    public void WinfrArgumentsAreBuiltFromParameters()
+    {
+        var script = Path.Combine(RepositoryRoot(), @"packs\recovery\actions\recovery.ps1");
+
+        var output = ScriptHost.Invoke(script, "Get-WinfrArguments",
+            new Dictionary<string, object?> { ["Source"] = "c", ["Destination"] = @"E:\Recovered", ["Mode"] = "extensive", ["Filter"] = "*.jpg;*.png" }, []);
+
+        Assert.Equal(new object?[] { "C:", @"E:\Recovered", "/extensive", "/a", "/n", "*.jpg", "/n", "*.png" }, output);
+    }
+
+    [Fact]
+    public void WinfrRefusesToRecoverOntoTheSameDrive()
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), new EngineOptions { IsElevated = () => true });
+
+        var run = elevated.Run("recovery.winfr.run",
+            new Dictionary<string, string> { ["source"] = "C:", ["destination"] = @"C:\Recovered", ["mode"] = "regular" }, Approved);
+
+        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
+        Assert.Contains("different drive", run.Error);
+        Assert.False(Directory.Exists(@"C:\Recovered") && Directory.GetCreationTime(@"C:\Recovered") > DateTime.Now.AddMinutes(-1));
+    }
+
+    [Fact]
+    public void WinfrNeedsAdministratorRights()
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var notElevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), new EngineOptions { IsElevated = () => false });
+
+        var plan = notElevated.Plan("recovery.winfr.run", new Dictionary<string, string> { ["source"] = "C:", ["destination"] = @"D:\Recovered", ["mode"] = "regular" });
+
+        Assert.Contains(plan.Problems, p => p.Contains("administrator", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void InstallingWinfrNeedsApproval()
+    {
+        var run = engine.Run("recovery.winfr.install", new Dictionary<string, string>(), new RunRequest(Approved: false));
+
+        Assert.Equal(Outcomes.Refused, run.Outcome);
+    }
+
+    [Fact]
+    public void RecoveryTriageDescribesTheDrives()
+    {
+        var report = Agent.Core.Insight.RecoveryCollector.Collect();
+
+        Assert.NotEmpty(report.Volumes);
+        Assert.Contains(report.Volumes, v => v.IsSystemDrive);
+        Assert.NotEmpty(report.Notes);
+    }
+
+    [Fact]
+    public void EmptyingTheRecycleBinNeedsApproval()
+    {
+        // Never approved in tests: this would delete the user's files.
+        var run = engine.Run("storage.recycle-bin.empty", new Dictionary<string, string>(), new RunRequest(Approved: false));
+
+        Assert.Equal(Outcomes.Refused, run.Outcome);
+    }
+}
+
+public class ProtectedRegistryTests
+{
+    [Theory]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Lsa", "RunAsPPL")]
+    [InlineData(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "Shell")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe", "Debugger")]
+    [InlineData(@"HKLM:\SYSTEM\ControlSet001\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile", "EnableFirewall")]
+    [InlineData(@"HKCU:\Software\Classes\ms-settings\shell\open\command", "DelegateExecute")]
+    [InlineData(@"HKU\S-1-5-18\Software", "x")]
+    public void RefusesProtectedLocations(string path, string name)
+    {
+        Assert.NotNull(ProtectedRegistry.Check(path, name));
+    }
+
+    [Theory]
+    [InlineData(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideFileExt")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "AutoRestartShell")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "VerboseStatus")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled")]
+    public void AllowsOrdinarySettings(string path, string name)
+    {
+        Assert.Null(ProtectedRegistry.Check(path, name));
+    }
+}
