@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    # GitHub-hosted Windows runners are fresh VMs, so pack tests can change
+    # the registry and services without touching anyone's real machine.
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore Agent.slnx
+
+      - name: Build
+        run: dotnet build Agent.slnx --no-restore --configuration Release
+
+      - name: Unit tests
+        run: dotnet test Agent.slnx --no-build --configuration Release
+
+      - name: Validate packs against the safety checklist
+        run: dotnet run --project src/Agent.Cli --no-build --configuration Release -- pack validate packs
+
+      - name: Pack tests (Pester)
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -MinimumVersion 5.5.0
+          Invoke-Pester -Path packs -CI
