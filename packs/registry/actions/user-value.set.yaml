@@ -1,0 +1,44 @@
+id: registry.user-value.set
+version: 1.0.0
+title: Set a registry value (current user, HKCU)
+description: >-
+  Creates or changes one value. The previous value and type are saved first so the edit can be undone.
+  The key is created if it doesn't exist. Protected keys are refused.
+tier: confirm
+elevation: none
+reboot: none
+touches: [registry]
+commands: [Test-Path, New-Item, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Remove-Item, Out-Null, Where-Object]
+params:
+  path:
+    type: string
+    required: true
+    max_length: 512
+  name:
+    type: string
+    required: true
+    max_length: 255
+  type:
+    type: string
+    required: true
+    values: [String, ExpandString, DWord, QWord, MultiString, Binary]
+  value:
+    type: string
+    required: true
+    max_length: 4096
+preconditions:
+  - registry_write_allowed:
+      path: $path
+      name: $name
+      hive: HKCU
+capture:
+  - registry_value:
+      path: $path
+      name: $name
+apply: registry.ps1#SetValue
+verify:
+  - registry_value_equals:
+      path: $path
+      name: $name
+      value: $value
+rollback: registry.ps1#RestoreValue

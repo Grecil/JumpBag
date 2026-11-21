@@ -1,0 +1,55 @@
+---
+name: windows-registry
+description: End-to-end guide to the Windows registry - how it is organized, where common settings live, what is safe to change, how to change it reversibly with the registry pack (saved old value, undo, protected keys refused), when changes take effect, and how to troubleshoot edits that don't apply. Use whenever the user asks about regedit, registry keys or values, "registry tweaks", or a Windows setting that lives in the registry.
+---
+
+# Windows registry
+
+The registry is Windows' settings database. Almost every setting lives there, but editing it by hand is how people break Windows. This skill makes registry work **precise, reversible and refused where dangerous**.
+
+## Rules
+
+1. **Never write the registry directly.** No `regedit`, `reg add`, `reg delete`, `reg import`, `Set-ItemProperty` or `New-ItemProperty`. Every change goes through the registry pack, which saves the old value and type, checks the result, and can undo it. Direct writes skip all of that.
+2. **Reading is fine.** Use `reg query` or `Get-ItemProperty` to look at current values before proposing anything.
+3. **Prefer the right tool over a raw edit.** Use Settings when the setting is there, and a dedicated pack when one exists (for example, the startup pack for startup programs). Use a raw registry edit when neither exists.
+4. **Every edit is Confirm tier.** Show the user the plan: what changes, the current value, the new value, when it takes effect, and how to undo it. Run it only after the user says yes in chat.
+5. **Never weaken security,** and don't try to work around protected keys. When the core refuses a key, explain why; don't look for another way in.
+6. **No "registry cleaners," no `.reg` files from the internet,** and never take ownership of keys owned by TrustedInstaller.
+
+## Workflow
+
+1. **Find the setting.** Check [the settings map](reference/settings-map.md). If it isn't there, explain the structure from [how the registry works](reference/structure.md) and say what you are unsure of. Don't guess value names.
+2. **Read the current value** (read-only), for example: `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v HideFileExt`
+3. **Plan the change.** `agent plan` validates it and shows each step without changing anything.
+4. **Ask the user.** Give the current value, the new value, the effect, when it applies, and the undo command.
+5. **Run it** with `--yes` once the user has agreed.
+6. **Make it take effect.** Tell the user whether it needs nothing, an Explorer restart, a sign-out or a reboot. Don't restart Explorer or reboot yourself; ask.
+7. **Confirm it worked.** If it didn't, check [troubleshooting](reference/editing.md#troubleshooting), and offer `agent undo`.
+
+Full command reference and examples: [editing safely](reference/editing.md).
+
+## The commands
+
+The registry pack has four actions, all Confirm tier:
+
+| Action | Writes | Needs admin |
+| --- | --- | --- |
+| `registry.user-value.set` | HKCU (your account) | No |
+| `registry.user-value.delete` | HKCU | No |
+| `registry.machine-value.set` | HKLM (all users) | Yes |
+| `registry.machine-value.delete` | HKLM | Yes |
+
+```powershell
+agent plan registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0
+agent run  registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0 --yes --reason "show file extensions"
+agent journal
+agent undo <entry-id>
+```
+
+If `agent` isn't on PATH, it is installed at `%LOCALAPPDATA%\Agent\cli\agent.exe`, for example `& "$env:LOCALAPPDATA\Agent\cli\agent.exe" journal`.
+
+## Reference
+
+- [How the registry works](reference/structure.md): hives, keys, value types, 32/64-bit views, policies versus preferences, permissions, and when changes take effect.
+- [Settings map](reference/settings-map.md): where common settings live, with values and how they apply.
+- [Editing safely](reference/editing.md): value formats, quoting, protected keys, undo, and troubleshooting.

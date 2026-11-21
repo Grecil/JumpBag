@@ -1,0 +1,35 @@
+id: registry.machine-value.delete
+version: 1.0.0
+title: Delete a registry value (all users, HKLM)
+description: >-
+  Deletes one value. Its data and type are saved first so it can be restored. Protected keys are refused.
+tier: confirm
+elevation: required
+reboot: none
+touches: [registry]
+commands: [Test-Path, New-Item, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Remove-Item, Out-Null, Where-Object]
+params:
+  path:
+    type: string
+    required: true
+    max_length: 512
+  name:
+    type: string
+    required: true
+    max_length: 255
+preconditions:
+  - registry_write_allowed:
+      path: $path
+      name: $name
+      hive: HKLM
+  - script: registry.ps1#ValueExists
+capture:
+  - registry_value:
+      path: $path
+      name: $name
+apply: registry.ps1#DeleteValue
+verify:
+  - registry_value_absent:
+      path: $path
+      name: $name
+rollback: registry.ps1#RestoreValue
