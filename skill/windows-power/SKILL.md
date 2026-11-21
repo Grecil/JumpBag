@@ -1,0 +1,50 @@
+---
+name: windows-power
+description: Diagnose battery, sleep and power problems with powercfg - battery health and drain reports, sleep study, what keeps the PC awake or wakes it up, hibernation and Fast Startup, and power plans. Use when the battery drains fast or overnight, the laptop won't sleep or wakes by itself, it gets hot in a bag, or the user asks about powercfg, power plans or hibernation.
+---
+
+# Power and battery: powercfg
+
+## Rules
+
+- **Read-only reports run freely.** Most need administrator rights.
+- **Changes** (plans, hibernation, wake timers, device wake settings) are Confirm tier, and the system-tuning pack (phase 3) will make them reversible. Until then, show the exact command, get a yes, run it, and note the original value so it can be put back.
+- Reports are written as HTML files. Save them to a folder the user can open, read the key numbers out, and don't paste personal details from them.
+
+## Which command answers what
+
+| Question | Command | Admin |
+| --- | --- | --- |
+| How worn is the battery? | `powercfg /batteryreport /output "%USERPROFILE%\Desktop\battery-report.html"` | No |
+| Why did it drain overnight or in standby? | `powercfg /sleepstudy /output "%USERPROFILE%\Desktop\sleep-study.html"` (Modern Standby devices) | Yes |
+| What keeps it awake right now? | `powercfg /requests` | Yes |
+| What woke it up last time? | `powercfg /lastwake` | No |
+| What may wake it in future? | `powercfg /waketimers` and `powercfg /devicequery wake_armed` | Yes / No |
+| Which sleep states work? | `powercfg /a` | No |
+| General power problems | `powercfg /energy /output "%USERPROFILE%\Desktop\energy-report.html"` (watches for 60 s) | Yes |
+| Which plan is active? | `powercfg /getactivescheme` and `powercfg /list` | No |
+
+`get_hardware_health` already gives battery wear and cycle count; the battery report adds history and estimated runtime.
+
+## Reading the reports
+
+- **Battery report:** compare *Design capacity* with *Full charge capacity* (wear), read *Cycle count*, and look at *Battery capacity history* (a steady decline is normal ageing; a sudden drop suggests a fault) and *Battery life estimates*.
+- **Sleep study:** each standby session shows drain per hour and the top offenders (named components or processes). Drain above about 1-2% per hour in standby points at a process or device keeping it active.
+- **`/requests`:** lists processes and drivers holding the system awake (DISPLAY, SYSTEM, EXECUTION). Media players, browser tabs playing audio, and remote-desktop or VPN software are common.
+- **`/lastwake` and `/waketimers`:** usually Windows Update maintenance, a network adapter, or a mouse.
+
+## Common fixes (propose, then run after a yes)
+
+| Problem | Fix |
+| --- | --- |
+| A mouse or network card wakes the PC | `powercfg /devicedisablewake "<device name from /devicequery>"` (undo with `/deviceenablewake`) |
+| Wake timers wake it at night | Settings for scheduled maintenance, or turn off "Allow wake timers" in the plan's advanced settings |
+| An app blocks sleep | Close or update it; `powercfg /requestsoverride` exists but hides the cause, so prefer fixing the app |
+| Laptop hot in a bag | Check `/sleepstudy` and `/lastwake`; set lid close to Hibernate on battery (Control Panel, Power Options) |
+| Need hibernation (and Fast Startup) | `powercfg /hibernate on`; `off` removes `hiberfil.sys` and disables Fast Startup too |
+
+## Power plans
+
+- Plans are listed by GUID: `powercfg /list`. Switching: `powercfg /setactive <GUID>` (note the old GUID first).
+- Many modern laptops expose only "Balanced", with Best performance and Best power efficiency modes in Settings (Power mode). Don't recreate hidden plans unless the user asks.
+- On desktops, "High performance" is mostly about keeping the CPU at high clocks; it doesn't speed up most work and uses more power.
