@@ -1,0 +1,229 @@
+using Agent.Core.Packs;
+
+namespace Agent.Core.Tests;
+
+public class PackValidatorTests
+{
+    private static List<string> ErrorCodes(TempPack pack) =>
+        PackValidator.Validate(pack.Dir).Issues
+            .Where(issue => issue.Severity == Severity.Error)
+            .Select(issue => issue.Code)
+            .ToList();
+
+    private static TempPack WithAction(string actionYaml) =>
+        TempPack.Valid().Write("actions/flag.set.yaml", actionYaml);
+
+    [Fact]
+    public void ValidPack_HasNoIssues()
+    {
+        using var pack = TempPack.Valid();
+
+        var report = PackValidator.Validate(pack.Dir);
+
+        Assert.Empty(report.Issues);
+        Assert.Equal("demo", report.PackName);
+        Assert.Equal(1, report.ActionCount);
+    }
+
+    [Fact]
+    public void EmptyPack_IsValid()
+    {
+        using var pack = new TempPack().Write("pack.yaml", TempPack.PackYaml);
+
+        var report = PackValidator.Validate(pack.Dir);
+
+        Assert.False(report.HasErrors);
+        Assert.Equal(0, report.ActionCount);
+    }
+
+    [Fact]
+    public void MissingPackYaml_IsAnError()
+    {
+        using var pack = new TempPack();
+
+        Assert.Contains("pack.missing", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void FolderNameMustMatchPackName()
+    {
+        using var pack = new TempPack("other").Write("pack.yaml", TempPack.PackYaml);
+
+        Assert.Contains("pack.folder", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void UnknownKey_IsAnError()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("rollback:", "rolback:"));
+
+        Assert.Contains("yaml.invalid", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ReversibleAction_WithoutRollback_IsAnError()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("rollback: flag.ps1#Rollback", ""));
+
+        Assert.Contains("action.rollback", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ReversibleAction_WithoutCapture_IsAnError()
+    {
+        var yaml = TempPack.ActionYaml.ReplaceLineEndings("\n").Replace(
+            "capture:\n  - registry_value: { path: 'HKCU:\\Software\\Test', name: Flag }\n",
+            "");
+        Assert.DoesNotContain("capture:", yaml);
+        using var pack = WithAction(yaml);
+
+        Assert.Contains("action.capture", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void IrreversibleAction_NeedsAReason()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("tier: auto-undo", "tier: confirm\nirreversible: true"));
+
+        var report = PackValidator.Validate(pack.Dir);
+
+        Assert.Contains(report.Issues, issue => issue.Code == "action.irreversible-reason");
+        Assert.Contains(report.Issues, issue => issue is { Code: "action.rollback-ignored", Severity: Severity.Warning });
+    }
+
+    [Fact]
+    public void IrreversibleAction_CannotBeAutoUndo()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace(
+            "tier: auto-undo",
+            "tier: auto-undo\nirreversible: true\nirreversible_reason: Deletes files"));
+
+        Assert.Contains("action.irreversible-tier", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void NeverTier_IsRejectedInPacks()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("tier: auto-undo", "tier: never"));
+
+        Assert.Contains("action.tier-never", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void NetworkAction_WithoutDeadman_IsAnError()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [network]"));
+
+        Assert.Contains("action.deadman", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void NetworkAction_WithDeadman_IsValid()
+    {
+        var yaml = TempPack.ActionYaml.Replace("touches: [registry]", "touches: [network]")
+            + "\ndeadman:\n  window_s: 60\n  check: internet_reachable\n";
+        using var pack = WithAction(yaml);
+
+        Assert.Empty(ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void Deadman_CannotUseAScriptCheck()
+    {
+        var yaml = TempPack.ActionYaml.Replace("touches: [registry]", "touches: [network]")
+            + "\ndeadman:\n  window_s: 60\n  check: script\n";
+        using var pack = WithAction(yaml);
+
+        Assert.Contains("action.deadman-check", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ActionIdMustStartWithPackName()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("id: demo.flag.set", "id: other.flag.set"));
+
+        Assert.Contains("action.id-prefix", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ManifestFileNameMustMatchActionId()
+    {
+        using var pack = new TempPack()
+            .Write("pack.yaml", TempPack.PackYaml)
+            .Write("actions/wrong-name.yaml", TempPack.ActionYaml)
+            .Write("actions/flag.ps1", TempPack.Script)
+            .Write("tests/flag.Tests.ps1", TempPack.TestScript);
+
+        Assert.Contains("action.file-name", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void UnknownCaptureProvider_IsAnError()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("- registry_value:", "- registry_snapshot:"));
+
+        Assert.Contains("action.capture", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void MissingScriptFunction_IsAnError()
+    {
+        using var pack = TempPack.Valid().Write("actions/flag.ps1", "function Apply { }");
+
+        Assert.Contains("action.script-function", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void FunctionNamePrefix_DoesNotCountAsDefinition()
+    {
+        using var pack = TempPack.Valid().Write("actions/flag.ps1", "function Apply { }\nfunction Rollback-Helper { }");
+
+        Assert.Contains("action.script-function", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void MissingScript_IsAnError()
+    {
+        using var pack = TempPack.Valid().Write("actions/flag.set.yaml", TempPack.ActionYaml.Replace("flag.ps1#Apply", "missing.ps1#Apply"));
+
+        Assert.Contains("action.script-missing", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ActionsWithoutTests_IsAnError()
+    {
+        using var pack = new TempPack()
+            .Write("pack.yaml", TempPack.PackYaml)
+            .Write("actions/flag.set.yaml", TempPack.ActionYaml)
+            .Write("actions/flag.ps1", TempPack.Script);
+
+        Assert.Contains("pack.tests", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ScriptUsingANeverOperation_IsAnError()
+    {
+        using var pack = TempPack.Valid().Write("actions/flag.ps1", TempPack.Script + "\nfunction Helper { bcdedit /set nx AlwaysOff }");
+
+        var report = PackValidator.Validate(pack.Dir);
+
+        var issue = Assert.Single(report.Issues, i => i.Code == "never.boot-config");
+        Assert.Equal(3, issue.Line);
+    }
+
+    [Fact]
+    public void CommentsAreIgnoredByTheNeverScan()
+    {
+        using var pack = TempPack.Valid().Write("actions/flag.ps1", TempPack.Script + "\n# Never call bcdedit from a pack.");
+
+        Assert.Empty(ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void TestScriptsAreNotScannedForNeverOperations()
+    {
+        using var pack = TempPack.Valid().Write("tests/flag.Tests.ps1", "It 'never runs' { 'bcdedit /set' | Should -Not -BeNullOrEmpty }");
+
+        Assert.Empty(ErrorCodes(pack));
+    }
+}

@@ -1,0 +1,9 @@
+name: example
+version: 0.1.0
+title: Example pack
+description: >-
+  A minimal, harmless pack that shows the layout every pack follows.
+  Copy this folder to start a new pack.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

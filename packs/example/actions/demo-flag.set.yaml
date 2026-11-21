@@ -1,0 +1,43 @@
+id: example.demo-flag.set
+version: 1.0.0
+title: Set a harmless demo flag in the current user's registry
+description: >-
+  Writes the Flag value under HKCU\Software\AgentPlaceholder\Demo.
+  It exists to exercise the pack pipeline and changes nothing else.
+
+tier: auto-undo
+irreversible: false
+elevation: none
+reboot: none
+touches: [registry]
+commands:
+  - Test-Path
+  - New-Item
+  - Set-ItemProperty
+  - Remove-ItemProperty
+  - Remove-Item
+  - Out-Null
+
+params:
+  value:
+    type: string
+    required: true
+    max_length: 64
+
+preconditions:
+  - os_build_at_least: 19045
+
+capture:
+  - registry_value:
+      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      name: Flag
+
+apply: demo-flag.ps1#Apply
+
+verify:
+  - registry_value_equals:
+      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      name: Flag
+      value: $value
+
+rollback: demo-flag.ps1#Rollback

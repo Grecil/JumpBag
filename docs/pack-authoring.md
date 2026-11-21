@@ -1,0 +1,155 @@
+# Writing an action pack
+
+An action pack is a folder of typed, reversible actions for one area of Windows. The engine (C#) loads packs and runs their PowerShell scripts in a restricted session. You only need PowerShell to write a pack.
+
+Start by copying [`packs/example`](../packs/example).
+
+## Layout
+
+```
+packs/<name>/
+  pack.yaml                 pack metadata
+  actions/
+    <area>.<verb>.yaml      one manifest per action
+    <script>.ps1            the action's functions
+  rules/                    watcher rules (phase 8)
+  playbooks/                markdown guidance the model reads (phase 1)
+  tests/
+    <script>.Tests.ps1      Pester 5 tests
+```
+
+## pack.yaml
+
+```yaml
+name: example                 # lowercase, digits, dashes; must match the folder name
+version: 0.1.0                # semantic version
+title: Example pack
+description: What the pack is for.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045      # lowest supported Windows build (10240 or later)
+```
+
+## Action manifest
+
+The file name is the action id without the pack name: `example.demo-flag.set` lives in `actions/demo-flag.set.yaml`. Unknown keys are errors, so typos are caught.
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | `<pack>.<area>.<verb>`, lowercase |
+| `version` | yes | Semantic version of the action |
+| `title`, `description` | title | Shown to the user in plans and the journal |
+| `tier` | yes | `auto`, `auto-undo` or `confirm` (see [SAFETY.md](SAFETY.md)) |
+| `irreversible` | no | `true` only for changes that cannot be undone |
+| `irreversible_reason` | if irreversible | Why it cannot be undone |
+| `elevation` | yes | `none` or `required` |
+| `reboot` | yes | `none`, `suggested` or `required` |
+| `touches` | yes | Areas changed: `apps`, `boot`, `display`, `drivers`, `files`, `input`, `network`, `power`, `registry`, `scheduled-tasks`, `services`, `shell`, `updates`, `wsl` |
+| `commands` | yes | The only commands the scripts may run. The engine enforces this list |
+| `params` | no | Map of name to `type` (`bool`, `int`, `int[]`, `ip`, `ip[]`, `path`, `string`, `string[]`), `required`, `max`, `max_length` |
+| `preconditions` | no | Checks that must pass before anything runs |
+| `capture` | if reversible | State saved before `apply`, passed to `rollback` |
+| `apply` | yes | `script.ps1#Function` |
+| `verify` | yes | Checks after `apply`. Any failure triggers rollback |
+| `rollback` | if reversible | `script.ps1#Function` |
+| `deadman` | for network, boot, display, input | `window_s` (15 to 600) and a built-in `check`. If the check fails in that window, the engine rolls back on its own |
+
+`preconditions`, `capture` and `verify` are lists. Each entry has exactly one key: a built-in name, or `script` with a `script.ps1#Function` reference.
+
+| List | Built-in names |
+| --- | --- |
+| `preconditions` | `adapter_exists`, `os_build_at_least`, `registry_key_exists`, `service_exists`, `wsl_distro_exists` |
+| `capture` | `adapter_settings`, `appx_package`, `dns_servers`, `driver_package`, `file`, `registry_key`, `registry_value`, `scheduled_task`, `service_state`, `wsl_config`, `wsl_distro` |
+| `verify`, `deadman.check` | `appx_package_absent`, `dns_servers_equal`, `driver_version_is`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is` |
+
+The names are reserved in phase 0 and implemented by the transaction engine in phase 2. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
+
+Use `$name` to refer to a parameter, for example `value: $value`. Inside a longer string, use `${name}`, for example `path: 'HKCU:\...\StartupApproved\${list}'`.
+
+A string parameter can be limited to fixed choices with `values: [Run, StartupFolder]`. They are matched without regard to case, and passed to scripts in the spelling the manifest uses.
+
+Script functions receive the action's parameters that they declare in their `param()` block, so a `script` precondition or check can use them too. Rollback functions also receive `-Captured`.
+
+## Example
+
+```yaml
+id: example.demo-flag.set
+version: 1.0.0
+title: Set a harmless demo flag in the current user's registry
+tier: auto-undo
+elevation: none
+reboot: none
+touches: [registry]
+commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Remove-Item, Out-Null]
+params:
+  value:
+    type: string
+    required: true
+    max_length: 64
+capture:
+  - registry_value:
+      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      name: Flag
+apply: demo-flag.ps1#Apply
+verify:
+  - registry_value_equals:
+      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      name: Flag
+      value: $value
+rollback: demo-flag.ps1#Rollback
+```
+
+Quote YAML values that contain backslashes or brackets, such as `'HKCU:\...'` or `'ip[]'` inside `{ }`.
+
+## Script contract
+
+- `Apply` receives the action's parameters as named parameters.
+- `Rollback` receives `-Captured`: the saved state as a hashtable when the action has one `capture` entry, or a list of them in manifest order when it has several.
+- Scripts must not catch and hide errors. Let them throw; the engine rolls back. The engine runs with `$ErrorActionPreference = 'Stop'`.
+- Scripts may only call the commands listed in `commands` (aliases don't count: write `ForEach-Object`, not `%`), plus functions the script itself defines. Calling a command by a computed name (`& $name`) is refused.
+- Scripts run in PowerShell's ConstrainedLanguage mode: no arbitrary .NET calls, no `Add-Type`.
+- Nothing on the [Never list](SAFETY.md#the-never-list).
+
+## How the engine runs an action
+
+`agent run <action> name=value` runs these steps in order. `agent plan` shows them without changing anything.
+
+1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved (`--yes`).
+2. **Preconditions.** If any fails, stop. Nothing has changed.
+3. **Capture** the current state. If that fails, stop. Nothing has changed.
+4. **Journal** the entry (outcome `applying`) before touching anything, so an interrupted change can still be found and undone.
+5. **Apply.** If it throws, roll back.
+6. **Verify.** If any check fails, roll back.
+7. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline.
+8. **Commit.**
+
+A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `agent safety-stop clear`.
+
+`agent undo <entry>` runs the same rollback-and-compare later, from the journal. Each change can be undone once.
+
+Only one change runs at a time; a second `agent run` waits for nothing and is refused while another is in progress. If the process dies mid-change (a crash, a power cut, a killed window), its entry is left at `applying`. The next `agent run`, `agent undo` or `agent journal` marks it **interrupted**, and new changes are refused until a person either undoes it (`agent undo <entry>`) or reviews it and keeps the state it left (`agent journal resolve <entry>`).
+
+The journal is one JSON file per change in `%LOCALAPPDATA%\Agent\journal` (override with `--journal` or `AGENT_JOURNAL`). `agent journal` lists changes; `agent journal <entry>` shows every step.
+
+Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (refuses the [protected registry list](SAFETY.md#protected-registry-keys); `hive: HKCU` also limits writes to one hive), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `agent plan` report "not implemented yet".
+
+The command check follows only the code an action can reach: top-level statements, its entry function, and the functions that one calls. Several actions can share one script file, each with its own `commands` list.
+
+Any action that writes a registry path taken from a parameter must start with a `registry_write_allowed` precondition.
+
+## Tests
+
+Every pack with actions needs Pester 5 tests in `tests/`. Test at least:
+
+1. `Apply` makes the change that `verify` expects.
+2. `Rollback` restores the previous state when there was one.
+3. `Rollback` restores the absence of state when there was none.
+
+CI runs these on a fresh Windows VM, so tests may change system state. Clean up anyway.
+
+## Check your pack
+
+```powershell
+dotnet run --project src/Agent.Cli -- pack validate packs/<name>
+Invoke-Pester -Path packs/<name>
+```

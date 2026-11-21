@@ -1,0 +1,329 @@
+using System.Text.RegularExpressions;
+using Agent.Core.Safety;
+
+namespace Agent.Core.Packs;
+
+/// <summary>
+/// Checks a pack against the safety checklist in docs/SAFETY.md. CI runs this on every pack;
+/// the engine will run it again before loading a pack.
+/// </summary>
+public static partial class PackValidator
+{
+    private const int MinimumWindowsBuild = 10240; // Windows 10, version 1507
+    private const int MinDeadmanSeconds = 15;
+    private const int MaxDeadmanSeconds = 600;
+
+    private static readonly string[] ScriptExtensions = [".ps1", ".psm1"];
+
+    [GeneratedRegex(@"^[a-z][a-z0-9-]*$")]
+    private static partial Regex PackNameRegex();
+
+    [GeneratedRegex(@"^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")]
+    private static partial Regex ActionIdRegex();
+
+    [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")]
+    private static partial Regex SemVerRegex();
+
+    [GeneratedRegex(@"^[a-z][a-z0-9_]*$")]
+    private static partial Regex ParamNameRegex();
+
+    [GeneratedRegex(@"^([A-Za-z][A-Za-z0-9]*-[A-Za-z0-9]+|[A-Za-z0-9_.-]+\.exe)$")]
+    private static partial Regex CommandRegex();
+
+    [GeneratedRegex(@"^(?<file>[A-Za-z0-9_.-]+\.ps1)#(?<function>[A-Za-z][A-Za-z0-9-]*)$")]
+    private static partial Regex ScriptRefRegex();
+
+    public static ValidationReport Validate(string packDirectory)
+    {
+        var dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packDirectory));
+        var issues = new List<ValidationIssue>();
+        var packFile = Path.Combine(dir, "pack.yaml");
+
+        if (!File.Exists(packFile))
+        {
+            issues.Add(Error("pack.missing", dir, "No pack.yaml found in the pack folder."));
+            return new ValidationReport(dir, null, 0, issues);
+        }
+
+        var pack = YamlLoader.Load<PackManifest>(packFile, issues);
+        if (pack is null)
+            return new ValidationReport(dir, null, 0, issues);
+
+        pack.Normalize();
+        ValidatePack(pack, dir, packFile, issues);
+
+        var actionsDir = Path.Combine(dir, "actions");
+        string[] actionFiles = [];
+        if (Directory.Exists(actionsDir))
+        {
+            actionFiles = Directory.GetFiles(actionsDir, "*.yaml").Order(StringComparer.Ordinal).ToArray();
+            foreach (var file in Directory.GetFiles(actionsDir, "*.yml"))
+                issues.Add(Error("file.extension", file, "Use the .yaml extension for action manifests."));
+        }
+
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in actionFiles)
+        {
+            var action = YamlLoader.Load<ActionManifest>(file, issues);
+            if (action is null)
+                continue;
+
+            action.Normalize();
+            ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
+        }
+
+        if (actionFiles.Length > 0)
+            ValidateTestsExist(dir, issues);
+
+        ScanForNeverRules(dir, issues);
+
+        return new ValidationReport(dir, pack.Name, actionFiles.Length, issues);
+    }
+
+    private static void ValidatePack(PackManifest pack, string dir, string file, List<ValidationIssue> issues)
+    {
+        var folderName = Path.GetFileName(dir);
+        if (!PackNameRegex().IsMatch(pack.Name))
+            issues.Add(Error("pack.name", file, $"Pack name '{pack.Name}' must be lowercase letters, digits and dashes, starting with a letter."));
+        else if (!string.Equals(folderName, pack.Name, StringComparison.Ordinal))
+            issues.Add(Error("pack.folder", file, $"Pack folder '{folderName}' must match the pack name '{pack.Name}'."));
+
+        if (!SemVerRegex().IsMatch(pack.Version))
+            issues.Add(Error("pack.version", file, $"Version '{pack.Version}' must be a semantic version such as 1.0.0."));
+
+        if (string.IsNullOrWhiteSpace(pack.Title))
+            issues.Add(Error("pack.title", file, "A title is required."));
+
+        if (pack.Maintainers.Count == 0 || pack.Maintainers.Any(string.IsNullOrWhiteSpace))
+            issues.Add(Error("pack.maintainers", file, "List at least one maintainer."));
+
+        if (pack.MinWindowsBuild < MinimumWindowsBuild)
+            issues.Add(Error("pack.min-build", file, $"min_windows_build must be a Windows 10 or 11 build number ({MinimumWindowsBuild} or later)."));
+    }
+
+    private static void ValidateAction(
+        ActionManifest action,
+        string packName,
+        string actionsDir,
+        string file,
+        HashSet<string> seenIds,
+        List<ValidationIssue> issues)
+    {
+        // Identity
+        if (!ActionIdRegex().IsMatch(action.Id))
+        {
+            issues.Add(Error("action.id", file, $"Action id '{action.Id}' must be dotted lowercase segments, such as '{packName}.area.verb'."));
+        }
+        else if (!action.Id.StartsWith(packName + ".", StringComparison.Ordinal))
+        {
+            issues.Add(Error("action.id-prefix", file, $"Action id '{action.Id}' must start with the pack name '{packName}.'."));
+        }
+        else
+        {
+            var expectedFile = action.Id[(packName.Length + 1)..] + ".yaml";
+            if (!string.Equals(Path.GetFileName(file), expectedFile, StringComparison.Ordinal))
+                issues.Add(Error("action.file-name", file, $"The manifest for '{action.Id}' must be named '{expectedFile}'."));
+        }
+
+        if (action.Id.Length > 0 && !seenIds.Add(action.Id))
+            issues.Add(Error("action.id-duplicate", file, $"Action id '{action.Id}' is used more than once in this pack."));
+
+        if (!SemVerRegex().IsMatch(action.Version))
+            issues.Add(Error("action.version", file, $"Version '{action.Version}' must be a semantic version such as 1.0.0."));
+
+        if (string.IsNullOrWhiteSpace(action.Title))
+            issues.Add(Error("action.title", file, "A title is required."));
+
+        // Tier, elevation, reboot
+        if (action.Tier == "never")
+            issues.Add(Error("action.tier-never", file, "Packs cannot declare Never-tier actions. The Never list lives in the core (see docs/SAFETY.md)."));
+        else
+            RequireOneOf(action.Tier, Vocabulary.Tiers, "action.tier", "tier", file, issues);
+
+        RequireOneOf(action.Elevation, Vocabulary.Elevation, "action.elevation", "elevation", file, issues);
+        RequireOneOf(action.Reboot, Vocabulary.Reboot, "action.reboot", "reboot", file, issues);
+
+        // Areas and allowed commands
+        if (action.Touches.Count == 0)
+            issues.Add(Error("action.touches", file, "Declare the areas the action changes in touches."));
+
+        foreach (var area in action.Touches.Where(area => !Vocabulary.Areas.Contains(area)))
+            issues.Add(Error("action.touches", file, $"Unknown area '{area}'. Known areas: {Join(Vocabulary.Areas)}."));
+
+        if (action.Commands.Count == 0)
+            issues.Add(Error("action.commands", file, "List the commands the action's scripts may run in commands. The engine allows only these."));
+
+        foreach (var command in action.Commands.Where(command => !CommandRegex().IsMatch(command)))
+            issues.Add(Error("action.commands", file, $"'{command}' is not a cmdlet name (Verb-Noun) or an .exe name."));
+
+        // Parameters
+        foreach (var (name, spec) in action.Params)
+        {
+            if (!ParamNameRegex().IsMatch(name))
+                issues.Add(Error("action.param-name", file, $"Parameter name '{name}' must be lowercase letters, digits and underscores."));
+
+            if (spec is null || !Vocabulary.ParamTypes.Contains(spec.Type ?? ""))
+                issues.Add(Error("action.param-type", file, $"Parameter '{name}' needs a type: {Join(Vocabulary.ParamTypes)}."));
+            else if (spec.Values is not null && (spec.Type != "string" || spec.Values.Count == 0))
+                issues.Add(Error("action.param-values", file, $"Parameter '{name}': values lists only work on string parameters and need at least one value."));
+        }
+
+        // Steps
+        ValidateSteps(action.Preconditions, Vocabulary.Preconditions, "preconditions", actionsDir, file, issues);
+        ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
+        ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
+
+        if (action.Apply is null)
+            issues.Add(Error("action.apply", file, "apply is required."));
+        else
+            ValidateScriptRef(action.Apply, "apply", actionsDir, file, issues);
+
+        if (action.Verify.Count == 0)
+            issues.Add(Error("action.verify", file, "Declare at least one verify check. A failed check triggers rollback."));
+
+        // Reversibility
+        if (action.Irreversible)
+        {
+            if (string.IsNullOrWhiteSpace(action.IrreversibleReason))
+                issues.Add(Error("action.irreversible-reason", file, "Irreversible actions must explain why in irreversible_reason."));
+
+            if (action.Tier == "auto-undo")
+                issues.Add(Error("action.irreversible-tier", file, "An irreversible action cannot use the auto-undo tier. Use confirm, or auto for regenerable files only."));
+
+            if (action.Tier == "auto" && action.Touches.Any(area => area != "files"))
+                issues.Add(Error("action.irreversible-tier", file, "Only file cleanup of regenerable data (caches, temp files) can be irreversible at the auto tier."));
+
+            if (action.Rollback is not null)
+                issues.Add(Warning("action.rollback-ignored", file, "rollback is ignored for irreversible actions."));
+        }
+        else
+        {
+            if (action.Capture.Count == 0)
+                issues.Add(Error("action.capture", file, "Reversible actions must capture state before apply (capture)."));
+
+            if (action.Rollback is null)
+                issues.Add(Error("action.rollback", file, "Reversible actions need a rollback, or irreversible: true with a reason."));
+            else
+                ValidateScriptRef(action.Rollback, "rollback", actionsDir, file, issues);
+        }
+
+        // Dead-man's switch
+        var riskyAreas = action.Touches.Where(Vocabulary.DeadmanAreas.Contains).ToList();
+        if (riskyAreas.Count > 0 && action.Deadman is null)
+        {
+            issues.Add(Error("action.deadman", file,
+                $"Actions that touch {string.Join(", ", riskyAreas)} need a deadman block, so the engine reverts them on its own if the machine becomes unreachable or unusable."));
+        }
+
+        if (action.Deadman is { } deadman)
+        {
+            if (deadman.WindowSeconds is < MinDeadmanSeconds or > MaxDeadmanSeconds)
+                issues.Add(Error("action.deadman-window", file, $"deadman.window_s must be between {MinDeadmanSeconds} and {MaxDeadmanSeconds} seconds."));
+
+            if (deadman.Check == "script" || !Vocabulary.Checks.Contains(deadman.Check ?? ""))
+                issues.Add(Error("action.deadman-check", file, "deadman.check must be a built-in check, because it has to run without pack code or the model."));
+        }
+    }
+
+    private static void ValidateSteps(
+        List<Dictionary<string, object?>> steps,
+        IReadOnlySet<string> known,
+        string section,
+        string actionsDir,
+        string file,
+        List<ValidationIssue> issues)
+    {
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
+            var where = $"{section}[{i}]";
+
+            if (step is null || step.Count != 1)
+            {
+                issues.Add(Error($"action.{section}", file, $"{where} must have exactly one key: the name of a built-in step, or script."));
+                continue;
+            }
+
+            var (name, value) = step.First();
+            if (!known.Contains(name))
+            {
+                issues.Add(Error($"action.{section}", file, $"{where}: unknown name '{name}'. Known names: {Join(known)}."));
+            }
+            else if (name == "script")
+            {
+                if (value is string reference)
+                    ValidateScriptRef(reference, where, actionsDir, file, issues);
+                else
+                    issues.Add(Error("action.script-ref", file, $"{where}: script must be a reference such as 'name.ps1#Function'."));
+            }
+        }
+    }
+
+    private static void ValidateScriptRef(string reference, string field, string actionsDir, string file, List<ValidationIssue> issues)
+    {
+        var match = ScriptRefRegex().Match(reference);
+        if (!match.Success)
+        {
+            issues.Add(Error("action.script-ref", file, $"{field}: '{reference}' must look like 'name.ps1#Function', with the script in the actions folder."));
+            return;
+        }
+
+        var scriptName = match.Groups["file"].Value;
+        var scriptPath = Path.Combine(actionsDir, scriptName);
+        if (!File.Exists(scriptPath))
+        {
+            issues.Add(Error("action.script-missing", file, $"{field}: script '{scriptName}' was not found in the actions folder."));
+            return;
+        }
+
+        var function = match.Groups["function"].Value;
+        var definition = new Regex($@"(?im)^\s*function\s+{Regex.Escape(function)}(?=[\s{{(]|$)");
+        if (!definition.IsMatch(File.ReadAllText(scriptPath)))
+            issues.Add(Error("action.script-function", file, $"{field}: function '{function}' is not defined in {scriptName}."));
+    }
+
+    private static void ValidateTestsExist(string dir, List<ValidationIssue> issues)
+    {
+        var testsDir = Path.Combine(dir, "tests");
+        var hasTests = Directory.Exists(testsDir)
+            && Directory.EnumerateFiles(testsDir, "*.Tests.ps1", SearchOption.AllDirectories).Any();
+
+        if (!hasTests)
+            issues.Add(Error("pack.tests", dir, "Packs with actions need Pester tests (tests/*.Tests.ps1) that run apply, verify and rollback."));
+    }
+
+    private static void ScanForNeverRules(string dir, List<ValidationIssue> issues)
+    {
+        var testsPrefix = "tests" + Path.DirectorySeparatorChar;
+        var scripts = Directory
+            .EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+            .Where(path => ScriptExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            .Where(path => !Path.GetRelativePath(dir, path).StartsWith(testsPrefix, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal);
+
+        foreach (var script in scripts)
+        {
+            var lines = File.ReadAllLines(script);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                foreach (var rule in NeverList.Match(lines[i]))
+                {
+                    issues.Add(new ValidationIssue(Severity.Error, "never." + rule.Id, script,
+                        $"Uses an operation on the Never list: {rule.Description}.", i + 1));
+                }
+            }
+        }
+    }
+
+    private static void RequireOneOf(string value, IReadOnlySet<string> allowed, string code, string field, string file, List<ValidationIssue> issues)
+    {
+        if (!allowed.Contains(value))
+            issues.Add(Error(code, file, $"{field} '{value}' must be one of: {Join(allowed)}."));
+    }
+
+    private static string Join(IEnumerable<string> values) => string.Join(", ", values.Order(StringComparer.Ordinal));
+
+    private static ValidationIssue Error(string code, string file, string message) => new(Severity.Error, code, file, message);
+
+    private static ValidationIssue Warning(string code, string file, string message) => new(Severity.Warning, code, file, message);
+}

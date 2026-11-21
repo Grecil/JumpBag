@@ -1,0 +1,86 @@
+# Safety policy
+
+This policy overrides convenience. A pull request that breaks a rule needs an explicit exception in its description and maintainer approval.
+
+## Design principles
+
+1. **Reversible by construction.** Every action ships with a rollback. Irreversible actions must say so, and are limited to regenerable data (caches, temp files) or forced into the Confirm tier.
+2. **Typed actions, never a raw admin shell.** The model can only call declared actions through the policy engine.
+3. **Code where possible, model where useful.** Collection, rules, verification and rollback are deterministic code. The model plans, chooses actions and explains.
+4. **Rollback works offline.** A change that breaks networking is undone locally, without the model.
+5. **Verify, don't assume.** Every action declares checks that run after it. A failed check triggers rollback.
+6. **Everything is visible.** Each change is journaled with what changed, why, who asked, and how to undo it.
+7. **Official sources only.** Apps from winget, the Microsoft Store or the vendor. Drivers from Windows Update or the hardware vendor.
+8. **Conservative by default.** New installs start at the most cautious setting. Users raise it themselves.
+
+## Autonomy tiers
+
+| Tier | Behavior | Examples |
+| --- | --- | --- |
+| `auto` | Runs and logs | Scans, temp and cache cleanup, DNS flush |
+| `auto-undo` | Saves the undo first, runs, reports afterwards | Removing bloat apps, startup items, safe registry tweaks |
+| `confirm` | Shows the plan and waits for the user's approval | Drivers, services, network stack reset, firewall rules |
+| Never | Refused, whatever the settings | See the Never list below |
+
+Packs declare `auto`, `auto-undo` or `confirm`. They cannot declare Never; the Never list lives in the core. Users can make tiers stricter but never loosen the Never list.
+
+Approvals for `confirm` actions come only from the user through the interface. Text the model reads from web pages, files or logs can never approve an action.
+
+## The Never list
+
+Defined in [`src/Agent.Core/Safety/NeverList.cs`](../src/Agent.Core/Safety/NeverList.cs). In phase 0, CI scans every pack script for these operations. From phase 2 the engine also blocks them at run time.
+
+| Rule | Refuses |
+| --- | --- |
+| `boot-config` | Editing boot configuration with `bcdedit` (reading with `bcdedit /enum` is allowed) |
+| `defender-disable` | Turning off Microsoft Defender protection |
+| `tamper-protection` | Changing Tamper Protection |
+| `uac-disable` | Changing User Account Control (`EnableLUA`) |
+| `firewall-disable` | Turning off Windows Firewall |
+| `system-files-delete` | Deleting files from `System32` or `SysWOW64` |
+| `remote-code` | Running code from strings or downloads (`Invoke-Expression`, `DownloadString`) |
+| `execution-policy` | Weakening the PowerShell execution policy |
+
+Changing the Never list needs a maintainer vote.
+
+## Protected registry keys
+
+Defined in [`src/Agent.Core/Safety/ProtectedRegistry.cs`](../src/Agent.Core/Safety/ProtectedRegistry.cs). The `registry_write_allowed` precondition refuses these before anything is captured or changed. It is the Never list in registry form, plus the places malware uses to persist or escalate:
+
+| Rule | Protects |
+| --- | --- |
+| `security-hives`, `lsa`, `security-providers` | Accounts, secrets, sign-in and credential protection |
+| `boot-config`, `secure-boot`, `boot-execute` | Boot configuration, Secure Boot, programs run before Windows starts |
+| `device-guard` | VBS and Memory Integrity (they get their own Confirm action with a warning) |
+| `firewall`, `defender`, `security-services` | Firewall policy, Defender and Tamper Protection, security services |
+| `uac` | User Account Control values |
+| `winlogon`, `ifeo`, `appinit` | Winlogon shell, Image File Execution Options, AppInit_DLLs |
+| `software-restriction` | Software restriction and AppLocker policies |
+| `uac-bypass`, `environment-hijack` | Per-user file handlers used for UAC bypasses, and the Windows folder variables |
+
+Only HKCU and HKLM can be written; other hives are refused. Changing this list needs a maintainer vote.
+
+## The CI checklist
+
+`agent pack validate` enforces these rules on every pack. A pack that fails cannot merge.
+
+- `pack.yaml` has a lowercase name matching its folder, a semantic version, a title, at least one maintainer and a minimum Windows build.
+- Each action's id starts with the pack name and matches its file name.
+- Each action declares its tier, elevation need, reboot need, the areas it touches, and the commands its scripts may run.
+- Reversible actions declare `capture` and `rollback`. Irreversible actions set `irreversible: true` with a reason, and cannot use `auto-undo`.
+- Every action has at least one `verify` check.
+- Actions touching network, boot, display or input have a `deadman` block that uses a built-in check, so the engine can revert them without pack code or the model.
+- Every script reference (`name.ps1#Function`) points at a script and function that exist.
+- Packs with actions have Pester tests that run apply, verify and rollback in the CI VM.
+- No script uses an operation on the Never list.
+
+## Review rules
+
+- Packs with only `auto` and `auto-undo` actions need one maintainer approval.
+- Any `confirm` action needs two maintainer approvals.
+- Changes to the policy engine, the Never list or this document need a maintainer vote.
+- Packs are signed at release (phase 10). Unsigned third-party packs run at the `confirm` tier until a user promotes them.
+
+## Reporting a safety problem
+
+If an action can do harm the checklist misses, report it privately as described in [SECURITY.md](../SECURITY.md).
