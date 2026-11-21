@@ -1,0 +1,21 @@
+id: storage.recycle-bin.empty
+version: 1.0.0
+title: Empty the Recycle Bin (all drives)
+description: >-
+  Permanently deletes everything in the Recycle Bin on every drive.
+  Confirm tier: the user should check that nothing in it is still needed.
+
+tier: confirm
+irreversible: true
+irreversible_reason: >-
+  Files deleted from the Recycle Bin are gone for good. The user has already thrown them away,
+  and approves this explicitly.
+elevation: none
+reboot: none
+touches: [files]
+commands: [Clear-RecycleBin]
+
+apply: storage.ps1#EmptyRecycleBin
+
+verify:
+  - recycle_bin_empty: {}

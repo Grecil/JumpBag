@@ -1,0 +1,9 @@
+name: startup
+version: 0.1.0
+title: Startup items
+description: >-
+  Turn programs that start with Windows on or off, the same way Task Manager's
+  Startup apps tab does. Entries are never deleted, so every change can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

@@ -1,0 +1,37 @@
+id: storage.temp.clear
+version: 1.0.0
+title: Delete old temp files (current user)
+description: >-
+  Deletes files in the user's temp folder that haven't changed for a while (24 hours by default).
+  Files that apps are using are skipped. Apps recreate what they need.
+
+tier: auto
+irreversible: true
+irreversible_reason: >-
+  Deleted temp files can't be restored. Only temp files older than the cutoff are removed,
+  and apps recreate anything they need.
+elevation: none
+reboot: none
+touches: [files]
+commands:
+  - Get-ChildItem
+  - Where-Object
+  - Sort-Object
+  - Select-Object
+  - Remove-Item
+  - Test-Path
+  - Get-Date
+  - New-TimeSpan
+
+params:
+  older_than_hours:
+    type: int
+    required: false
+    max: 8760
+
+apply: storage.ps1#ClearUserTemp
+
+verify:
+  # The folder itself must survive; only its old contents go.
+  - file_exists:
+      path: '%TEMP%'

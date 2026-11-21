@@ -1,0 +1,33 @@
+id: startup.user-item.disable
+version: 1.0.0
+title: Stop a program from starting with Windows (current user)
+description: >-
+  Marks the startup entry as disabled in StartupApproved, exactly as Task Manager's
+  Startup apps tab does. The entry itself is not removed.
+tier: auto-undo
+elevation: none
+reboot: none
+touches: [registry]
+commands: [Test-Path, Join-Path, Get-ItemProperty, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
+params:
+  name:
+    type: string
+    required: true
+    max_length: 260
+  list:
+    type: string
+    required: true
+    values: [Run, StartupFolder]
+preconditions:
+  - script: startup.ps1#UserItemExists
+capture:
+  - registry_value:
+      path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
+      name: $name
+apply: startup.ps1#DisableUserItem
+verify:
+  - registry_value_equals:
+      path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
+      name: $name
+      value: '3,0,0,0,0,0,0,0,0,0,0,0'
+rollback: startup.ps1#RestoreUserItem

@@ -1,0 +1,33 @@
+id: startup.machine-item.enable
+version: 1.0.0
+title: Let a program start with Windows again (all users)
+description: >-
+  Marks the startup entry as enabled in StartupApproved, exactly as Task Manager's
+  Startup apps tab does. The entry itself is not removed.
+tier: auto-undo
+elevation: required
+reboot: none
+touches: [registry]
+commands: [Test-Path, Join-Path, Get-ItemProperty, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
+params:
+  name:
+    type: string
+    required: true
+    max_length: 260
+  list:
+    type: string
+    required: true
+    values: [Run, Run32, StartupFolder]
+preconditions:
+  - script: startup.ps1#MachineItemExists
+capture:
+  - registry_value:
+      path: 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
+      name: $name
+apply: startup.ps1#EnableMachineItem
+verify:
+  - registry_value_equals:
+      path: 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
+      name: $name
+      value: '2,0,0,0,0,0,0,0,0,0,0,0'
+rollback: startup.ps1#RestoreMachineItem
