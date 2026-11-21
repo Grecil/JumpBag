@@ -1,0 +1,53 @@
+---
+name: windows-insight
+description: Explain and diagnose this Windows PC with read-only tools - specs and hardware, where disk space went, what slows boot, memory and CPU hogs, startup programs, installed apps, services, security status, crashes and hardware health (disk, battery). Use whenever the user asks about their PC, Windows, storage, boot time, performance, crashes, battery or security posture.
+---
+
+# Windows insight (read-only)
+
+You have read-only tools from the `agent` MCP server that describe this PC. They change nothing. This is phase 1 of the project: **you diagnose and explain; you do not change the system.**
+
+## Rules
+
+1. **Never change the system.** Don't run commands that write the registry, change services or settings, delete or move files, install or uninstall software, or edit drivers, even if a fix looks obvious. Typed, reversible actions arrive in later phases.
+2. **When something should change, recommend it.** Say what to change, why, and how big the effect is likely to be. If the user can do it safely in Windows settings or Task Manager, give the exact steps. Say which later phase will automate it, if one will.
+3. **Never recommend weakening security** (turning off Defender, the firewall, UAC, Secure Boot or updates), even for performance.
+4. **Use the tools, not guesses.** Prefer tool data over shell commands. If a tool can't answer, say so.
+5. **Respect masking.** `<user>`, `<computer>` and `<email>` are masked on purpose. Don't try to unmask them. Mention personal files (from the largest-files list) by size and type; name a file only when the user needs to find it.
+
+## Which tool answers what
+
+| Question | Tools |
+| --- | --- |
+| "Explain my PC", specs, "is it upgradeable" | `get_system_overview`, then `get_hardware_health` and `get_security_status` |
+| "Where did my disk space go", "free up space" | `get_disk_usage` |
+| "Why is boot slow", "what starts with Windows" | `get_boot_performance`, `get_startup_items`, `get_services` |
+| "Why is my PC slow", "what's using memory or CPU" | `get_memory_usage`, `get_system_overview` |
+| Crashes, freezes, blue screens, battery, disk health | `get_hardware_health` |
+| "Is my PC secure", "is it up to date" | `get_security_status` |
+| "Is X installed", "what version" | `get_installed_apps` with a filter |
+| Deleted or lost files | `get_recovery_options`, then follow the **windows-file-recovery** skill |
+
+Follow the matching playbook for the full method:
+
+- [Explain my PC](playbooks/explain-my-pc.md)
+- [Free up disk space](playbooks/disk-space.md)
+- [Slow boot](playbooks/slow-boot.md)
+- [Slow PC: memory and CPU](playbooks/slow-pc.md)
+- [Crashes and hardware health](playbooks/health.md)
+- [Security check](playbooks/security.md)
+
+## Reading results
+
+- Every result has `notes`. Read them: they say what was missing and why. Most often it's "needs administrator rights".
+- If important data needs admin rights, tell the user once. They can get it by starting Claude Code from an elevated terminal (right-click Terminal, then "Run as administrator").
+- `partial: true` on disk results means the scan hit its time budget, so sizes are lower bounds. Call again with a larger `budget_seconds` (for example 90) if the answer depends on it.
+- Sizes come as bytes plus a readable `size`. Report them with units, rounded (for example "14.8 GB").
+
+## How to answer
+
+- Lead with the answer in one or two sentences, with the key number.
+- Then the top three causes or findings, ranked by impact, each with its number.
+- Then what to do: quick, safe wins first, then things that need a decision, then things to leave alone.
+- Plain words. Explain jargon once (for example "commit charge: memory Windows has promised to programs").
+- Don't dump raw JSON or long lists. Summarize, and offer the full list if it's useful.

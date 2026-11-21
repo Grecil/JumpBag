@@ -1,0 +1,214 @@
+using System.Globalization;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Security;
+using System.Security.Principal;
+using Microsoft.Win32;
+
+namespace Agent.Core.Insight;
+
+// Everything in Agent.Core.Insight is read-only: it queries WMI, the registry, event logs,
+// the file system and process lists, and never writes to any of them.
+
+internal static class Wmi
+{
+    public const string Cimv2 = @"root\cimv2";
+    public const string Storage = @"root\Microsoft\Windows\Storage";
+    public const string Defender = @"root\Microsoft\Windows\Defender";
+    public const string SecurityCenter = @"root\SecurityCenter2";
+    public const string Wmi32 = @"root\wmi";
+    public const string Tpm = @"root\cimv2\Security\MicrosoftTpm";
+
+    public static List<ManagementBaseObject> Query(string scope, string wql, ICollection<string> notes, string what)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(scope, wql);
+            return searcher.Get().Cast<ManagementBaseObject>().ToList();
+        }
+        catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.AccessDenied)
+        {
+            notes.Add($"{what}: needs administrator rights.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            notes.Add($"{what}: needs administrator rights.");
+        }
+        catch (ManagementException ex)
+        {
+            notes.Add($"{what}: not available on this PC ({ex.ErrorCode}).");
+        }
+        catch (COMException ex)
+        {
+            notes.Add($"{what}: not available on this PC (0x{ex.HResult:X8}).");
+        }
+
+        return [];
+    }
+
+    public static object? Value(ManagementBaseObject obj, string name)
+    {
+        try
+        {
+            return obj[name];
+        }
+        catch (ManagementException)
+        {
+            return null;
+        }
+    }
+
+    public static string? Str(ManagementBaseObject obj, string name) =>
+        Value(obj, name)?.ToString()?.Trim() is { Length: > 0 } text ? text : null;
+
+    public static long? Long(ManagementBaseObject obj, string name)
+    {
+        try
+        {
+            return Value(obj, name) switch
+            {
+                null => null,
+                string text => long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null,
+                IConvertible number => Convert.ToInt64(number, CultureInfo.InvariantCulture),
+                _ => null,
+            };
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
+
+    public static int? Int(ManagementBaseObject obj, string name) => Long(obj, name) is { } value ? (int)value : null;
+
+    public static bool? Bool(ManagementBaseObject obj, string name) => Value(obj, name) is bool value ? value : null;
+
+    public static DateTime? Date(ManagementBaseObject obj, string name)
+    {
+        if (Str(obj, name) is not { } text)
+            return null;
+
+        try
+        {
+            return ManagementDateTimeConverter.ToDateTime(text);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    public static string Dmtf(DateTime time) => ManagementDateTimeConverter.ToDmtfDateTime(time);
+}
+
+internal static class Reg
+{
+    public static object? Get(RegistryHive hive, string path, string name, RegistryView view = RegistryView.Registry64)
+    {
+        try
+        {
+            using var root = RegistryKey.OpenBaseKey(hive, view);
+            using var key = root.OpenSubKey(path, writable: false);
+            return key?.GetValue(name);
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+
+    public static int? Int(RegistryHive hive, string path, string name) => Get(hive, path, name) is int value ? value : null;
+
+    public static string? Str(RegistryHive hive, string path, string name) => Get(hive, path, name) as string;
+
+    /// <summary>Opens a key read-only, or returns null if it is missing or not readable.</summary>
+    public static RegistryKey? Open(RegistryHive hive, string path, RegistryView view = RegistryView.Registry64)
+    {
+        try
+        {
+            using var root = RegistryKey.OpenBaseKey(hive, view);
+            return root.OpenSubKey(path, writable: false);
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+}
+
+internal static class Bytes
+{
+    public static string Format(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+
+        return unit == 0
+            ? $"{bytes} B"
+            : string.Create(CultureInfo.InvariantCulture, $"{value:0.#} {units[unit]}");
+    }
+
+    public static double Gb(long bytes) => Math.Round(bytes / 1024d / 1024 / 1024, 1);
+}
+
+internal static class Com
+{
+    /// <summary>Runs a COM call on a single-threaded apartment thread, which some shell objects require.</summary>
+    public static T? RunSta<T>(Func<T?> work)
+    {
+        T? result = default;
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result = work();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        thread.Join(TimeSpan.FromSeconds(15));
+        if (error is not null)
+            throw new COMException(error.Message, error);
+        return result;
+    }
+
+    public static object? Create(string progId) =>
+        Type.GetTypeFromProgID(progId) is { } type ? Activator.CreateInstance(type) : null;
+}
+
+public static class Elevation
+{
+    private const string AdministratorsSid = "S-1-5-32-544";
+
+    /// <summary>True when this process runs with full administrator rights.</summary>
+    public static bool IsElevated()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    /// <summary>True when the user belongs to Administrators, even if this process is not elevated.</summary>
+    public static bool UserIsAdministrator()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return identity.Claims.Any(claim => claim.Value == AdministratorsSid);
+    }
+
+    public const string AdminHint = "Some details need administrator rights. Run the tool from an elevated terminal to include them.";
+}
