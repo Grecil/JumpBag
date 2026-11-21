@@ -1,0 +1,366 @@
+using System.Globalization;
+using System.Management;
+using System.Text.Json.Nodes;
+using Agent.Core.Insight;
+using Agent.Core.Packs;
+
+namespace Agent.Engine;
+
+public sealed record RunRequest(bool Approved = false, string RequestedBy = "cli", string? Reason = null);
+
+public sealed record EngineOptions
+{
+    /// <summary>Tests shorten the dead-man window; real runs use the manifest's window_s.</summary>
+    public TimeSpan? DeadmanWindowOverride { get; init; }
+    public TimeSpan DeadmanRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
+    public int DeadmanAttempts { get; init; } = 3;
+    public Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
+}
+
+public sealed record ActionPlan(
+    CatalogAction Action,
+    IReadOnlyDictionary<string, object> Parameters,
+    IReadOnlyList<string> Steps,
+    IReadOnlyList<string> Problems)
+{
+    public bool CanRun => Problems.Count == 0;
+}
+
+/// <summary>
+/// Runs actions as transactions: preconditions, capture, apply, verify, dead-man's switch, then commit;
+/// any failure after apply rolls back from the captured state, and the rollback itself is verified.
+/// </summary>
+public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, EngineOptions? options = null)
+{
+    private readonly EngineOptions options = options ?? new EngineOptions();
+
+    public ActionPlan Plan(string actionId, IReadOnlyDictionary<string, string> rawParameters)
+    {
+        var action = catalog.Find(actionId) ?? throw new EngineException($"No action named '{actionId}'. Run 'agent actions' to list them.");
+        var manifest = action.Manifest;
+        var problems = new List<string>();
+
+        IReadOnlyDictionary<string, object> parameters = new Dictionary<string, object>();
+        try
+        {
+            parameters = Parameters.Bind(manifest.Params, rawParameters);
+        }
+        catch (EngineException ex)
+        {
+            problems.Add(ex.Message);
+        }
+
+        RequireImplemented(manifest.Preconditions, StepRunner.Preconditions, "Precondition", problems);
+        RequireImplemented(manifest.Capture, StepRunner.Captures, "Capture provider", problems);
+        RequireImplemented(manifest.Verify, StepRunner.Checks, "Check", problems);
+        if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
+            problems.Add($"Check '{dead.Check}' is not implemented yet.");
+
+        foreach (var (file, function) in ScriptReferences(manifest).Select(StepRunner.SplitReference).Distinct())
+            problems.AddRange(ScriptHost.Inspect(Path.Combine(action.ActionsDirectory, file), manifest.Commands, function));
+
+        if (manifest.Elevation == "required" && !options.IsElevated())
+            problems.Add("This action needs administrator rights. Run it from an elevated terminal.");
+
+        var steps = new List<string>();
+        try
+        {
+            steps = Describe(manifest, parameters);
+        }
+        catch (EngineException ex)
+        {
+            problems.Add(ex.Message);
+        }
+
+        return new ActionPlan(action, parameters, steps, problems.Distinct().ToList());
+    }
+
+    /// <summary>Marks changes a crashed process left unfinished, and returns those still unresolved.</summary>
+    public List<JournalEntry> CheckInterrupted()
+    {
+        using var lockHandle = journal.AcquireLock();
+        return journal.MarkInterrupted();
+    }
+
+    /// <summary>A person reviewed an interrupted change and keeps whatever state it left.</summary>
+    public JournalEntry ResolveInterrupted(string entryId)
+    {
+        using var lockHandle = journal.AcquireLock();
+        journal.MarkInterrupted();
+        var entry = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
+        if (entry.Outcome != Outcomes.Interrupted)
+            throw new EngineException($"{entryId} is '{entry.Outcome}', not an interrupted change.");
+
+        entry.Outcome = Outcomes.InterruptedResolved;
+        entry.Record("resolve", "manual", true, "reviewed by a person; the state it left was kept");
+        journal.Save(entry);
+        return entry;
+    }
+
+    public JournalEntry Run(string actionId, IReadOnlyDictionary<string, string> rawParameters, RunRequest request)
+    {
+        using var lockHandle = journal.AcquireLock();
+        var interrupted = journal.MarkInterrupted();
+
+        var plan = Plan(actionId, rawParameters);
+        var action = plan.Action;
+        var manifest = action.Manifest;
+        var entry = journal.Create(action);
+        entry.Parameters = rawParameters.ToDictionary(StringComparer.Ordinal);
+        entry.RequestedBy = request.RequestedBy;
+        entry.Reason = request.Reason;
+
+        if (!plan.CanRun)
+            return Finish(entry, Outcomes.Refused, string.Join(" ", plan.Problems));
+        if (manifest.Tier == "confirm" && !request.Approved)
+            return Finish(entry, Outcomes.Refused, "This is a Confirm-tier action. Review the plan, then approve it.");
+        if (journal.SafetyStop is { } stop && !request.Approved)
+            return Finish(entry, Outcomes.Refused, $"A safety stop is active after a failed rollback ({stop}). Check the system, then clear it with 'agent safety-stop clear'.");
+        if (interrupted.Count > 0 && !request.Approved)
+        {
+            return Finish(entry, Outcomes.Refused,
+                $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). Undo each with 'agent undo <id>', or keep it with 'agent journal resolve <id>'.");
+        }
+
+        using var runner = new StepRunner(action, plan.Parameters);
+
+        foreach (var (name, args) in Steps(manifest.Preconditions, plan.Parameters))
+        {
+            var result = runner.Check(name, args);
+            entry.Record("precondition", name, result.Ok, result.Detail);
+            if (!result.Ok)
+                return Finish(entry, Outcomes.PreconditionFailed, $"Precondition {name} failed: {result.Detail.TrimEnd('.')}. Nothing was changed.");
+        }
+
+        try
+        {
+            foreach (var (name, args) in Steps(manifest.Capture, plan.Parameters))
+            {
+                entry.Captured.Add(new CapturedState(name, args, runner.Capture(name, args)));
+                entry.Record("capture", name, true, "current state saved");
+            }
+        }
+        catch (Exception ex) when (IsStepFailure(ex))
+        {
+            return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {ex.Message}");
+        }
+
+        // Written before anything changes, so an interrupted change can still be found and undone.
+        entry.Outcome = Outcomes.Applying;
+        journal.Save(entry);
+
+        try
+        {
+            // Whatever apply returns last (for example what a cleanup freed) goes into the journal.
+            var output = runner.RunScript(manifest.Apply!, new Dictionary<string, object?>());
+            var report = output.Count > 0 ? ScriptHost.ToJson(output[^1])?.ToJsonString() : null;
+            entry.Record("apply", manifest.Apply!, true, report ?? "done");
+        }
+        catch (Exception ex) when (IsStepFailure(ex))
+        {
+            entry.Record("apply", manifest.Apply!, false, ex.Message);
+            return Rollback(entry, action, runner, $"Apply failed: {ex.Message}");
+        }
+
+        foreach (var (name, args) in Steps(manifest.Verify, plan.Parameters))
+        {
+            var result = runner.Check(name, args);
+            entry.Record("verify", name, result.Ok, result.Detail);
+            if (!result.Ok)
+                return Rollback(entry, action, runner, $"Check {name} failed after the change: {result.Detail.TrimEnd('.')}.");
+        }
+
+        if (manifest.Deadman is { } deadman)
+        {
+            var window = options.DeadmanWindowOverride ?? TimeSpan.FromSeconds(deadman.WindowSeconds);
+            entry.Record("deadman", deadman.Check, true, string.Create(CultureInfo.InvariantCulture, $"waiting {window.TotalSeconds:0} s, then confirming"));
+            journal.Save(entry);
+            Thread.Sleep(window);
+
+            var result = new CheckResult(false, "not run");
+            for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok; attempt++)
+            {
+                if (attempt > 1)
+                    Thread.Sleep(options.DeadmanRetryDelay);
+                result = runner.Check(deadman.Check, null);
+            }
+
+            entry.Record("deadman", deadman.Check, result.Ok, result.Detail);
+            if (!result.Ok)
+            {
+                return Rollback(entry, action, runner,
+                    string.Create(CultureInfo.InvariantCulture, $"Dead-man's switch: {deadman.Check} still failed {window.TotalSeconds:0} s after the change ({result.Detail}), so the change was reverted."));
+            }
+        }
+
+        return Finish(entry, Outcomes.Committed, null);
+    }
+
+    /// <summary>Restores the state captured by an earlier change, and verifies it.</summary>
+    public JournalEntry Undo(string entryId, RunRequest request)
+    {
+        using var lockHandle = journal.AcquireLock();
+        journal.MarkInterrupted();
+
+        var original = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
+        if (original.UndoneBy is not null)
+            throw new EngineException($"{entryId} was already undone by {original.UndoneBy}.");
+        if (original.UndoOf is not null)
+            throw new EngineException($"{entryId} is itself an undo. Run the action again instead.");
+        if (original.Outcome is not (Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved))
+            throw new EngineException($"{entryId} ended as '{original.Outcome}', so there is nothing to undo.");
+        if (original.Irreversible)
+            throw new EngineException($"{original.ActionId} is irreversible and cannot be undone.");
+
+        var action = catalog.Find(original.ActionId)
+            ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");
+        if (Major(action.Manifest.Version) != Major(original.ActionVersion))
+            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}; undo needs the same major version.");
+
+        var entry = journal.Create(action);
+        entry.UndoOf = original.Id;
+        entry.Parameters = original.Parameters;
+        entry.Captured = original.Captured;
+        entry.RequestedBy = request.RequestedBy;
+        entry.Reason = request.Reason;
+
+        if (original.Tier == "confirm" && !request.Approved)
+            return Finish(entry, Outcomes.Refused, "Undoing a Confirm-tier change needs approval.");
+
+        entry.Outcome = Outcomes.Applying;
+        journal.Save(entry);
+
+        IReadOnlyDictionary<string, object> parameters;
+        try
+        {
+            parameters = Parameters.Bind(action.Manifest.Params, original.Parameters);
+        }
+        catch (EngineException)
+        {
+            parameters = new Dictionary<string, object>(); // rollback still gets -Captured, which is what matters
+        }
+
+        using var runner = new StepRunner(action, parameters);
+        var restored = Restore(entry, original.Captured, action, runner, "undo");
+        if (restored)
+        {
+            original.UndoneBy = entry.Id;
+            journal.Save(original);
+            return Finish(entry, Outcomes.Undone, null);
+        }
+
+        journal.SetSafetyStop($"{entry.Id}: undo of {original.Id} ({original.ActionId}) did not restore the saved state");
+        return Finish(entry, Outcomes.RollbackFailed, "The earlier state could not be fully restored.");
+    }
+
+    private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
+    {
+        if (action.Manifest.Irreversible || action.Manifest.Rollback is null)
+            return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
+
+        var restored = Restore(entry, entry.Captured, action, runner, "rollback");
+        if (!restored)
+            journal.SetSafetyStop($"{entry.Id}: rollback of {entry.ActionId} did not restore the saved state");
+
+        return Finish(entry, restored ? Outcomes.RolledBack : Outcomes.RollbackFailed, reason);
+    }
+
+    private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
+    {
+        var rollback = action.Manifest.Rollback!;
+        try
+        {
+            // One capture is passed as its state; several are passed as a list in manifest order.
+            object? argument = captured.Count == 1
+                ? ScriptHost.ToPowerShell(captured[0].State)
+                : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
+            runner.RunScript(rollback, new Dictionary<string, object?> { ["Captured"] = argument });
+            record.Record(phase, rollback, true, "done");
+        }
+        catch (Exception ex) when (IsStepFailure(ex))
+        {
+            record.Record(phase, rollback, false, ex.Message);
+            return false;
+        }
+
+        var allRestored = true;
+        foreach (var state in captured)
+        {
+            bool matches;
+            try
+            {
+                matches = runner.Matches(state.Provider, state.Args, state.State);
+            }
+            catch (Exception ex) when (IsStepFailure(ex))
+            {
+                matches = false;
+            }
+
+            record.Record($"{phase}-check", state.Provider, matches, matches ? "matches the saved state" : "differs from the saved state");
+            allRestored &= matches;
+        }
+
+        return allRestored;
+    }
+
+    private JournalEntry Finish(JournalEntry entry, string outcome, string? error)
+    {
+        entry.Outcome = outcome;
+        entry.Error ??= error;
+        entry.Finished = DateTimeOffset.Now;
+        journal.Save(entry);
+        return entry;
+    }
+
+    private static IEnumerable<(string Name, JsonNode? Args)> Steps(List<Dictionary<string, object?>> steps, IReadOnlyDictionary<string, object> parameters)
+    {
+        foreach (var step in steps)
+        {
+            var (name, value) = step.First();
+            yield return (name, ScriptHost.ToJson(Parameters.Substitute(value, parameters)));
+        }
+    }
+
+    private static List<string> Describe(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        string Line((string Name, JsonNode? Args) step) =>
+            step.Args is null ? step.Name : $"{step.Name} {step.Args.ToJsonString()}";
+
+        var lines = new List<string> { $"Tier: {manifest.Tier}{(manifest.Irreversible ? " (irreversible)" : "")}" };
+        lines.AddRange(Steps(manifest.Preconditions, parameters).Select(s => $"Check first: {Line(s)}"));
+        lines.AddRange(Steps(manifest.Capture, parameters).Select(s => $"Save current state: {Line(s)}"));
+        var args = string.Join(" ", parameters.Select(p => $"{p.Key}={(p.Value is Array a ? string.Join(",", a.Cast<object>()) : p.Value)}"));
+        lines.Add($"Apply: {manifest.Apply} {args}".TrimEnd());
+        lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
+        if (manifest.Deadman is { } deadman)
+            lines.Add($"Dead-man's switch: {deadman.Check} must pass {deadman.WindowSeconds} s after the change, or it is reverted");
+        lines.Add(manifest.Irreversible
+            ? "If anything fails: stop (this action cannot be rolled back)"
+            : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
+        return lines;
+    }
+
+    private static void RequireImplemented(List<Dictionary<string, object?>> steps, IReadOnlySet<string> implemented, string kind, List<string> problems)
+    {
+        foreach (var name in steps.Select(step => step.Keys.First()).Where(name => !implemented.Contains(name)))
+            problems.Add($"{kind} '{name}' is not implemented yet.");
+    }
+
+    private static IEnumerable<string> ScriptReferences(ActionManifest manifest)
+    {
+        if (manifest.Apply is { } apply)
+            yield return apply;
+        if (manifest.Rollback is { } rollback)
+            yield return rollback;
+        foreach (var step in manifest.Preconditions.Concat(manifest.Capture).Concat(manifest.Verify))
+        {
+            if (step.TryGetValue("script", out var reference) && reference is string text)
+                yield return text;
+        }
+    }
+
+    private static bool IsStepFailure(Exception ex) =>
+        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException;
+
+    private static string Major(string version) => version.Split('.')[0];
+}

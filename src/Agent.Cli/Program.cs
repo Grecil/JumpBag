@@ -1,0 +1,196 @@
+using System.Reflection;
+using Agent.Core.Insight;
+using Agent.Core.Packs;
+
+return Cli.Run(args, Console.Out, Console.Error);
+
+internal static class Cli
+{
+    private static string Version =>
+        typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
+    {
+        switch (args)
+        {
+            case []:
+                PrintHelp(stderr);
+                return 2;
+
+            case ["help" or "--help" or "-h", ..]:
+                PrintHelp(stdout);
+                return 0;
+
+            case ["version" or "--version", ..]:
+                stdout.WriteLine(Version);
+                return 0;
+
+            case ["pack", "validate", .. var paths] when paths.Length > 0:
+                return ValidatePacks(paths, stdout, stderr);
+
+            case ["snapshot", .. var options]:
+                return TakeSnapshot(options, stdout, stderr);
+
+            case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
+                return ActionCommands.Run(args[0], rest, stdout, stderr);
+
+            default:
+                stderr.WriteLine($"Unknown command: {string.Join(' ', args)}");
+                stderr.WriteLine();
+                PrintHelp(stderr);
+                return 2;
+        }
+    }
+
+    private static int ValidatePacks(string[] paths, TextWriter stdout, TextWriter stderr)
+    {
+        var packDirs = new List<string>();
+        foreach (var path in paths)
+        {
+            if (!Directory.Exists(path))
+            {
+                stderr.WriteLine($"Not a folder: {path}");
+                return 2;
+            }
+
+            if (File.Exists(Path.Combine(path, "pack.yaml")))
+            {
+                packDirs.Add(path);
+                continue;
+            }
+
+            var found = Directory.GetDirectories(path)
+                .Where(dir => File.Exists(Path.Combine(dir, "pack.yaml")))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+
+            if (found.Count == 0)
+            {
+                stderr.WriteLine($"No packs found in {path}. A pack is a folder that contains pack.yaml.");
+                return 2;
+            }
+
+            packDirs.AddRange(found);
+        }
+
+        var failed = 0;
+        foreach (var dir in packDirs)
+        {
+            var report = PackValidator.Validate(dir);
+            var name = report.PackName ?? Path.GetFileName(report.PackDirectory);
+            var actions = report.ActionCount == 1 ? "1 action" : $"{report.ActionCount} actions";
+
+            stdout.WriteLine($"{(report.HasErrors ? "FAIL" : "PASS")}  {name} ({actions})");
+            foreach (var issue in report.Issues)
+            {
+                var kind = issue.Severity == Severity.Error ? "error" : "warning";
+                var location = DisplayPath(issue.File);
+                if (issue.Line is int line)
+                    location += $":{line}";
+
+                stdout.WriteLine($"      {kind} {issue.Code} at {location}");
+                stdout.WriteLine($"        {issue.Message}");
+            }
+
+            if (report.HasErrors)
+                failed++;
+        }
+
+        stdout.WriteLine();
+        stdout.WriteLine(failed == 0
+            ? $"All {packDirs.Count} pack(s) passed."
+            : $"{failed} of {packDirs.Count} pack(s) failed.");
+
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static int TakeSnapshot(string[] options, TextWriter stdout, TextWriter stderr)
+    {
+        var sections = new List<string>();
+        string? outFile = null;
+        var redact = true;
+        var diskBudget = 25;
+
+        for (var i = 0; i < options.Length; i++)
+        {
+            switch (options[i])
+            {
+                case "--only" when i + 1 < options.Length:
+                    sections.AddRange(options[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                    break;
+                case "--out" when i + 1 < options.Length:
+                    outFile = options[++i];
+                    break;
+                case "--disk-budget" when i + 1 < options.Length && int.TryParse(options[i + 1], out var seconds):
+                    diskBudget = seconds;
+                    i++;
+                    break;
+                case "--no-redact":
+                    redact = false;
+                    break;
+                default:
+                    stderr.WriteLine($"Unknown snapshot option: {options[i]}");
+                    return 2;
+            }
+        }
+
+        MachineSnapshot snapshot;
+        try
+        {
+            snapshot = Snapshot.Collect(sections, diskBudget) with { Redacted = redact };
+        }
+        catch (ArgumentException ex)
+        {
+            stderr.WriteLine(ex.Message);
+            return 2;
+        }
+
+        var json = InsightJson.Serialize(snapshot, redact);
+        if (outFile is null)
+        {
+            stdout.WriteLine(json);
+        }
+        else
+        {
+            File.WriteAllText(outFile, json);
+            stderr.WriteLine($"Snapshot written to {outFile}.");
+        }
+
+        if (!snapshot.RunningElevated)
+            stderr.WriteLine(Elevation.AdminHint);
+
+        return 0;
+    }
+
+    /// <summary>Relative to the current folder when the file is inside it, otherwise the full path.</summary>
+    private static string DisplayPath(string path)
+    {
+        var relative = Path.GetRelativePath(Environment.CurrentDirectory, path);
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative;
+    }
+
+    private static void PrintHelp(TextWriter writer)
+    {
+        writer.WriteLine($"agent {Version}");
+        writer.WriteLine();
+        writer.WriteLine("Usage:");
+        writer.WriteLine("  agent snapshot [options]          Describe this PC as JSON. Read-only: changes nothing.");
+        writer.WriteLine("      --only <sections>             Comma-separated: " + string.Join(",", Snapshot.Sections));
+        writer.WriteLine("      --out <file>                  Write to a file instead of the console.");
+        writer.WriteLine("      --disk-budget <seconds>       Time limit for the disk scan (default 25).");
+        writer.WriteLine("      --no-redact                   Keep user and computer names (off by default).");
+        writer.WriteLine("  agent actions                     List the actions in valid packs.");
+        writer.WriteLine("  agent plan <action> [name=value]  Show what an action would do. Changes nothing.");
+        writer.WriteLine("  agent run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");
+        writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). --yes approves Confirm-tier actions.");
+        writer.WriteLine("  agent undo <entry> [--yes]        Restore the state saved before a change.");
+        writer.WriteLine("  agent journal [entry] [--last N]  List changes, or show one in detail.");
+        writer.WriteLine("  agent journal resolve <entry>     Keep the state an interrupted change left.");
+        writer.WriteLine("  agent safety-stop [clear]         Show or clear the stop set after a failed rollback.");
+        writer.WriteLine("      Common: --packs <folder>, --journal <folder>");
+        writer.WriteLine("  agent pack validate <folder>...   Check packs against the safety checklist.");
+        writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
+        writer.WriteLine("  agent version                     Show the version.");
+        writer.WriteLine("  agent help                        Show this help.");
+    }
+}

@@ -1,0 +1,349 @@
+using System.Globalization;
+using System.Management;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text.Json.Nodes;
+using Microsoft.Win32;
+
+namespace Agent.Engine;
+
+public sealed record CheckResult(bool Ok, string Detail);
+
+/// <summary>
+/// Built-in preconditions, capture providers and checks, plus "script" steps that call pack functions.
+/// Everything built in here only reads; changes happen only in a pack's apply and rollback scripts.
+/// </summary>
+internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<string, object> parameters) : IDisposable
+{
+    private ScriptSession? session;
+
+    public void Dispose() => session?.Dispose();
+
+    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_exists", "adapter_exists", "script");
+
+    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "script");
+
+    public static IReadOnlySet<string> Checks { get; } = Set(
+        "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "script");
+
+    // ----- capture -----
+
+    public JsonNode Capture(string provider, JsonNode? args) => provider switch
+    {
+        "registry_value" => RegistryValueState(Arg(args, "path"), Arg(args, "name")),
+        "service_state" => ServiceState(Arg(args, "name")),
+        "script" => ScriptHost.ToJson(Single(RunScript(ScalarArg(args), new Dictionary<string, object?>()))) ?? new JsonObject(),
+        _ => throw new EngineException($"Capture provider '{provider}' is not implemented yet."),
+    };
+
+    /// <summary>True when the system is back in the captured state (used to verify rollbacks).</summary>
+    public bool Matches(string provider, JsonNode? args, JsonNode captured)
+    {
+        var current = Capture(provider, args);
+        if (provider == "service_state")
+        {
+            // A service may be running or stopped for other reasons; its configuration is what rollback restores.
+            return Same(current["exists"], captured["exists"])
+                && Same(current["startMode"], captured["startMode"])
+                && Same(current["delayedAutoStart"], captured["delayedAutoStart"]);
+        }
+
+        return JsonNode.DeepEquals(current, captured);
+    }
+
+    // ----- checks and preconditions -----
+
+    public CheckResult Check(string name, JsonNode? args)
+    {
+        try
+        {
+            return name switch
+            {
+                "os_build_at_least" => OsBuildAtLeast(args),
+                "registry_key_exists" => RegistryKeyExists(Arg(args, "path")),
+                "registry_write_allowed" => RegistryWriteAllowed(Arg(args, "path"), OptionalArg(args, "name"), OptionalArg(args, "hive")),
+                "recycle_bin_empty" => RecycleBinEmpty(),
+                "service_exists" => ServiceExists(Arg(args, "name")),
+                "adapter_exists" => AdapterExists(Arg(args, "name")),
+                "registry_value_equals" => RegistryValueEquals(Arg(args, "path"), Arg(args, "name"), Arg(args, "value")),
+                "registry_value_absent" => RegistryValueAbsent(Arg(args, "path"), Arg(args, "name")),
+                "file_exists" => FileCheck(Arg(args, "path"), shouldExist: true),
+                "file_absent" => FileCheck(Arg(args, "path"), shouldExist: false),
+                "service_state_is" => ServiceStateIs(args),
+                "internet_reachable" => InternetReachable(),
+                "resolve" => Resolve(Arg(args, "name"), OptionalInt(args, "timeout_s") ?? 5),
+                "gateway_reachable" => GatewayReachable(),
+                "script" => ScriptCheck(ScalarArg(args)),
+                _ => new CheckResult(false, $"'{name}' is not implemented yet."),
+            };
+        }
+        catch (Exception ex) when (ex is EngineException or ScriptFailedException)
+        {
+            // A script check that throws fails with its message, which is usually the clearest explanation.
+            return new CheckResult(false, ex.Message);
+        }
+    }
+
+    // ----- scripts -----
+
+    /// <summary>Calls a pack function with the action's parameters plus <paramref name="extra"/> (such as -Captured).</summary>
+    public IReadOnlyList<object?> RunScript(string reference, IDictionary<string, object?> extra)
+    {
+        var (file, function) = SplitReference(reference);
+        var all = parameters.ToDictionary(p => p.Key, p => (object?)p.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in extra)
+            all[name] = value;
+
+        session ??= new ScriptSession();
+        return session.Invoke(Path.Combine(action.ActionsDirectory, file), function, all, action.Manifest.Commands);
+    }
+
+    internal static (string File, string Function) SplitReference(string reference)
+    {
+        var hash = reference.IndexOf('#');
+        return hash > 0 ? (reference[..hash], reference[(hash + 1)..]) : throw new EngineException($"Bad script reference '{reference}'.");
+    }
+
+    private CheckResult ScriptCheck(string reference)
+    {
+        var output = RunScript(reference, new Dictionary<string, object?>());
+        var ok = output.Count > 0 && output[^1] is true;
+        return new CheckResult(ok, ok ? $"{reference} returned true" : $"{reference} did not return true");
+    }
+
+    // ----- implementations -----
+
+    private static CheckResult OsBuildAtLeast(JsonNode? args)
+    {
+        var wanted = int.Parse(ScalarArg(args), CultureInfo.InvariantCulture);
+        var build = Environment.OSVersion.Version.Build;
+        return new CheckResult(build >= wanted, $"Windows build {build}, needs {wanted} or later");
+    }
+
+    internal static JsonObject RegistryValueState(string path, string name)
+    {
+        // A key's "(Default)" value: PowerShell names it "(default)", .NET uses an empty name.
+        if (name.Equals("(default)", StringComparison.OrdinalIgnoreCase))
+            name = "";
+
+        var (hive, subkey) = ParseRegistryPath(path);
+        using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+        using var key = root.OpenSubKey(subkey, writable: false);
+        if (key is null)
+            return new JsonObject { ["keyExists"] = false, ["valueExists"] = false };
+
+        var value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if (value is null)
+            return new JsonObject { ["keyExists"] = true, ["valueExists"] = false };
+
+        return new JsonObject
+        {
+            ["keyExists"] = true,
+            ["valueExists"] = true,
+            ["kind"] = key.GetValueKind(name).ToString(),
+            ["value"] = value switch
+            {
+                byte[] bytes => new JsonArray(bytes.Select(b => (JsonNode)JsonValue.Create((int)b)).ToArray()),
+                string[] lines => new JsonArray(lines.Select(l => (JsonNode)JsonValue.Create(l)).ToArray()),
+                int number => JsonValue.Create(number),
+                long number => JsonValue.Create(number),
+                _ => JsonValue.Create(value.ToString()),
+            },
+        };
+    }
+
+    private static CheckResult RegistryKeyExists(string path)
+    {
+        var (hive, subkey) = ParseRegistryPath(path);
+        using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+        using var key = root.OpenSubKey(subkey, writable: false);
+        return new CheckResult(key is not null, key is null ? $"{path} does not exist" : $"{path} exists");
+    }
+
+    /// <summary>Refuses protected keys, and (with hive) keys outside the hive an action is meant for.</summary>
+    private static CheckResult RegistryWriteAllowed(string path, string? name, string? hive)
+    {
+        if (Agent.Core.Safety.ProtectedRegistry.Check(path, name) is { } reason)
+            return new CheckResult(false, reason);
+
+        var normalized = Agent.Core.Safety.ProtectedRegistry.Normalize(path)!;
+        if (hive is not null && !normalized.StartsWith(hive + "\\", StringComparison.OrdinalIgnoreCase))
+            return new CheckResult(false, $"This action only writes under {hive}:\\, not {path}.");
+
+        return new CheckResult(true, $"{normalized} may be written");
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct ShQueryRbInfo
+    {
+        public int Size;
+        public long Bytes;
+        public long Items;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "SHQueryRecycleBinW")]
+    private static extern int ShQueryRecycleBin(string? rootPath, ref ShQueryRbInfo info);
+
+    private static CheckResult RecycleBinEmpty()
+    {
+        var info = new ShQueryRbInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<ShQueryRbInfo>() };
+        if (ShQueryRecycleBin(null, ref info) != 0)
+            return new CheckResult(false, "the Recycle Bin could not be read");
+        return new CheckResult(info.Items == 0, $"{info.Items} item(s) in the Recycle Bin");
+    }
+
+    private static CheckResult RegistryValueEquals(string path, string name, string expected)
+    {
+        var state = RegistryValueState(path, name);
+        if (state["valueExists"]?.GetValue<bool>() != true)
+            return new CheckResult(false, $"{path}\\{name} is not set");
+
+        var actual = state["value"] switch
+        {
+            JsonArray array => string.Join(",", array.Select(item => item?.ToString())),
+            { } node => node.ToString(),
+            null => "",
+        };
+        var ok = string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+        return new CheckResult(ok, $"{path}\\{name} is '{actual}', expected '{expected}'");
+    }
+
+    private static CheckResult RegistryValueAbsent(string path, string name)
+    {
+        var exists = RegistryValueState(path, name)["valueExists"]?.GetValue<bool>() == true;
+        return new CheckResult(!exists, exists ? $"{path}\\{name} is still set" : $"{path}\\{name} is not set");
+    }
+
+    private static CheckResult FileCheck(string path, bool shouldExist)
+    {
+        var full = Environment.ExpandEnvironmentVariables(path);
+        var exists = File.Exists(full) || Directory.Exists(full);
+        return new CheckResult(exists == shouldExist, exists ? $"{path} exists" : $"{path} does not exist");
+    }
+
+    internal static JsonObject ServiceState(string name)
+    {
+        var escaped = name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
+        using var searcher = new ManagementObjectSearcher($"SELECT StartMode, State, DelayedAutoStart FROM Win32_Service WHERE Name = '{escaped}'");
+        var service = searcher.Get().Cast<ManagementBaseObject>().FirstOrDefault();
+        if (service is null)
+            return new JsonObject { ["exists"] = false };
+
+        return new JsonObject
+        {
+            ["exists"] = true,
+            ["startMode"] = service["StartMode"]?.ToString(),
+            ["delayedAutoStart"] = service["DelayedAutoStart"] is bool delayed && delayed,
+            ["state"] = service["State"]?.ToString(),
+        };
+    }
+
+    private static CheckResult ServiceExists(string name)
+    {
+        var exists = ServiceState(name)["exists"]?.GetValue<bool>() == true;
+        return new CheckResult(exists, exists ? $"service {name} exists" : $"service {name} does not exist");
+    }
+
+    private static CheckResult ServiceStateIs(JsonNode? args)
+    {
+        var name = Arg(args, "name");
+        var state = ServiceState(name);
+        if (state["exists"]?.GetValue<bool>() != true)
+            return new CheckResult(false, $"service {name} does not exist");
+
+        var problems = new List<string>();
+        if (OptionalArg(args, "start_mode") is { } mode && !string.Equals(state["startMode"]?.ToString(), mode, StringComparison.OrdinalIgnoreCase))
+            problems.Add($"start mode is {state["startMode"]}, expected {mode}");
+        if (OptionalArg(args, "state") is { } expected && !string.Equals(state["state"]?.ToString(), expected, StringComparison.OrdinalIgnoreCase))
+            problems.Add($"state is {state["state"]}, expected {expected}");
+
+        return problems.Count == 0 ? new CheckResult(true, $"service {name} is as expected") : new CheckResult(false, $"service {name}: {string.Join("; ", problems)}");
+    }
+
+    private static CheckResult AdapterExists(string name)
+    {
+        var exists = NetworkInterface.GetAllNetworkInterfaces().Any(nic => string.Equals(nic.Name, name, StringComparison.OrdinalIgnoreCase));
+        return new CheckResult(exists, exists ? $"adapter {name} exists" : $"adapter {name} not found");
+    }
+
+    private static CheckResult InternetReachable()
+    {
+        // The same probe Windows itself uses to decide whether a network has internet access.
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            var body = client.GetStringAsync(new Uri("http://www.msftconnecttest.com/connecttest.txt")).GetAwaiter().GetResult();
+            var ok = body.StartsWith("Microsoft Connect Test", StringComparison.Ordinal);
+            return new CheckResult(ok, ok ? "internet reachable" : "unexpected response from the connectivity probe");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return new CheckResult(false, $"internet not reachable ({ex.GetType().Name})");
+        }
+    }
+
+    private static CheckResult Resolve(string name, int timeoutSeconds)
+    {
+        try
+        {
+            var lookup = Dns.GetHostAddressesAsync(name);
+            if (!lookup.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
+                return new CheckResult(false, $"resolving {name} timed out");
+            return new CheckResult(lookup.Result.Length > 0, $"{name} resolved to {lookup.Result.Length} address(es)");
+        }
+        catch (AggregateException ex)
+        {
+            return new CheckResult(false, $"{name} did not resolve ({ex.InnerException?.Message})");
+        }
+    }
+
+    private static CheckResult GatewayReachable()
+    {
+        var gateway = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(nic => nic.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(nic => nic.GetIPProperties().GatewayAddresses)
+            .Select(g => g.Address)
+            .FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
+        if (gateway is null)
+            return new CheckResult(false, "no default gateway");
+
+        using var ping = new Ping();
+        var reply = ping.Send(gateway, 2000);
+        return new CheckResult(reply.Status == IPStatus.Success, $"gateway {gateway}: {reply.Status}");
+    }
+
+    // ----- argument helpers -----
+
+    internal static (RegistryHive Hive, string Subkey) ParseRegistryPath(string path)
+    {
+        var parts = path.Replace('/', '\\').Split('\\', 2);
+        var hive = parts[0].TrimEnd(':').ToUpperInvariant() switch
+        {
+            "HKCU" or "HKEY_CURRENT_USER" => RegistryHive.CurrentUser,
+            "HKLM" or "HKEY_LOCAL_MACHINE" => RegistryHive.LocalMachine,
+            "HKCR" or "HKEY_CLASSES_ROOT" => RegistryHive.ClassesRoot,
+            "HKU" or "HKEY_USERS" => RegistryHive.Users,
+            _ => throw new EngineException($"Unsupported registry path '{path}'. Start it with HKCU:\\ or HKLM:\\."),
+        };
+        return (hive, parts.Length > 1 ? parts[1] : "");
+    }
+
+    private static string Arg(JsonNode? args, string key) =>
+        OptionalArg(args, key) ?? throw new EngineException($"Missing argument '{key}'.");
+
+    private static string? OptionalArg(JsonNode? args, string key) =>
+        args is JsonObject obj && obj[key] is { } value ? value.ToString() : null;
+
+    private static int? OptionalInt(JsonNode? args, string key) =>
+        OptionalArg(args, key) is { } text && int.TryParse(text, CultureInfo.InvariantCulture, out var number) ? number : null;
+
+    private static string ScalarArg(JsonNode? args) =>
+        args is JsonValue value ? value.ToString() : throw new EngineException("Expected a single value.");
+
+    private static object? Single(IReadOnlyList<object?> output) => output.Count == 0 ? null : output[^1];
+
+    private static bool Same(JsonNode? a, JsonNode? b) => JsonNode.DeepEquals(a, b);
+
+    private static HashSet<string> Set(params string[] names) => new(names, StringComparer.Ordinal);
+}

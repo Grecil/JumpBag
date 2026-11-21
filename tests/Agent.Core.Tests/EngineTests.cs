@@ -1,0 +1,290 @@
+using Agent.Engine;
+using Microsoft.Win32;
+
+namespace Agent.Core.Tests;
+
+/// <summary>
+/// End-to-end engine tests. Each test gets its own pack and a registry key under
+/// HKCU\Software\AgentPlaceholder\Tests that is removed afterwards.
+/// </summary>
+public sealed class EngineTests : IDisposable
+{
+    private const string Commands = "commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Remove-Item, Out-Null]";
+
+    private readonly string root = Path.Combine(Path.GetTempPath(), "agent-engine-tests", Guid.NewGuid().ToString("N"));
+    private readonly string keyName = Guid.NewGuid().ToString("N");
+
+    private string KeySubpath => $@"Software\AgentPlaceholder\Tests\{keyName}";
+    private string KeyPath => $@"HKCU:\{KeySubpath}";
+
+    public void Dispose()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(KeySubpath, throwOnMissingSubKey: false);
+        try
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private string Script(string apply = "", string rollback = "") => $$"""
+        function Apply {
+            param([string] $Value)
+            if (-not (Test-Path -Path '{{KeyPath}}')) { New-Item -Path '{{KeyPath}}' -Force | Out-Null }
+            Set-ItemProperty -Path '{{KeyPath}}' -Name 'Flag' -Value $Value
+            {{apply}}
+        }
+
+        function Rollback {
+            param([hashtable] $Captured)
+            {{rollback}}
+            if ($Captured.ValueExists) { Set-ItemProperty -Path '{{KeyPath}}' -Name 'Flag' -Value $Captured.Value; return }
+            if (Test-Path -Path '{{KeyPath}}') { Remove-Item -Path '{{KeyPath}}' -Recurse -Force }
+        }
+        """;
+
+    private string Manifest(string tier = "auto-undo", string verifyValue = "$value", string extra = "", string commands = Commands) => $"""
+        id: test.flag.set
+        version: 1.0.0
+        title: Set a test flag
+        tier: {tier}
+        elevation: none
+        reboot: none
+        touches: [registry]
+        {commands}
+        params:
+          value:
+            type: string
+            required: true
+        capture:
+          - registry_value: {"{"} path: '{KeyPath}', name: Flag {"}"}
+        apply: flag.ps1#Apply
+        verify:
+          - registry_value_equals: {"{"} path: '{KeyPath}', name: Flag, value: '{verifyValue}' {"}"}
+        rollback: flag.ps1#Rollback
+        {extra}
+        """;
+
+    private (TransactionEngine Engine, Journal Journal) Setup(string manifest, string script, EngineOptions? options = null)
+    {
+        var pack = Path.Combine(root, "packs", "test");
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "flag.set.yaml"), manifest.Replace("'$value'", "$value", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(pack, "actions", "flag.ps1"), script);
+        File.WriteAllText(Path.Combine(pack, "tests", "flag.Tests.ps1"), "Describe 'x' { }");
+
+        var catalog = ActionCatalog.Load(Path.Combine(root, "packs"));
+        Assert.Empty(catalog.Problems);
+        var journal = new Journal(Path.Combine(root, "journal"));
+        return (new TransactionEngine(catalog, journal, options), journal);
+    }
+
+    private object? FlagValue()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        return key?.GetValue("Flag");
+    }
+
+    private bool KeyExists()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        return key is not null;
+    }
+
+    private static readonly Dictionary<string, string> On = new() { ["value"] = "on" };
+
+    [Fact]
+    public void CommitsAndUndoes()
+    {
+        var (engine, journal) = Setup(Manifest(), Script());
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        Assert.Equal("on", FlagValue());
+
+        var undo = engine.Undo(run.Id, new RunRequest());
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.False(KeyExists());
+        Assert.Equal(undo.Id, journal.Load(run.Id)!.UndoneBy);
+    }
+
+    [Fact]
+    public void RestoresAnEarlierValueOnUndo()
+    {
+        Registry.CurrentUser.CreateSubKey(KeySubpath)!.SetValue("Flag", "old");
+        var (engine, _) = Setup(Manifest(), Script());
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+        engine.Undo(run.Id, new RunRequest());
+
+        Assert.Equal("old", FlagValue());
+    }
+
+    [Fact]
+    public void RollsBackWhenVerifyFails()
+    {
+        var (engine, _) = Setup(Manifest(verifyValue: "something-else"), Script());
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.RolledBack, run.Outcome);
+        Assert.False(KeyExists());
+        Assert.Contains(run.Steps, s => s is { Phase: "rollback-check", Ok: true });
+    }
+
+    [Fact]
+    public void RollsBackWhenApplyThrows()
+    {
+        var (engine, _) = Setup(Manifest(), Script(apply: "throw 'boom'"));
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.RolledBack, run.Outcome);
+        Assert.Contains("boom", run.Error);
+        Assert.False(KeyExists());
+    }
+
+    [Fact]
+    public void FailedRollbackSetsTheSafetyStop()
+    {
+        var (engine, journal) = Setup(Manifest(verifyValue: "something-else"), Script(rollback: "throw 'rollback broke'"));
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.RollbackFailed, run.Outcome);
+        Assert.NotNull(journal.SafetyStop);
+
+        var blocked = engine.Run("test.flag.set", On, new RunRequest());
+        Assert.Equal(Outcomes.Refused, blocked.Outcome);
+        Assert.Contains("safety stop", blocked.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ConfirmTierNeedsApproval()
+    {
+        var (engine, _) = Setup(Manifest(tier: "confirm"), Script());
+
+        var refused = engine.Run("test.flag.set", On, new RunRequest(Approved: false));
+        Assert.Equal(Outcomes.Refused, refused.Outcome);
+        Assert.False(KeyExists());
+
+        var approved = engine.Run("test.flag.set", On, new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, approved.Outcome);
+    }
+
+    [Fact]
+    public void DeadmanRevertsWhenItsCheckFails()
+    {
+        // file_exists without a path always fails, standing in for "the network went down".
+        var options = new EngineOptions { DeadmanWindowOverride = TimeSpan.FromMilliseconds(50), DeadmanRetryDelay = TimeSpan.FromMilliseconds(10), DeadmanAttempts = 2 };
+        var (engine, _) = Setup(Manifest(extra: "deadman:\n  window_s: 15\n  check: file_exists"), Script(), options);
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.RolledBack, run.Outcome);
+        Assert.Contains("Dead-man", run.Error);
+        Assert.False(KeyExists());
+    }
+
+    [Fact]
+    public void RefusesScriptsThatUseUnlistedCommands()
+    {
+        var (engine, _) = Setup(Manifest(commands: "commands: [Test-Path, New-Item, Set-ItemProperty, Out-Null]"), Script());
+
+        var plan = engine.Plan("test.flag.set", On);
+
+        Assert.False(plan.CanRun);
+        Assert.Contains(plan.Problems, p => p.Contains("Remove-Item", StringComparison.Ordinal));
+        Assert.Equal(Outcomes.Refused, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+        Assert.False(KeyExists());
+    }
+
+    [Fact]
+    public void RefusesCommandsCalledByComputedName()
+    {
+        var (engine, _) = Setup(Manifest(), Script(apply: "$command = 'Remove-Item'; & $command -Path 'x'"));
+
+        var plan = engine.Plan("test.flag.set", On);
+
+        Assert.Contains(plan.Problems, p => p.Contains("computed name", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ConstrainedLanguageBlocksDotNetCalls()
+    {
+        var (engine, _) = Setup(Manifest(), Script(apply: "[System.IO.File]::WriteAllText('x.txt', 'escaped')"));
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.RolledBack, run.Outcome);
+        Assert.False(KeyExists());
+    }
+
+    /// <summary>Simulates a crash after apply: the entry is left at "applying", as a killed process leaves it.</summary>
+    private static JournalEntry Crash(Journal journal, JournalEntry committed)
+    {
+        var entry = journal.Load(committed.Id)!;
+        entry.Outcome = Outcomes.Applying;
+        entry.Finished = null;
+        journal.Save(entry);
+        return entry;
+    }
+
+    [Fact]
+    public void InterruptedChangeBlocksNewChangesUntilUndone()
+    {
+        var (engine, journal) = Setup(Manifest(), Script());
+        var crashed = Crash(journal, engine.Run("test.flag.set", On, new RunRequest()));
+
+        var blocked = engine.Run("test.flag.set", On, new RunRequest());
+        Assert.Equal(Outcomes.Refused, blocked.Outcome);
+        Assert.Contains("interrupted", blocked.Error);
+        Assert.Equal(Outcomes.Interrupted, journal.Load(crashed.Id)!.Outcome);
+
+        Assert.Equal(Outcomes.Undone, engine.Undo(crashed.Id, new RunRequest()).Outcome);
+        Assert.False(KeyExists());
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+    }
+
+    [Fact]
+    public void InterruptedChangeCanBeKeptAfterReview()
+    {
+        var (engine, journal) = Setup(Manifest(), Script());
+        var crashed = Crash(journal, engine.Run("test.flag.set", On, new RunRequest()));
+
+        Assert.Single(engine.CheckInterrupted());
+        Assert.Equal(Outcomes.InterruptedResolved, engine.ResolveInterrupted(crashed.Id).Outcome);
+
+        Assert.Empty(engine.CheckInterrupted());
+        Assert.Equal("on", FlagValue());
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+    }
+
+    [Fact]
+    public void OnlyOneChangeRunsAtATime()
+    {
+        var (engine, journal) = Setup(Manifest(), Script());
+
+        using (journal.AcquireLock())
+        {
+            var error = Assert.Throws<EngineException>(() => engine.Run("test.flag.set", On, new RunRequest()));
+            Assert.Contains("in progress", error.Message);
+        }
+
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+    }
+
+    [Fact]
+    public void RejectsUnknownAndInvalidParameters()
+    {
+        var (engine, _) = Setup(Manifest(), Script());
+
+        var plan = engine.Plan("test.flag.set", new Dictionary<string, string> { ["value"] = "on", ["extra"] = "1" });
+
+        Assert.Contains(plan.Problems, p => p.Contains("Unknown parameter 'extra'", StringComparison.Ordinal));
+    }
+}
