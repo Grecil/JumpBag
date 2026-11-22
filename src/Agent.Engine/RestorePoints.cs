@@ -39,7 +39,9 @@ public static class RestorePoints
         }
         catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            return new CheckResult(false, $"skipped: {ex.Message.Trim()}");
+            // Windows Sandbox and some editions have no System Restore, and its errors may have no message.
+            var reason = ex is ManagementException { ErrorCode: var error } ? $"{error}" : ex.Message.Trim();
+            return new CheckResult(false, $"skipped: System Restore is not available on this PC ({(reason.Length > 0 ? reason : ex.GetType().Name)})");
         }
     }
 
