@@ -384,6 +384,7 @@ public class NetworkLadderTests
         var broken = FirstBroken(NetworkDiagnoser.Evaluate(o));
 
         Assert.Equal("internet", broken.Layer);
+        Assert.Contains("\"Block web\"", NetworkDiagnoser.Summarize(NetworkDiagnoser.Evaluate(o)), StringComparison.Ordinal);
         var fix = Assert.Single(broken.Fixes);
         Assert.Equal("network.firewall.block-rule.disable", fix.Action);
         Assert.Equal("agent-test-block", fix.Parameters["rule"]);

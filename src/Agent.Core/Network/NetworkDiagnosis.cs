@@ -386,7 +386,7 @@ public static partial class NetworkDiagnoser
             if (o.Firewall.BlockOutboundByDefault.Count > 0)
                 internet.Fail($"Windows Firewall blocks outgoing connections by default on the {string.Join(" and ", o.Firewall.BlockOutboundByDefault)} profile, so only programs with an allow rule get out. Undo that in Windows Defender Firewall with Advanced Security, or ask whoever manages this PC.");
             else if (webRules.Count > 0)
-                FirewallFix(internet.Fail("Connections to the internet fail, and a firewall rule blocks them:"), webRules);
+                FirewallFix(internet.Fail($"Connections to the internet fail because a firewall rule blocks web traffic for all programs ({RuleNames(webRules)})."), webRules);
             else
             {
                 internet.Fail("Nothing past the router answers: the modem, the router's internet connection, or the internet provider has a problem. Restart the modem and router; if that doesn't help, check the provider's status page.");
@@ -399,7 +399,7 @@ public static partial class NetworkDiagnoser
         else if (web.Result != "ok")
         {
             if (webRules.Count > 0)
-                FirewallFix(internet.Fail("Web connections fail, and a firewall rule blocks them:"), webRules);
+                FirewallFix(internet.Fail($"Web connections fail because a firewall rule blocks them for all programs ({RuleNames(webRules)})."), webRules);
             else if (results.Any(r => r.Layer == "dns" && r.Status == "failed"))
                 internet.Skip("Web connections fail because names can't be looked up; fix DNS first.");
             else
@@ -465,7 +465,7 @@ public static partial class NetworkDiagnoser
         {
             var broad = o.Firewall.OutboundBlockRules.Where(r => r.BlocksWeb || r.BlocksDns).ToList();
             if (broad.Count > 0)
-                FirewallFix(apps.Warn("A firewall rule blocks web or DNS traffic for all programs:"), broad);
+                FirewallFix(apps.Warn($"A firewall rule blocks web or DNS traffic for all programs ({RuleNames(broad)})."), broad);
         }
 
         var specific = o.Firewall.OutboundBlockRules.Count(r => !r.AppliesToAllPrograms);
@@ -488,6 +488,8 @@ public static partial class NetworkDiagnoser
                 ("adapter", primary.Name), ("servers", "1.1.1.1,8.8.8.8"));
         }
     }
+
+    private static string RuleNames(List<FirewallRule> rules) => string.Join(", ", rules.Select(r => $"\"{r.DisplayName}\""));
 
     private static void FirewallFix(Layer layer, List<FirewallRule> rules)
     {

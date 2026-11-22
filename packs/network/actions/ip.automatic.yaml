@@ -1,19 +1,19 @@
 id: network.ip.automatic
-version: 1.0.0
+version: 1.1.0
 title: Get an IP address from the router again
 description: >-
   Switches an adapter's IPv4 settings from a fixed address to automatic (DHCP), removing the fixed
-  address and gateway. Fixes a wrong or 169.254.x.x fixed address. Fixed addresses are usually set
-  on purpose (servers, printers, port forwarding), so check before using it. The settings are
-  saved for undo, and if the router isn't reachable shortly after the change, it is reverted on
-  its own.
+  address and gateway, then asks the router for an address. Fixes a wrong or 169.254.x.x fixed
+  address. Fixed addresses are usually set on purpose (servers, printers, port forwarding), so
+  check before using it. The settings are saved for undo, and if the router isn't reachable
+  shortly after the change, it is reverted on its own.
 
 tier: confirm
 elevation: required
 reboot: none
 applies: immediately
 touches: [network]
-commands: [Get-NetIPInterface, Set-NetIPInterface, Get-NetIPAddress, New-NetIPAddress, Remove-NetIPAddress, Get-NetRoute, New-NetRoute, Remove-NetRoute, Where-Object, ForEach-Object, Sort-Object, Out-Null]
+commands: [Get-NetIPInterface, Set-NetIPInterface, Get-NetIPAddress, New-NetIPAddress, Remove-NetIPAddress, Get-NetRoute, New-NetRoute, Remove-NetRoute, ipconfig.exe, Where-Object, ForEach-Object, Sort-Object, Out-Null]
 
 params:
   adapter:

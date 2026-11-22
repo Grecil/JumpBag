@@ -135,6 +135,11 @@ function SetIpAutomatic {
         Where-Object { "$($_.Protocol)" -eq 'NetMgmt' } |
         Remove-NetRoute -Confirm:$false
     Set-NetIPInterface -InterfaceAlias $Adapter -AddressFamily IPv4 -Dhcp Enabled
+
+    # Ask the router for an address now. Otherwise Windows may wait minutes for its next DHCP retry,
+    # and the dead-man's switch would revert a fix that works. If no DHCP server answers, the switch
+    # reverts the change, which is what should happen.
+    ipconfig.exe /renew $Adapter | Out-Null
 }
 
 function TestIpAutomatic {
