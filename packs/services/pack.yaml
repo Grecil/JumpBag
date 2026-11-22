@@ -1,0 +1,9 @@
+name: services
+version: 0.1.0
+title: Services
+description: >-
+  Change how Windows services start (automatic, delayed, manual or disabled), with the
+  previous start type saved for undo. Essential and security services are refused by the core.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

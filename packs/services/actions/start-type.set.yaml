@@ -1,0 +1,43 @@
+id: services.start-type.set
+version: 1.0.0
+title: Change how a service starts
+description: >-
+  Sets a service to start automatically, automatically after a delay, manually (only when
+  something needs it), or not at all. The previous start type is saved for undo. Essential
+  and security services are refused. Takes effect at the next boot.
+
+tier: confirm
+elevation: required
+reboot: suggested
+applies: reboot
+touches: [services]
+commands: [Set-Service]
+
+params:
+  name:
+    type: string
+    required: true
+    max_length: 256
+  start_type:
+    type: string
+    required: true
+    values: [Automatic, AutomaticDelayed, Manual, Disabled]
+
+preconditions:
+  - service_change_allowed:
+      name: $name
+  - service_exists:
+      name: $name
+
+capture:
+  - service_state:
+      name: $name
+
+apply: services.ps1#SetStartType
+
+verify:
+  - service_state_is:
+      name: $name
+      start_mode: $start_type
+
+rollback: services.ps1#RestoreStartType

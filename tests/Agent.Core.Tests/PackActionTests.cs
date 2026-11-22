@@ -69,6 +69,44 @@ public sealed class PackActionTests : IDisposable
         Assert.Contains(plan.Steps, s => s.StartsWith("Takes effect: ", StringComparison.Ordinal));
     }
 
+    // ----- services pack (never changes a real service) -----
+
+    [Theory]
+    [InlineData("wuauserv")]
+    [InlineData("WinDefend")]
+    [InlineData("appinfo")]
+    public void ServicesPackRefusesProtectedServices(string service)
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+
+        var run = elevated.Run("services.start-type.set", new Dictionary<string, string> { ["name"] = service, ["start_type"] = "Disabled" }, Approved);
+
+        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
+        Assert.Contains("protected", run.Error);
+        Assert.Empty(run.Captured);
+    }
+
+    [Fact]
+    public void ServicesPackPlansForOrdinaryServices()
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+
+        var plan = elevated.Plan("services.start-type.set", new Dictionary<string, string> { ["name"] = "Fax", ["start_type"] = "manual" });
+
+        Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
+    }
+
+    [Theory]
+    [InlineData("Auto", false, "Automatic")]
+    [InlineData("Auto", true, "AutomaticDelayed")]
+    [InlineData("Disabled", false, "Disabled")]
+    public void StartTypesMapFromWmi(string startMode, bool delayed, string expected)
+    {
+        Assert.Equal(expected, StepRunner.StartType(startMode, delayed));
+    }
+
     // ----- registry pack -----
 
     [Fact]
