@@ -236,6 +236,32 @@ public sealed class EngineTests : IDisposable
     }
 
     [Fact]
+    public void RefusesScriptsThatWriteProtectedKeysLiterally()
+    {
+        var hijack = @"Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe' -Name Debugger -Value 'x'";
+        var (engine, _) = Setup(Manifest(), Script(apply: hijack));
+
+        var plan = engine.Plan("test.flag.set", On);
+
+        Assert.Contains(plan.Problems, p => p.Contains("protected", StringComparison.Ordinal) && p.Contains("ifeo", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ComputedRegistryWritesNeedTheGuardPrecondition()
+    {
+        var computed = Script().Replace(
+            $"Set-ItemProperty -Path '{KeyPath}' -Name 'Flag' -Value $Value",
+            $"$target = '{KeyPath}'; Set-ItemProperty -Path $target -Name 'Flag' -Value $Value",
+            StringComparison.Ordinal);
+        var (unguarded, _) = Setup(Manifest(), computed);
+        Assert.Contains(unguarded.Plan("test.flag.set", On).Problems, p => p.Contains("computed at run time", StringComparison.Ordinal));
+
+        var guard = $"preconditions:\n  - registry_write_allowed:\n      path: '{KeyPath}'\n      name: Flag\n      hive: HKCU";
+        var (guarded, _) = Setup(Manifest(extra: guard), computed);
+        Assert.True(guarded.Plan("test.flag.set", On).CanRun);
+    }
+
+    [Fact]
     public void ConstrainedLanguageBlocksDotNetCalls()
     {
         var (engine, _) = Setup(Manifest(), Script(apply: "[System.IO.File]::WriteAllText('x.txt', 'escaped')"));

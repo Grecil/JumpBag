@@ -53,14 +53,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             problems.Add(ex.Message);
         }
 
-        RequireImplemented(manifest.Preconditions, StepRunner.Preconditions, "Precondition", problems);
-        RequireImplemented(manifest.Capture, StepRunner.Captures, "Capture provider", problems);
-        RequireImplemented(manifest.Verify, StepRunner.Checks, "Check", problems);
-        if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
-            problems.Add($"Check '{dead.Check}' is not implemented yet.");
-
-        foreach (var (file, function) in ScriptReferences(manifest).Select(StepRunner.SplitReference).Distinct())
-            problems.AddRange(ScriptHost.Inspect(Path.Combine(action.ActionsDirectory, file), manifest.Commands, function));
+        problems.AddRange(StaticProblems(action));
 
         if (manifest.Elevation == "required" && !options.IsElevated())
             problems.Add("This action needs administrator rights. Run it from an elevated terminal.");
@@ -76,6 +69,39 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         return new ActionPlan(action, parameters, steps, problems.Distinct().ToList());
+    }
+
+    /// <summary>
+    /// Problems that don't depend on parameters or the machine: unimplemented step names, script
+    /// rule breaks (unlisted commands, protected registry paths, the Never list), and computed
+    /// registry writes without a registry_write_allowed precondition. `agent pack validate` runs these too.
+    /// </summary>
+    public static List<string> StaticProblems(CatalogAction action)
+    {
+        var manifest = action.Manifest;
+        var problems = new List<string>();
+
+        RequireImplemented(manifest.Preconditions, StepRunner.Preconditions, "Precondition", problems);
+        RequireImplemented(manifest.Capture, StepRunner.Captures, "Capture provider", problems);
+        RequireImplemented(manifest.Verify, StepRunner.Checks, "Check", problems);
+        if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
+            problems.Add($"Check '{dead.Check}' is not implemented yet.");
+
+        var guarded = manifest.Preconditions.Any(step => step.ContainsKey("registry_write_allowed"));
+        foreach (var (file, function) in ScriptReferences(manifest).Select(StepRunner.SplitReference).Distinct())
+        {
+            var script = Path.Combine(action.ActionsDirectory, file);
+            if (!File.Exists(script))
+                continue; // the validator already reports missing scripts
+
+            problems.AddRange(ScriptHost.Inspect(script, manifest.Commands, function));
+            if (!guarded && ScriptHost.WritesComputedRegistryPaths(script, function))
+            {
+                problems.Add($"{file}#{function} writes registry values at a path computed at run time. Add a registry_write_allowed precondition for that path, so protected keys are refused.");
+            }
+        }
+
+        return problems.Distinct().ToList();
     }
 
     /// <summary>Marks changes a crashed process left unfinished, and returns those still unresolved.</summary>

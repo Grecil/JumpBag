@@ -19,6 +19,10 @@ params:
     required: true
     values: [Run, StartupFolder]
 preconditions:
+  - registry_write_allowed:
+      path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
+      name: $name
+      hive: HKCU
   - script: startup.ps1#UserItemExists
 capture:
   - registry_value:

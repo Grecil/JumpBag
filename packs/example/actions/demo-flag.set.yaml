@@ -26,6 +26,10 @@ params:
 
 preconditions:
   - os_build_at_least: 19045
+  - registry_write_allowed:
+      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      name: Flag
+      hive: HKCU
 
 capture:
   - registry_value:

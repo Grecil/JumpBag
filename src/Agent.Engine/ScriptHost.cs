@@ -72,12 +72,111 @@ public static class ScriptHost
     /// </summary>
     public static List<string> Inspect(string scriptPath, IEnumerable<string> allowedCommands, string? entry = null)
     {
+        var (problems, reachable, defined) = Analyze(scriptPath, entry);
+        var allowed = new HashSet<string>(allowedCommands.Select(Normalize), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var command in reachable)
+        {
+            var line = command.Extent.StartLineNumber;
+            var name = command.GetCommandName();
+            if (name is null)
+                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: calls a command by a computed name, which is not allowed.");
+            else if (!allowed.Contains(Normalize(name)) && !defined.Contains(name))
+                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: uses '{name}', which is not in the action's commands list.");
+
+            // Literal registry paths are checked against the protected list here, before anything runs.
+            if (name is not null && (PropertyWriters.Contains(name) || ItemWriters.Contains(name))
+                && PathArgument(command) is { Literal: true, Path: { } path } target
+                && IsRegistryPath(path)
+                && ProtectedRegistry.Check(path, target.Name) is { } refused)
+            {
+                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: {refused}");
+            }
+        }
+
+        var lines = File.ReadAllLines(scriptPath);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            foreach (var rule in NeverList.Match(lines[i]))
+                problems.Add($"{Path.GetFileName(scriptPath)}:{i + 1}: uses an operation on the Never list: {rule.Description}.");
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// True when the reachable code writes registry values to a path computed at run time. Such
+    /// actions must declare a registry_write_allowed precondition, because the path can't be checked
+    /// against the protected list ahead of time.
+    /// </summary>
+    public static bool WritesComputedRegistryPaths(string scriptPath, string? entry)
+    {
+        var (_, reachable, _) = Analyze(scriptPath, entry);
+        return reachable.Any(command =>
+            command.GetCommandName() is { } name && PropertyWriters.Contains(name) && PathArgument(command) is { Literal: false });
+    }
+
+    private static readonly HashSet<string> PropertyWriters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Set-ItemProperty", "New-ItemProperty", "Remove-ItemProperty", "Rename-ItemProperty", "Clear-ItemProperty",
+    };
+
+    private static readonly HashSet<string> ItemWriters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "New-Item", "Remove-Item", "Set-Item", "Clear-Item", "Rename-Item", "Move-Item", "Copy-Item",
+    };
+
+    // Parameters that take a value; everything else (-Force, -Recurse...) is treated as a switch.
+    private static readonly HashSet<string> ValueParameters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Path", "LiteralPath", "Name", "Value", "Type", "PropertyType", "ErrorAction", "ItemType", "Destination", "NewName", "Filter", "Include", "Exclude",
+    };
+
+    private static bool IsRegistryPath(string path) =>
+        path.StartsWith("HK", StringComparison.OrdinalIgnoreCase) || path.StartsWith("Registry::", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The -Path/-LiteralPath (or first positional) argument and the -Name argument, when written literally.</summary>
+    private static (string? Path, bool Literal, string? Name) PathArgument(CommandAst command)
+    {
+        CommandElementAst? pathElement = null;
+        string? name = null;
+        var elements = command.CommandElements;
+        for (var i = 1; i < elements.Count; i++)
+        {
+            if (elements[i] is CommandParameterAst parameter)
+            {
+                var value = parameter.Argument ?? (ValueParameters.Contains(parameter.ParameterName) && i + 1 < elements.Count && elements[i + 1] is not CommandParameterAst ? elements[++i] : null);
+                if (parameter.ParameterName.Equals("Path", StringComparison.OrdinalIgnoreCase) || parameter.ParameterName.Equals("LiteralPath", StringComparison.OrdinalIgnoreCase))
+                    pathElement = value;
+                else if (parameter.ParameterName.Equals("Name", StringComparison.OrdinalIgnoreCase))
+                    name = LiteralText(value);
+            }
+            else
+            {
+                pathElement ??= elements[i];
+            }
+        }
+
+        if (pathElement is null)
+            return (null, false, name);
+        var literal = LiteralText(pathElement);
+        return (literal, literal is not null, name);
+    }
+
+    private static string? LiteralText(Ast? element) => element switch
+    {
+        StringConstantExpressionAst constant => constant.Value,
+        ExpandableStringExpressionAst expandable when expandable.NestedExpressions.Count == 0 => expandable.Value,
+        _ => null,
+    };
+
+    private static (List<string> Problems, List<CommandAst> Reachable, HashSet<string> Defined) Analyze(string scriptPath, string? entry)
+    {
         var problems = new List<string>();
         var ast = Parser.ParseFile(scriptPath, out _, out var errors);
         foreach (var error in errors)
             problems.Add($"{Path.GetFileName(scriptPath)}:{error.Extent.StartLineNumber}: syntax error: {error.Message}");
 
-        var allowed = new HashSet<string>(allowedCommands.Select(Normalize), StringComparer.OrdinalIgnoreCase);
         var functions = ast.FindAll(node => node is FunctionDefinitionAst, searchNestedScriptBlocks: true)
             .Cast<FunctionDefinitionAst>()
             .GroupBy(function => function.Name, StringComparer.OrdinalIgnoreCase)
@@ -112,24 +211,7 @@ public static class ScriptHost
             }
         }
 
-        foreach (var command in reachable)
-        {
-            var line = command.Extent.StartLineNumber;
-            var name = command.GetCommandName();
-            if (name is null)
-                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: calls a command by a computed name, which is not allowed.");
-            else if (!allowed.Contains(Normalize(name)) && !defined.Contains(name))
-                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: uses '{name}', which is not in the action's commands list.");
-        }
-
-        var lines = File.ReadAllLines(scriptPath);
-        for (var i = 0; i < lines.Length; i++)
-        {
-            foreach (var rule in NeverList.Match(lines[i]))
-                problems.Add($"{Path.GetFileName(scriptPath)}:{i + 1}: uses an operation on the Never list: {rule.Description}.");
-        }
-
-        return problems;
+        return (problems, reachable, defined);
     }
 
     /// <summary>The parameter names a script function declares, from its param block or signature.</summary>

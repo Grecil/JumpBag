@@ -19,6 +19,10 @@ params:
     required: true
     values: [Run, Run32, StartupFolder]
 preconditions:
+  - registry_write_allowed:
+      path: 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
+      name: $name
+      hive: HKLM
   - script: startup.ps1#MachineItemExists
 capture:
   - registry_value:
