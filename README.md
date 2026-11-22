@@ -4,9 +4,16 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 2 (transaction engine) in progress.** The agent can explain your PC (phase 1) and make reversible changes with the startup, storage, registry and recovery packs. Restore points and the CI network test are still to come.
+> **Status: phase 4 (network) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), and diagnose network problems and fix the common causes (phase 4).
 
 ## What works today
+
+**Phase 4: network** (in progress, [guide](docs/network.md))
+
+- A diagnosis ladder in plain code: adapter, Wi-Fi link, IP address, router, DNS, internet, then proxy, VPN and firewall. It stops at the first broken layer and suggests the fix as an action.
+- Read-only MCP tools: `diagnose_network`, `get_wifi_details` (signal, channel congestion, disconnect history) and `get_network_connections` (connections and listening ports by process), plus `agent network` commands.
+- **network** pack: clear the DNS cache, set or reset DNS servers, turn off a broken proxy, switch an adapter back to DHCP, reconnect an adapter, and turn off a firewall block rule. Changes that could cut the connection have a dead-man's switch.
+- `agent network capture --consent`: Packet Monitor's packet and drop counters, with no packet contents kept.
 
 **Phase 2: transaction engine** (in progress, [how it works](docs/pack-authoring.md#how-the-engine-runs-an-action))
 
@@ -19,7 +26,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
   - **registry**: set or delete any value, with undo, and with protected keys refused.
   - **recovery**: install Windows File Recovery (winfr), and recover deleted files to a different drive (never onto the drive being recovered).
 
-**Phase 3: system tuning** (in progress)
+**Phase 3: system tuning** (done; the round trip passed in Windows Sandbox, and debloat's remove-and-restore still needs a full VM)
 
 - Declarative registry tweaks: a manifest lists values; the core saves, writes, verifies and restores them, and refuses protected keys.
 - Packs: **privacy** (9 tweaks: advertising ID, suggestions and promoted installs, web search, Recall, activity history and more), **gaming** (5: game recording, Game Mode, mouse acceleration, GPU scheduling), **explorer** (8: file extensions, classic context menu, taskbar and more).
@@ -110,6 +117,7 @@ Invoke-Pester -Path packs
 ## Documentation
 
 - [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
+- [Network](docs/network.md): the diagnosis ladder, the network tools and commands, the network pack, and packet capture with consent.
 - [Safety policy](docs/SAFETY.md): design principles, autonomy tiers, the Never list, the CI checklist.
 - [Pack authoring guide](docs/pack-authoring.md): how to write an action pack.
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).

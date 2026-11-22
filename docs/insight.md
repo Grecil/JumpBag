@@ -25,6 +25,8 @@ The CLI exposes the same data with `agent snapshot`.
 
 Every result has a `notes` list that says what was unavailable and why.
 
+The network tools (`diagnose_network`, `get_wifi_details`, `get_network_connections`) arrived in phase 4 and are described in [network.md](network.md).
+
 ## Administrator rights
 
 The tools work as a normal user. A few details need an elevated process:

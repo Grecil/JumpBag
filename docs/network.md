@@ -1,0 +1,67 @@
+# Network diagnosis and fixes (phase 4)
+
+Phase 4 finds out why the network doesn't work, and fixes the common causes as reversible transactions. It has four parts:
+
+- **The diagnosis ladder** in `src/Agent.Core/Network`: plain C# that checks the network bottom-up and stops at the first broken layer. The model only explains the result and proposes the fix.
+- **Read-only MCP tools** and `agent network` commands that expose it.
+- **The network pack** (`packs/network`): the fixes, each with its previous state saved for undo and, where a change could cut the connection, a dead-man's switch.
+- **The windows-network skill** (`skill/windows-network`): when to use which tool, how to explain the results, and the rules for changing anything.
+
+## The ladder
+
+| Layer | What is checked | Broken when |
+| --- | --- | --- |
+| `adapter` | Adapters, enabled and connected, link speed, driver | No adapter is connected to a network |
+| `wifi` | Signal, band, channel, standard, link rates (Native Wifi API) | Never broken; weak signal is a warning |
+| `ip` | IPv4 address and source (DHCP or fixed), gateway, address conflicts in the event log | A 169.254.x.x address, no address, or no gateway |
+| `gateway` | Pings to the router: loss and latency | The router doesn't answer and nothing past it does either |
+| `dns` | The DNS servers in use, asked directly so Windows' cache can't hide a broken one; public resolvers for comparison; the hosts file | The servers in use don't answer while public ones do, or the hosts file overrides the connectivity check |
+| `internet` | A TCP connection to public addresses, Microsoft's connectivity check (direct), IPv6, and with `--deep` the path MTU | Nothing past the router answers, a sign-in portal intercepts, or a firewall rule blocks web traffic |
+| `apps` | This user's proxy and setup script (tested through the proxy too), the machine-wide WinHTTP proxy, proxy environment variables, VPN adapters, firewall profiles and block rules | The proxy fails while direct connections work |
+
+When a layer fails, the layers above it are skipped, except that cause and effect are kept apart: if DNS fails only because nothing past the router answers, DNS is "skipped" and the internet layer is the broken one. A router that ignores pings while traffic passes is a note, not a failure.
+
+Each failed layer carries suggested fixes as network-pack actions, with the exact command (`agent run network.dns.automatic adapter=Wi-Fi`).
+
+## Tools and commands
+
+| MCP tool | Command | What it reports |
+| --- | --- | --- |
+| `diagnose_network` | `agent network diagnose [--deep]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks |
+| `get_wifi_details` | `agent network wifi [--no-scan] [--days N]` | The Wi-Fi link, access points per channel, congestion on yours, the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects with their reasons |
+| `get_network_connections` | `agent network connections [--top N]` | Connections and listening ports grouped by process (with the services inside svchost), busiest remote addresses, and traffic per adapter |
+| none | `agent network capture --consent [--seconds N]` | Packets and drops per network component, from Packet Monitor |
+
+The tools send test traffic (pings, DNS queries, one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses) and change nothing. A diagnosis takes about a second when the network works and up to six seconds when it doesn't.
+
+Windows doesn't count bytes per process without tracing, so traffic is reported per adapter. Nearby Wi-Fi networks need Windows' location setting for desktop apps; without it the report says so and still shows your own connection.
+
+### Packet capture needs consent
+
+`agent network capture` runs Packet Monitor (`pktmon`) in counters-only mode while the user reproduces the problem: it records how many packets each network component passed or dropped, and why. No packet contents are recorded, nothing is written to disk, and the monitor is always stopped afterwards. It is not an MCP tool: the user must agree first, and the command refuses to run without `--consent`. It needs administrator rights.
+
+## The network pack
+
+| Action | Tier | What it does | Dead-man's switch |
+| --- | --- | --- | --- |
+| `network.dns.flush` | Auto | Clears the DNS cache (`ipconfig /flushdns`) | none (it only clears a cache) |
+| `network.dns.servers.set` | Auto + undo | Sets an adapter's DNS servers, for example public ones | `dns_answers`, 15 s |
+| `network.dns.automatic` | Auto + undo | Removes fixed DNS servers, so the router's are used | `dns_answers`, 15 s |
+| `network.proxy.disable` | Auto + undo | Turns off this user's proxy and setup script | `internet_reachable`, 15 s |
+| `network.ip.automatic` | Confirm | Switches an adapter from a fixed IPv4 address to DHCP | `gateway_reachable`, 30 s |
+| `network.adapter.restart` | Confirm | Turns an adapter off and on, which also retries DHCP | `gateway_reachable`, 20 s |
+| `network.firewall.block-rule.disable` | Confirm | Turns off one local firewall block rule; the firewall stays on | `internet_reachable`, 20 s |
+
+The dead-man's switch reverts a change on its own, without the model, if its check still fails after the window. Its checks take no arguments, so they always test the network as a whole; `dns_answers` asks the DNS servers in use directly, bypassing the cache.
+
+Not automated yet: resetting the network stack (`netsh winsock reset`, `netsh int ip reset`) and the machine-wide WinHTTP proxy (`netsh winhttp reset proxy`). The skill explains them as Confirm-tier steps the user runs.
+
+## Testing
+
+- Unit tests cover the DNS packet format, proxy settings parsing, firewall port lists, the hosts file, Wi-Fi channel math and findings, the Packet Monitor parser, and every rung of the ladder with planted observations.
+- Pack tests run the network pack's read-only functions inside the engine's ConstrainedLanguage session, and check that pack scripts stay constrained after Windows' network modules load.
+- `tests/vm/run-in-sandbox.ps1 -Test network-faults` plants four faults in Windows Sandbox, one at a time (DNS servers that don't answer, a fixed 169.254 address, a proxy that doesn't work, a firewall rule blocking web traffic), and checks that the diagnosis finds each one and that its suggested fix, run through the engine, makes the network work again.
+
+## Privacy
+
+Wi-Fi network names and hardware (MAC) addresses are never collected: nearby networks are counted per channel, and "your network on another band" is worked out in memory. Proxy addresses have any user name and password masked. As with the other tools, user and computer names in the output are masked.
