@@ -1,0 +1,17 @@
+id: explorer.taskbar.end-task.enable
+version: 1.0.0
+title: Add End task to taskbar right-click menus (Windows 11)
+description: >-
+  Adds an End task option when right-clicking an app on the taskbar, to close frozen apps without Task Manager. Windows 11 23H2 and later.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings'
+    name: 'TaskbarEndTask'
+    type: DWord
+    value: '1'

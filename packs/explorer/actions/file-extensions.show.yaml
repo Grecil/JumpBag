@@ -1,0 +1,17 @@
+id: explorer.file-extensions.show
+version: 1.0.0
+title: Show file extensions
+description: >-
+  Shows extensions such as .pdf or .exe in File Explorer, which also makes disguised files (report.pdf.exe) easy to spot. Refresh open windows with F5.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    name: 'HideFileExt'
+    type: DWord
+    value: '0'

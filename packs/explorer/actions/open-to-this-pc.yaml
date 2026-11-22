@@ -1,0 +1,17 @@
+id: explorer.open-to-this-pc
+version: 1.0.0
+title: Open File Explorer to This PC
+description: >-
+  New File Explorer windows open to This PC (drives) instead of Home.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    name: 'LaunchTo'
+    type: DWord
+    value: '1'

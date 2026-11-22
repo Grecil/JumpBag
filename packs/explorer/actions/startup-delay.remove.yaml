@@ -1,0 +1,17 @@
+id: explorer.startup-delay.remove
+version: 1.0.0
+title: Remove the delay before startup apps launch
+description: >-
+  Windows waits a few seconds after sign-in before starting startup apps. Removing the delay makes them start sooner; on slow disks it can make sign-in feel busier.
+
+tier: auto-undo
+elevation: none
+reboot: suggested
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'
+    name: 'StartupDelayInMSec'
+    type: DWord
+    value: '0'

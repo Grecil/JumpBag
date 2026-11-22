@@ -1,0 +1,17 @@
+id: explorer.hidden-files.show
+version: 1.0.0
+title: Show hidden files
+description: >-
+  Shows hidden files and folders in File Explorer (protected operating system files stay hidden). Refresh open windows with F5.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    name: 'Hidden'
+    type: DWord
+    value: '1'

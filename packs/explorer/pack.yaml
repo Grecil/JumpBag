@@ -1,0 +1,8 @@
+name: explorer
+version: 0.1.0
+title: File Explorer and taskbar
+description: >-
+  Everyday File Explorer, Start and taskbar preferences. Every tweak can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

@@ -1,0 +1,17 @@
+id: explorer.taskbar.align-left
+version: 1.0.0
+title: Align the taskbar to the left (Windows 11)
+description: >-
+  Moves the Start button and taskbar icons to the left, as in Windows 10.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    name: 'TaskbarAl'
+    type: DWord
+    value: '0'

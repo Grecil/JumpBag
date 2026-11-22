@@ -1,0 +1,17 @@
+id: explorer.recent-files.hide
+version: 1.0.0
+title: Stop tracking recently opened files
+description: >-
+  Stops Start and File Explorer from recording and showing recently opened files.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: explorer-restart
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    name: 'Start_TrackDocs'
+    type: DWord
+    value: '0'

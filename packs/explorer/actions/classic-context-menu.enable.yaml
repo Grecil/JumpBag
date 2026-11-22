@@ -1,0 +1,17 @@
+id: explorer.classic-context-menu.enable
+version: 1.0.0
+title: Use the classic right-click menu (Windows 11)
+description: >-
+  Shows the full classic context menu straight away instead of the shortened Windows 11 menu with "Show more options". Undo brings the Windows 11 menu back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: explorer-restart
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    name: '(default)'
+    type: String
+    value: ''
