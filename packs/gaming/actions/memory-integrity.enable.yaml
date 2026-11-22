@@ -1,0 +1,19 @@
+id: gaming.memory-integrity.enable
+version: 1.0.0
+title: Turn on Memory Integrity
+description: >-
+  Turns Memory Integrity (hypervisor-protected code integrity) back on, so malicious or vulnerable
+  drivers can't tamper with the Windows kernel. Incompatible drivers can stop it from starting;
+  Windows Security lists them. Needs administrator rights and a restart.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity'
+    name: 'Enabled'
+    type: DWord
+    value: '1'

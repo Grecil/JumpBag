@@ -1,0 +1,22 @@
+id: gaming.memory-integrity.disable
+version: 1.0.0
+title: Turn off Memory Integrity (lowers security)
+description: >-
+  SECURITY TRADE-OFF. Memory Integrity (hypervisor-protected code integrity) stops malicious or
+  vulnerable drivers from tampering with the Windows kernel. Turning it off can raise game frame
+  rates by a few percent on some PCs, and is sometimes needed for old drivers and anti-cheat
+  software, but it removes that protection. Windows Security will report it as off. If the setting
+  is locked by firmware or by your organization, Windows ignores this change. Undo turns it back on.
+  Needs administrator rights and a restart.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity'
+    name: 'Enabled'
+    type: DWord
+    value: '0'
