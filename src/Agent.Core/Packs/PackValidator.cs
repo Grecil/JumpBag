@@ -156,6 +156,10 @@ public static partial class PackValidator
         foreach (var command in action.Commands.Where(command => !CommandRegex().IsMatch(command)))
             issues.Add(Error("action.commands", file, $"'{command}' is not a cmdlet name (Verb-Noun) or an .exe name."));
 
+        // A shell or script host would run arbitrary code outside the sandbox and its command list.
+        foreach (var command in action.Commands.Where(IsScriptHost))
+            issues.Add(Error("action.commands-shell", file, $"'{command}' runs arbitrary code outside the sandbox, so packs may not use it."));
+
         // Parameters
         foreach (var (name, spec) in action.Params)
         {
@@ -314,6 +318,15 @@ public static partial class PackValidator
             }
         }
     }
+
+    private static readonly HashSet<string> ScriptHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "powershell", "pwsh", "powershell_ise", "cmd", "wscript", "cscript", "mshta", "rundll32", "regsvr32",
+        "bash", "wsl", "python", "python3", "node", "Invoke-Expression", "Invoke-Command", "Start-Process", "Add-Type",
+    };
+
+    internal static bool IsScriptHost(string command) =>
+        ScriptHosts.Contains(command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? command[..^4] : command);
 
     private static void RequireOneOf(string value, IReadOnlySet<string> allowed, string code, string field, string file, List<ValidationIssue> issues)
     {

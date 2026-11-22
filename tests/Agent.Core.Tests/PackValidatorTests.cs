@@ -101,6 +101,18 @@ public class PackValidatorTests
         Assert.Contains("action.irreversible-tier", ErrorCodes(pack));
     }
 
+    [Theory]
+    [InlineData("powershell.exe")]
+    [InlineData("cmd.exe")]
+    [InlineData("Start-Process")]
+    [InlineData("Invoke-Expression")]
+    public void ShellsAndScriptHostsAreRejected(string command)
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("commands: [Set-ItemProperty]", $"commands: [Set-ItemProperty, {command}]"));
+
+        Assert.Contains("action.commands-shell", ErrorCodes(pack));
+    }
+
     [Fact]
     public void NeverTier_IsRejectedInPacks()
     {
