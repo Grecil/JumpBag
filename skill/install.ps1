@@ -3,14 +3,17 @@
     Installs the agent tools for Claude Code.
 
 .DESCRIPTION
-    1. Publishes the read-only MCP server (agent-mcp.exe) to <InstallDir>\bin and registers it
-       with Claude Code as the user-scoped MCP server "agent".
+    1. Publishes the read-only MCP server (agent-mcp.exe) to its own versioned folder,
+       <InstallDir>\mcp\<date-time>, and registers it with Claude Code as the user-scoped MCP
+       server "agent". A server that is already running keeps working from its old folder until
+       its session ends, so installing never needs to stop it. Old folders no server runs from
+       are removed.
     2. Publishes the CLI (agent.exe) to <InstallDir>\cli and copies the packs to <InstallDir>\packs.
-    3. Copies the skills (windows-insight, windows-registry) to ~/.claude/skills.
+    3. Copies every skill folder to ~/.claude/skills.
 
     Needs the .NET 10 SDK and Claude Code. Uses "claude" from PATH, or the copy bundled with the
     Claude desktop app. Run it again to update; it only ever replaces its own earlier install.
-    -SkipMcp leaves the MCP server alone (for example while a Claude Code session is using it).
+    -SkipMcp leaves the MCP server alone.
 #>
 param(
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Agent'),
@@ -20,7 +23,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$bin = Join-Path $InstallDir 'bin'
+$mcpRoot = Join-Path $InstallDir 'mcp'
+$bin = Join-Path $mcpRoot (Get-Date -Format 'yyyyMMdd-HHmmss')
 $cli = Join-Path $InstallDir 'cli'
 $packs = Join-Path $InstallDir 'packs'
 $exe = Join-Path $bin 'agent-mcp.exe'
@@ -57,16 +61,16 @@ if (-not $SkipMcp) {
     }
     Write-Host "Using Claude Code at $Claude"
 
-    # Refuse to replace an unrelated server that happens to be called "agent".
+    # Refuse to replace an unrelated server that happens to be called "agent"; ours lives under $InstallDir.
     $existing = Invoke-Native { & $Claude mcp get agent } | Out-String
     $alreadyInstalled = $LASTEXITCODE -eq 0
-    if ($alreadyInstalled -and $existing -notlike "*$exe*") {
+    if ($alreadyInstalled -and $existing -notlike "*$InstallDir\*agent-mcp.exe*") {
         throw "A different MCP server named 'agent' is already registered. Remove or rename it first:`n$existing"
     }
 
     Write-Host "Publishing the MCP server to $bin"
     Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Mcp') --configuration Release --output $bin --nologo } | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed. If a Claude Code session is using the server, close it or use -SkipMcp.' }
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the MCP server failed.' }
 
     Write-Host 'Registering the MCP server with Claude Code'
     if ($alreadyInstalled) {
@@ -74,6 +78,21 @@ if (-not $SkipMcp) {
     }
     Invoke-Native { & $Claude mcp add --scope user agent -- $exe } | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'claude mcp add failed.' }
+
+    # Remove earlier server folders, except ones a running session still uses (removed on a later install).
+    $running = @(Get-Process agent-mcp -ErrorAction SilentlyContinue | ForEach-Object { $_.Path } | Where-Object { $_ })
+    $old = @(Get-ChildItem -Path $mcpRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $bin }) +
+        @(Get-Item -Path (Join-Path $InstallDir 'bin') -ErrorAction SilentlyContinue)
+    foreach ($folder in $old) {
+        $inUse = $running | Where-Object { $_.StartsWith($folder.FullName + '\', [StringComparison]::OrdinalIgnoreCase) }
+        if ($inUse) {
+            Write-Host "Keeping $($folder.FullName): a running session still uses it."
+        }
+        else {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+            Write-Host "Removed old server folder $($folder.FullName)"
+        }
+    }
 }
 
 Write-Host "Publishing the CLI to $cli"

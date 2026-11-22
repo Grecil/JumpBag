@@ -51,11 +51,11 @@ Needs the .NET 10 SDK and Claude Code: either the `claude` CLI on PATH, or the C
 ./skill/install.ps1
 ```
 
-The script publishes `agent-mcp.exe` to `%LOCALAPPDATA%\Agent\bin`, registers it as the user-scoped MCP server `agent`, and copies the skill to `~\.claude\skills\windows-insight`. Running it again updates the install. It refuses to replace a different server that is already called `agent`.
+The script publishes `agent-mcp.exe` to its own versioned folder, `%LOCALAPPDATA%\Agent\mcp\<date-time>`, registers it as the user-scoped MCP server `agent`, publishes the CLI to `%LOCALAPPDATA%\Agent\cli`, copies the packs, and copies every skill to `~\.claude\skills`. Running it again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `agent`.
 
 Then start a new Claude Code session and ask "explain my PC", "where did my disk space go" or "what slows my boot".
 
-To uninstall: `claude mcp remove agent -s user`, then delete `%LOCALAPPDATA%\Agent` and `~\.claude\skills\windows-insight`.
+To uninstall: `claude mcp remove agent -s user`, then delete `%LOCALAPPDATA%\Agent` and the `windows-*` folders in `~\.claude\skills`.
 
 ## Snapshot from the command line
 
