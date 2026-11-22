@@ -1,17 +1,20 @@
 <#
 .SYNOPSIS
-    Runs the Phase 3 round-trip test (roundtrip.ps1) inside Windows Sandbox and reports the result.
+    Runs an acceptance test inside Windows Sandbox and reports the result: the Phase 3 round trip
+    (roundtrip.ps1) or the Phase 4 network faults (network-faults.ps1).
 
 .DESCRIPTION
     1. Publishes a self-contained CLI (the sandbox has no .NET) and copies the packs and the test.
-    2. Writes a .wsb configuration: the build is mapped read-only, a results folder writable,
-       networking off, and the test runs at logon.
+    2. Writes a .wsb configuration: the build is mapped read-only, a results folder writable, and
+       the test runs at logon. Networking is off, except for the network test, which needs it.
     3. Starts Windows Sandbox and waits for the result file.
 
     Needs Windows Pro or higher with the Windows Sandbox feature turned on. Nothing runs on this PC
     itself: everything the test changes happens inside the sandbox, which is wiped when it closes.
 #>
 param(
+    [ValidateSet('roundtrip', 'network-faults')]
+    [string] $Test = 'roundtrip',
     [int] $TimeoutMinutes = 30,
     # Not under AppData: recent Windows Sandbox builds run as a restricted app that may not read it.
     [string] $WorkFolder = (Join-Path $env:USERPROFILE 'agent-sandbox-test')
@@ -34,15 +37,15 @@ Write-Host 'Publishing a self-contained CLI'
 dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --runtime win-x64 --self-contained --output (Join-Path $app 'cli') --nologo | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $app 'packs') -Recurse
-Copy-Item -Path (Join-Path $PSScriptRoot 'roundtrip.ps1') -Destination $app
+Copy-Item -Path (Join-Path $PSScriptRoot "$Test.ps1") -Destination $app
 
 $inside = 'C:\Users\WDAGUtilityAccount\Desktop'
 # Everything the start-up command prints, errors included, goes to launch.log in the results folder,
 # so a failure inside the sandbox is visible from here.
-$command = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\roundtrip.ps1 -Agent $inside\app\cli\agent.exe -Packs $inside\app\packs -Output $inside\results > $inside\results\launch.log 2>&amp;1"
+$command = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\$Test.ps1 -Agent $inside\app\cli\agent.exe -Packs $inside\app\packs -Output $inside\results > $inside\results\launch.log 2>&amp;1"
 $wsb = @"
 <Configuration>
-  <Networking>Disable</Networking>
+  <Networking>$(if ($Test -eq 'network-faults') { 'Enable' } else { 'Disable' })</Networking>
   <MappedFolders>
     <MappedFolder><HostFolder>$app</HostFolder><SandboxFolder>$inside\app</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
     <MappedFolder><HostFolder>$results</HostFolder><SandboxFolder>$inside\results</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
@@ -50,18 +53,18 @@ $wsb = @"
   <LogonCommand><Command>$command</Command></LogonCommand>
 </Configuration>
 "@
-$wsbPath = Join-Path $root 'roundtrip.wsb'
+$wsbPath = Join-Path $root "$Test.wsb"
 Set-Content -Path $wsbPath -Value $wsb -Encoding utf8
 
 Write-Host 'Starting Windows Sandbox. The test runs by itself; close the sandbox when it finishes.'
 # Pass the configuration to WindowsSandbox.exe directly: some Windows builds don't associate .wsb files.
 Start-Process -FilePath (Get-Command WindowsSandbox.exe).Source -ArgumentList "`"$wsbPath`""
 
-$resultFile = Join-Path $results 'roundtrip-result.json'
+$resultFile = Join-Path $results "$Test-result.json"
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 while (-not (Test-Path $resultFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10 }
 
-if (-not (Test-Path $resultFile)) { throw "No result after $TimeoutMinutes minutes. See $results\roundtrip.log." }
+if (-not (Test-Path $resultFile)) { throw "No result after $TimeoutMinutes minutes. See $results\$Test.log and launch.log." }
 $result = Get-Content -Raw $resultFile | ConvertFrom-Json
 $result | ConvertTo-Json -Depth 5
-if ($result.passed) { Write-Host 'PASSED: everything was restored from the journal.' } else { Write-Host 'FAILED: see the differences above.'; exit 1 }
+if ($result.passed) { Write-Host "PASSED: $Test" } else { Write-Host "FAILED: $Test (see the result above)"; exit 1 }
