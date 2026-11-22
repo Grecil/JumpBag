@@ -304,6 +304,22 @@ public class NetworkLadderTests
     }
 
     [Fact]
+    public void ARouterThatOnlyAnswersArpIsThereEvenWhenNothingPastItAnswers()
+    {
+        var o = Healthy() with
+        {
+            Gateway = new PingSummary("192.168.1.1", 4, 0, null, null, AnswersArp: true),
+            Dns = new DnsChecks([new("192.168.1.1", false, "no reply", 0, null)], [], [new("1.1.1.1", false, "no reply", 0, null)], false, null),
+            Internet = new InternetChecks(false, new HttpCheck("failed", "timed out", null), null, null, null),
+        };
+
+        var layers = NetworkDiagnoser.Evaluate(o);
+
+        Assert.Equal("ok", Layer(layers, "gateway").Status);
+        Assert.Equal("internet", FirstBroken(layers).Layer);
+    }
+
+    [Fact]
     public void ADeadRouterFailsTheGateway()
     {
         var o = Healthy() with

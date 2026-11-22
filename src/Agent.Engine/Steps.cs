@@ -329,7 +329,13 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
         using var ping = new Ping();
         var reply = ping.Send(gateway, 2000);
-        return new CheckResult(reply.Status == IPStatus.Success, $"gateway {gateway}: {reply.Status}");
+        if (reply.Status == IPStatus.Success)
+            return new CheckResult(true, $"gateway {gateway} answers pings");
+
+        // Many routers, and Windows hosts sharing their connection, drop pings but still answer ARP.
+        return Agent.Core.Network.LocalLink.AnswersArp(gateway)
+            ? new CheckResult(true, $"gateway {gateway} answers on the local network (ARP), though not to pings")
+            : new CheckResult(false, $"gateway {gateway}: no answer to pings ({reply.Status}) or ARP");
     }
 
     /// <summary>The DNS servers fixed on an adapter (IPv4 then IPv6). An empty list means automatic (from the router).</summary>

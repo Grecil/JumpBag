@@ -31,7 +31,8 @@ public sealed record NetworkAdapter(
     string? DriverDate,
     bool Primary);
 
-public sealed record PingSummary(string Target, int Sent, int Received, double? AverageMs, double? MaxMs)
+/// <summary>Pings to the router; when none come back, whether it still answers ARP on the local network.</summary>
+public sealed record PingSummary(string Target, int Sent, int Received, double? AverageMs, double? MaxMs, bool? AnswersArp = null)
 {
     public int LossPercent => Sent == 0 ? 0 : (int)Math.Round(100.0 * (Sent - Received) / Sent);
 }
@@ -319,6 +320,8 @@ public static partial class NetworkDiagnoser
         {
             if (beyondRouter)
                 gateway.Note($"The router ({ping.Target}) doesn't answer pings, but traffic passes through it. Some routers ignore pings; nothing to fix.");
+            else if (ping.AnswersArp == true)
+                gateway.Note($"The router ({ping.Target}) is there (it answers on the local network) but ignores pings.");
             else
             {
                 gateway.Fail($"The router ({ping.Target}) doesn't answer. Restart the router; on Wi-Fi, also check the signal.")
@@ -695,7 +698,8 @@ public static partial class NetworkDiagnoser
             }
         }
 
-        return new PingSummary(target.ToString(), count, times.Count, times.Count > 0 ? Math.Round(times.Average(), 1) : null, times.Count > 0 ? times.Max() : null);
+        return new PingSummary(target.ToString(), count, times.Count, times.Count > 0 ? Math.Round(times.Average(), 1) : null, times.Count > 0 ? times.Max() : null,
+            times.Count == 0 ? LocalLink.AnswersArp(target) : null);
     }
 
     private static async Task<(bool? Ok, double? Ms)> SystemResolveAsync()
