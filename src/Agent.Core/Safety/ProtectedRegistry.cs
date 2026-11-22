@@ -42,8 +42,21 @@ public static class ProtectedRegistry
             Names("windir", "SystemRoot", "ComSpec", "PATHEXT")),
     ];
 
-    /// <summary>Returns why a write is refused, or null when it is allowed.</summary>
-    public static string? Check(string path, string? name)
+    /// <summary>
+    /// The only actions allowed past a protected rule: dedicated, reviewed, Confirm-tier actions that
+    /// explain the trade-off to the user. The generic registry pack is never on this list.
+    /// Adding an entry needs a maintainer vote, like the list itself.
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlySet<string>> SanctionedExceptions { get; } = new Dictionary<string, IReadOnlySet<string>>
+    {
+        ["device-guard"] = new HashSet<string>(StringComparer.Ordinal) { "gaming.memory-integrity.disable", "gaming.memory-integrity.enable" },
+    };
+
+    /// <summary>
+    /// Returns why a write is refused, or null when it is allowed. <paramref name="actionId"/> lets a
+    /// sanctioned action through the one rule it is listed for.
+    /// </summary>
+    public static string? Check(string path, string? name, string? actionId = null)
     {
         var normalized = Normalize(path);
         if (normalized is null)
@@ -52,6 +65,8 @@ public static class ProtectedRegistry
         foreach (var key in Keys)
         {
             if (!key.Path.IsMatch(normalized))
+                continue;
+            if (actionId is not null && SanctionedExceptions.TryGetValue(key.Id, out var allowed) && allowed.Contains(actionId))
                 continue;
             if (key.Names is null || (name is not null && key.Names.Contains(name)) || name is null)
                 return $"{normalized}{(name is null ? "" : $"\\{name}")} is protected: {key.Reason} (rule '{key.Id}').";

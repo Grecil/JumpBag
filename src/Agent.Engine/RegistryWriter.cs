@@ -13,9 +13,9 @@ namespace Agent.Engine;
 /// </summary>
 internal static class RegistryWriter
 {
-    public static void Write(RegistryWrite write)
+    public static void Write(RegistryWrite write, string actionId)
     {
-        if (ProtectedRegistry.Check(write.Path, write.Name) is { } refused)
+        if (ProtectedRegistry.Check(write.Path, write.Name, actionId) is { } refused)
             throw new EngineException(refused);
 
         var (hive, subkey) = StepRunner.ParseRegistryPath(write.Path);

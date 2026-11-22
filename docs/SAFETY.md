@@ -60,6 +60,10 @@ Defined in [`src/Agent.Core/Safety/ProtectedRegistry.cs`](../src/Agent.Core/Safe
 
 Only HKCU and HKLM can be written; other hives are refused. Changing this list needs a maintainer vote.
 
+**Sanctioned exceptions.** A few protected settings are legitimate trade-offs that people choose on purpose. For those, `ProtectedRegistry.SanctionedExceptions` names the exact action IDs allowed past one rule. Each must be a dedicated, Confirm-tier action whose description explains the trade-off. The only entry today is `device-guard`, for `gaming.memory-integrity.disable` and `gaming.memory-integrity.enable`. The generic registry pack is never on this list. Adding an entry needs a maintainer vote.
+
+Pack scripts are inspected for this too: a literal protected registry path in a script is refused before it runs, and a script that writes registry values at a path computed at run time must declare a `registry_write_allowed` precondition.
+
 ## Protected services
 
 Defined in [`src/Agent.Core/Safety/ProtectedServices.cs`](../src/Agent.Core/Safety/ProtectedServices.cs). The `service_change_allowed` precondition refuses to reconfigure services that Windows needs to boot and sign in (RPC, DCOM, session and profile services, WMI, Task Scheduler), that keep it updated and able to install software (Windows Update and its helpers, BITS, Windows Installer, Store app services, cryptographic services, activation), that keep it secure (Defender, Security Center, firewall, Base Filtering Engine), that provide basic networking (DHCP, DNS client, network list, Wi-Fi), and `Appinfo`, without which "Run as administrator" stops working. Changing this list needs a maintainer vote.

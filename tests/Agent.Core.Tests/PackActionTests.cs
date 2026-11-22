@@ -395,6 +395,22 @@ public sealed class PackActionTests : IDisposable
 
 public class ProtectedRegistryTests
 {
+    private const string MemoryIntegrity = @"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
+
+    [Fact]
+    public void OnlySanctionedActionsPassAProtectedRule()
+    {
+        Assert.Null(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "gaming.memory-integrity.disable"));
+        Assert.NotNull(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "registry.machine-value.set"));
+        Assert.NotNull(ProtectedRegistry.Check(MemoryIntegrity, "Enabled"));
+    }
+
+    [Fact]
+    public void ASanctionedActionOnlyPassesItsOwnRule()
+    {
+        Assert.NotNull(ProtectedRegistry.Check(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware", "gaming.memory-integrity.disable"));
+    }
+
     [Theory]
     [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Lsa", "RunAsPPL")]
     [InlineData(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware")]

@@ -191,7 +191,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             if (manifest.SetRegistry.Count > 0)
             {
                 foreach (var write in manifest.SetRegistry)
-                    RegistryWriter.Write(write);
+                    RegistryWriter.Write(write, manifest.Id);
                 entry.Record("apply", applyName, true, $"{manifest.SetRegistry.Count} value(s) written");
             }
             else

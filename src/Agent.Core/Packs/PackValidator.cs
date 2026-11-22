@@ -217,8 +217,11 @@ public static partial class PackValidator
                 continue;
             }
 
-            if (Agent.Core.Safety.ProtectedRegistry.Check(write.Path ?? "", write.Name) is { } refused)
+            var protectedReason = Agent.Core.Safety.ProtectedRegistry.Check(write.Path ?? "", write.Name);
+            if (Agent.Core.Safety.ProtectedRegistry.Check(write.Path ?? "", write.Name, action.Id) is { } refused)
                 issues.Add(Error("action.set-registry-protected", file, $"{where}: {refused}"));
+            else if (protectedReason is not null && action.Tier != "confirm")
+                issues.Add(Error("action.set-registry-protected", file, $"{where}: sanctioned writes to protected keys must be Confirm tier."));
             else if (Agent.Core.Safety.ProtectedRegistry.Normalize(write.Path ?? "")!.StartsWith("HKLM", StringComparison.Ordinal) && action.Elevation != "required")
                 issues.Add(Error("action.elevation", file, $"{where} writes HKLM, so elevation must be required."));
 
