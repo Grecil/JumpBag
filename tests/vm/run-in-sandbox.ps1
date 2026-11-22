@@ -12,12 +12,14 @@
     itself: everything the test changes happens inside the sandbox, which is wiped when it closes.
 #>
 param(
-    [int] $TimeoutMinutes = 30
+    [int] $TimeoutMinutes = 30,
+    # Not under AppData: recent Windows Sandbox builds run as a restricted app that may not read it.
+    [string] $WorkFolder = (Join-Path $env:USERPROFILE 'agent-sandbox-test')
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$root = Join-Path $env:TEMP 'agent-sandbox-test'
+$root = $WorkFolder
 $app = Join-Path $root 'app'
 $results = Join-Path $root 'results'
 
@@ -35,7 +37,9 @@ Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $app 'packs') 
 Copy-Item -Path (Join-Path $PSScriptRoot 'roundtrip.ps1') -Destination $app
 
 $inside = 'C:\Users\WDAGUtilityAccount\Desktop'
-$command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\roundtrip.ps1 -Agent $inside\app\cli\agent.exe -Packs $inside\app\packs -Output $inside\results"
+# Everything the start-up command prints, errors included, goes to launch.log in the results folder,
+# so a failure inside the sandbox is visible from here.
+$command = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\roundtrip.ps1 -Agent $inside\app\cli\agent.exe -Packs $inside\app\packs -Output $inside\results > $inside\results\launch.log 2>&amp;1"
 $wsb = @"
 <Configuration>
   <Networking>Disable</Networking>
@@ -50,7 +54,8 @@ $wsbPath = Join-Path $root 'roundtrip.wsb'
 Set-Content -Path $wsbPath -Value $wsb -Encoding utf8
 
 Write-Host 'Starting Windows Sandbox. The test runs by itself; close the sandbox when it finishes.'
-Start-Process -FilePath $wsbPath
+# Pass the configuration to WindowsSandbox.exe directly: some Windows builds don't associate .wsb files.
+Start-Process -FilePath (Get-Command WindowsSandbox.exe).Source -ArgumentList "`"$wsbPath`""
 
 $resultFile = Join-Path $results 'roundtrip-result.json'
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
