@@ -98,6 +98,38 @@ public sealed class PackActionTests : IDisposable
         Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
     }
 
+    // ----- debloat pack (never removes an app on the test machine) -----
+
+    [Fact]
+    public void DebloatPlansCleanly()
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+
+        var plan = elevated.Plan("debloat.app.remove", new Dictionary<string, string> { ["app"] = "Solitaire" });
+
+        Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
+    }
+
+    [Fact]
+    public void DebloatFindsWindowsProvisionedCopies()
+    {
+        if (!Agent.Core.Insight.Elevation.IsElevated())
+            return; // the provisioned-apps store is only readable with administrator rights
+
+        var script = Path.Combine(RepositoryRoot(), @"packs\debloat\actions\debloat.ps1");
+        string[] commands = ["Get-ChildItem", "Get-ItemProperty", "Where-Object", "Test-Path"];
+
+        var output = ScriptHost.Invoke(script, "Get-ProvisionedEntry", new Dictionary<string, object?> { ["PackageName"] = "Microsoft.WindowsCalculator" }, commands);
+
+        Assert.StartsWith("Microsoft.WindowsCalculator_", (string)Assert.Single(output)!);
+
+        // Undo re-registers from the staged copy; finding it is read-only.
+        var manifest = ScriptHost.Invoke(script, "Get-StagedManifest", new Dictionary<string, object?> { ["PackageName"] = "Microsoft.WindowsCalculator" },
+            ["Get-AppxPackage", "Join-Path", "Test-Path"]);
+        Assert.EndsWith(@"\AppxManifest.xml", (string)Assert.Single(manifest)!);
+    }
+
     // ----- power pack (planned only; running would change real power settings) -----
 
     [Theory]

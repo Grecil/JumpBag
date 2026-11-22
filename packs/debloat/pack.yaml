@@ -1,0 +1,9 @@
+name: debloat
+version: 0.1.0
+title: Debloat
+description: >-
+  Remove preinstalled Microsoft Store apps for the current user, with offline undo. Only apps
+  Windows keeps a provisioned copy of are removed, so every removal can be reversed.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

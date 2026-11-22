@@ -1,0 +1,58 @@
+id: debloat.app.remove
+version: 1.0.0
+title: Remove a preinstalled Store app (current user)
+description: >-
+  Removes one preinstalled Microsoft Store app for the current user. Only apps Windows keeps a
+  provisioned copy of can be removed, so undo can always re-register that copy, offline (possibly
+  an older version, which the Store then updates). Other accounts and new accounts are not affected.
+  Note that removing the Xbox app stops Game Pass games from launching, and removing Phone Link
+  disconnects a linked phone.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [apps]
+commands: [Get-AppxPackage, Remove-AppxPackage, Add-AppxPackage, Get-ChildItem, Get-ItemProperty, Where-Object, Select-Object, Test-Path, Join-Path]
+
+params:
+  app:
+    type: string
+    required: true
+    values:
+      - clipchamp
+      - news
+      - weather
+      - solitaire
+      - get-help
+      - tips
+      - feedback-hub
+      - todo
+      - power-automate
+      - microsoft-365-hub
+      - maps
+      - teams-personal
+      - outlook-new
+      - xbox-app
+      - phone-link
+      - people
+      - skype
+      - mixed-reality-portal
+      - 3d-viewer
+      - dev-home
+      - copilot
+      - family
+      - quick-assist
+
+preconditions:
+  - script: debloat.ps1#CanRemoveApp
+
+capture:
+  - script: debloat.ps1#AppState
+
+apply: debloat.ps1#RemoveApp
+
+verify:
+  - script: debloat.ps1#AppIsRemoved
+
+rollback: debloat.ps1#RestoreApp
