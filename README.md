@@ -23,6 +23,9 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 
 - Declarative registry tweaks: a manifest lists values; the core saves, writes, verifies and restores them, and refuses protected keys.
 - Packs: **privacy** (9 tweaks: advertising ID, suggestions and promoted installs, web search, Recall, activity history and more), **gaming** (5: game recording, Game Mode, mouse acceleration, GPU scheduling), **explorer** (8: file extensions, classic context menu, taskbar and more).
+- **services**: change a service's start type, with essential and security services refused by the core.
+- **power**: hibernation on or off, and power plans.
+- **debloat**: remove 23 known preinstalled Store apps for the current user, with offline undo from Windows' provisioned copy.
 - The **windows-file-recovery** skill ([SKILL.md](skill/windows-file-recovery/SKILL.md)): what to stop doing immediately, the quick places to check first, choosing a winfr mode and filters, and an honest read on what can't be recovered. The read-only `get_recovery_options` tool supports it.
 - The **windows-registry** skill ([SKILL.md](skill/windows-registry/SKILL.md)): how the registry works, a map of where settings live, how to edit safely, and troubleshooting.
 
