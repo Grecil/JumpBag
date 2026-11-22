@@ -14,6 +14,9 @@ public sealed record EngineOptions
     public TimeSpan? DeadmanWindowOverride { get; init; }
     public TimeSpan DeadmanRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
     public int DeadmanAttempts { get; init; } = 3;
+
+    /// <summary>Tests simulate a lost network here; real runs use the manifest's built-in check.</summary>
+    public Func<string, CheckResult>? DeadmanCheck { get; init; }
     public Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
 
     /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
@@ -228,7 +231,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 if (attempt > 1)
                     Thread.Sleep(options.DeadmanRetryDelay);
-                result = runner.Check(deadman.Check, null);
+                result = options.DeadmanCheck?.Invoke(deadman.Check) ?? runner.Check(deadman.Check, null);
             }
 
             entry.Record("deadman", deadman.Check, result.Ok, result.Detail);

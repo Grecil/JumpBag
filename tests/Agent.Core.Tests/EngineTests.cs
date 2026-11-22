@@ -201,9 +201,14 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public void DeadmanRevertsWhenItsCheckFails()
     {
-        // file_exists without a path always fails, standing in for "the network went down".
-        var options = new EngineOptions { DeadmanWindowOverride = TimeSpan.FromMilliseconds(50), DeadmanRetryDelay = TimeSpan.FromMilliseconds(10), DeadmanAttempts = 2 };
-        var (engine, _) = Setup(Manifest(extra: "deadman:\n  window_s: 15\n  check: file_exists"), Script(), options);
+        var options = new EngineOptions
+        {
+            DeadmanWindowOverride = TimeSpan.FromMilliseconds(50),
+            DeadmanRetryDelay = TimeSpan.FromMilliseconds(10),
+            DeadmanAttempts = 2,
+            DeadmanCheck = _ => new CheckResult(false, "simulated: the network went down"),
+        };
+        var (engine, _) = Setup(Manifest(extra: "deadman:\n  window_s: 15\n  check: internet_reachable"), Script(), options);
 
         var run = engine.Run("test.flag.set", On, new RunRequest());
 

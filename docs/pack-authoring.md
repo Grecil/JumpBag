@@ -44,7 +44,7 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `irreversible_reason` | if irreversible | Why it cannot be undone |
 | `elevation` | yes | `none` or `required` |
 | `reboot` | yes | `none`, `suggested` or `required` |
-| `touches` | yes | Areas changed: `apps`, `boot`, `display`, `drivers`, `files`, `input`, `network`, `power`, `registry`, `scheduled-tasks`, `services`, `shell`, `updates`, `wsl` |
+| `touches` | yes | Areas changed: `apps`, `boot`, `caches`, `display`, `drivers`, `files`, `input`, `network`, `power`, `registry`, `scheduled-tasks`, `services`, `shell`, `updates`, `wsl` |
 | `commands` | yes | The only commands the scripts may run. The engine enforces this list |
 | `params` | no | Map of name to `type` (`bool`, `int`, `int[]`, `ip`, `ip[]`, `path`, `string`, `string[]`), `required`, `max`, `max_length` |
 | `preconditions` | no | Checks that must pass before anything runs |
@@ -52,7 +52,7 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `apply` | yes | `script.ps1#Function` |
 | `verify` | yes | Checks after `apply`. Any failure triggers rollback |
 | `rollback` | if reversible | `script.ps1#Function` |
-| `deadman` | for network, boot, display, input | `window_s` (15 to 600) and a built-in `check`. If the check fails in that window, the engine rolls back on its own |
+| `deadman` | for network, boot, display, input | `window_s` (15 to 600) and a `check`: `internet_reachable`, `gateway_reachable` or `dns_answers`. If the check still fails after the window, the engine rolls back on its own |
 
 `preconditions`, `capture` and `verify` are lists. Each entry has exactly one key: a built-in name, or `script` with a `script.ps1#Function` reference.
 
@@ -60,9 +60,13 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | --- | --- |
 | `preconditions` | `adapter_exists`, `os_build_at_least`, `registry_key_exists`, `service_exists`, `wsl_distro_exists` |
 | `capture` | `adapter_settings`, `appx_package`, `dns_servers`, `driver_package`, `file`, `registry_key`, `registry_value`, `scheduled_task`, `service_state`, `wsl_config`, `wsl_distro` |
-| `verify`, `deadman.check` | `appx_package_absent`, `dns_servers_equal`, `driver_version_is`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is` |
+| `verify` | `appx_package_absent`, `dns_answers`, `dns_servers_equal`, `driver_version_is`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is` |
 
-The names are reserved in phase 0 and implemented by the transaction engine in phase 2. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
+The names are reserved in phase 0 and implemented as phases need them; `agent pack validate` reports any that a pack uses before they exist. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
+
+For network changes: `dns_servers` captures the DNS servers fixed on an adapter (`adapter: $adapter`; an empty list means automatic), `dns_servers_equal` checks them (`servers: []` for automatic), and `dns_answers` passes when a DNS server in use answers a query sent to it directly, so Windows' cache can't hide a broken server.
+
+Scripts can call the cmdlets of Windows' DnsClient, NetTCPIP, NetAdapter and NetSecurity modules (for example `Set-DnsClientServerAddress` or `Get-NetFirewallRule`) when the action lists them in `commands`. Those modules can't load in ConstrainedLanguage, so the engine imports them from System32 by full path before running the pack script, which stays constrained.
 
 Use `$name` to refer to a parameter, for example `value: $value`. Inside a longer string, use `${name}`, for example `path: 'HKCU:\...\StartupApproved\${list}'`.
 

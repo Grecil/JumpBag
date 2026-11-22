@@ -262,8 +262,8 @@ public static partial class PackValidator
             if (action.Tier == "auto-undo")
                 issues.Add(Error("action.irreversible-tier", file, "An irreversible action cannot use the auto-undo tier. Use confirm, or auto for regenerable files only."));
 
-            if (action.Tier == "auto" && action.Touches.Any(area => area != "files"))
-                issues.Add(Error("action.irreversible-tier", file, "Only file cleanup of regenerable data (caches, temp files) can be irreversible at the auto tier."));
+            if (action.Tier == "auto" && action.Touches.Any(area => !Vocabulary.RegenerableAreas.Contains(area)))
+                issues.Add(Error("action.irreversible-tier", file, "Only clearing regenerable data (touches: files or caches, such as temp files or the DNS cache) can be irreversible at the auto tier."));
 
             if (action.Rollback is not null)
                 issues.Add(Warning("action.rollback-ignored", file, "rollback is ignored for irreversible actions."));
@@ -294,8 +294,11 @@ public static partial class PackValidator
             if (deadman.WindowSeconds is < MinDeadmanSeconds or > MaxDeadmanSeconds)
                 issues.Add(Error("action.deadman-window", file, $"deadman.window_s must be between {MinDeadmanSeconds} and {MaxDeadmanSeconds} seconds."));
 
-            if (deadman.Check == "script" || !Vocabulary.Checks.Contains(deadman.Check ?? ""))
-                issues.Add(Error("action.deadman-check", file, "deadman.check must be a built-in check, because it has to run without pack code or the model."));
+            if (!Vocabulary.DeadmanChecks.Contains(deadman.Check ?? ""))
+            {
+                issues.Add(Error("action.deadman-check", file,
+                    $"deadman.check must be one of {string.Join(", ", Vocabulary.DeadmanChecks.Order(StringComparer.Ordinal))}: built-in checks that take no arguments, because the switch runs without pack code or the model and passes none."));
+            }
         }
     }
 

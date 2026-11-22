@@ -17,11 +17,20 @@ public static class Vocabulary
     public static IReadOnlySet<string> RegistryTypes { get; } = Set("String", "ExpandString", "DWord", "QWord", "MultiString", "Binary");
 
     public static IReadOnlySet<string> Areas { get; } = Set(
-        "apps", "boot", "display", "drivers", "files", "input", "network", "power",
+        "apps", "boot", "caches", "display", "drivers", "files", "input", "network", "power",
         "registry", "scheduled-tasks", "services", "shell", "updates", "wsl");
+
+    /// <summary>Areas holding only regenerable data, which auto-tier actions may clear without an undo.</summary>
+    public static IReadOnlySet<string> RegenerableAreas { get; } = Set("caches", "files");
 
     /// <summary>Areas where a bad change can leave the machine unreachable or unusable.</summary>
     public static IReadOnlySet<string> DeadmanAreas { get; } = Set("boot", "display", "input", "network");
+
+    /// <summary>
+    /// Checks a dead-man's switch may use: built in (they run without pack code or the model) and
+    /// taking no arguments (the switch passes none, so a check that needs them would always fail).
+    /// </summary>
+    public static IReadOnlySet<string> DeadmanChecks { get; } = Set("dns_answers", "gateway_reachable", "internet_reachable");
 
     public static IReadOnlySet<string> ParamTypes { get; } = Set(
         "bool", "int", "int[]", "ip", "ip[]", "path", "string", "string[]");
@@ -36,7 +45,7 @@ public static class Vocabulary
         "wsl_config", "wsl_distro", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
-        "appx_package_absent", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
+        "appx_package_absent", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
         "gateway_reachable", "internet_reachable", "recycle_bin_empty", "registry_value_absent", "registry_value_equals",
         "resolve", "service_state_is", "script");
 

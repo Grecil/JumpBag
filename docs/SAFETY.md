@@ -75,9 +75,9 @@ Defined in [`src/Agent.Core/Safety/ProtectedServices.cs`](../src/Agent.Core/Safe
 - `pack.yaml` has a lowercase name matching its folder, a semantic version, a title, at least one maintainer and a minimum Windows build.
 - Each action's id starts with the pack name and matches its file name.
 - Each action declares its tier, elevation need, reboot need, the areas it touches, and the commands its scripts may run.
-- Reversible actions declare `capture` and `rollback`. Irreversible actions set `irreversible: true` with a reason, and cannot use `auto-undo`.
+- Reversible actions declare `capture` and `rollback`. Irreversible actions set `irreversible: true` with a reason, and cannot use `auto-undo`. At the `auto` tier they may only touch regenerable data (`files` or `caches`, such as temp files or the DNS cache).
 - Every action has at least one `verify` check.
-- Actions touching network, boot, display or input have a `deadman` block that uses a built-in check, so the engine can revert them without pack code or the model.
+- Actions touching network, boot, display or input have a `deadman` block, so the engine can revert them without pack code or the model. Its check is one of `internet_reachable`, `gateway_reachable` or `dns_answers`: built in, and taking no arguments, because the switch passes none (a check that needs arguments would always fail and revert every change).
 - Every script reference (`name.ps1#Function`) points at a script and function that exist.
 - Packs with actions have Pester tests that run apply, verify and rollback in the CI VM.
 - No script uses an operation on the Never list.

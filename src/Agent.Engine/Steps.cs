@@ -21,11 +21,11 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "script");
 
-    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "script");
+    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
         "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
-        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "script");
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "script");
 
     // ----- capture -----
 
@@ -33,6 +33,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
     {
         "registry_value" => RegistryValueState(Arg(args, "path"), Arg(args, "name")),
         "service_state" => ServiceState(Arg(args, "name")),
+        "dns_servers" => DnsServersState(Arg(args, "adapter")),
         "script" => ScriptHost.ToJson(Single(RunScript(ScalarArg(args), new Dictionary<string, object?>()))) ?? new JsonObject(),
         _ => throw new EngineException($"Capture provider '{provider}' is not implemented yet."),
     };
@@ -77,6 +78,8 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "internet_reachable" => InternetReachable(),
                 "resolve" => Resolve(Arg(args, "name"), OptionalInt(args, "timeout_s") ?? 5),
                 "gateway_reachable" => GatewayReachable(),
+                "dns_servers_equal" => DnsServersEqual(Arg(args, "adapter"), args is JsonObject o ? o["servers"] : null),
+                "dns_answers" => DnsAnswers(),
                 "script" => ScriptCheck(ScalarArg(args)),
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
@@ -328,6 +331,65 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         var reply = ping.Send(gateway, 2000);
         return new CheckResult(reply.Status == IPStatus.Success, $"gateway {gateway}: {reply.Status}");
     }
+
+    /// <summary>The DNS servers fixed on an adapter (IPv4 then IPv6). An empty list means automatic (from the router).</summary>
+    internal static JsonObject DnsServersState(string adapter)
+    {
+        var nic = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => string.Equals(n.Name, adapter, StringComparison.OrdinalIgnoreCase));
+        if (nic is null)
+            return new JsonObject { ["exists"] = false };
+
+        var (fixedServers, _) = Agent.Core.Network.NetworkDiagnoser.RegistryDns(nic.Id);
+        return new JsonObject
+        {
+            ["exists"] = true,
+            ["static"] = new JsonArray(fixedServers.Select(Normalize).Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
+        };
+    }
+
+    private static CheckResult DnsServersEqual(string adapter, JsonNode? servers)
+    {
+        var state = DnsServersState(adapter);
+        if (state["exists"]?.GetValue<bool>() != true)
+            return new CheckResult(false, $"adapter {adapter} not found");
+
+        var actual = state["static"]!.AsArray().Select(s => s!.GetValue<string>()).ToList();
+        var expected = servers switch
+        {
+            JsonArray list => list.Select(s => Normalize(s!.ToString())).ToList(),
+            JsonValue value when value.ToString().Length > 0 => value.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Normalize).ToList(),
+            _ => [],
+        };
+
+        static string Describe(List<string> list) => list.Count == 0 ? "automatic" : string.Join(", ", list);
+        var ok = actual.SequenceEqual(expected, StringComparer.OrdinalIgnoreCase);
+        return new CheckResult(ok, $"DNS servers on {adapter}: {Describe(actual)}, expected {Describe(expected)}");
+    }
+
+    /// <summary>
+    /// At least one DNS server in use answers, asked directly so Windows' cache can't hide a broken server.
+    /// Takes no arguments, so a dead-man's switch can use it.
+    /// </summary>
+    private static CheckResult DnsAnswers()
+    {
+        var servers = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(nic => nic.OperationalStatus == OperationalStatus.Up && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .Where(nic => nic.GetIPProperties().GatewayAddresses.Count > 0)
+            .SelectMany(nic => nic.GetIPProperties().DnsAddresses)
+            .Where(address => !address.IsIPv6SiteLocal)
+            .Distinct()
+            .ToList();
+        if (servers.Count == 0)
+            return new CheckResult(false, "no DNS servers are set on a connected adapter");
+
+        var answers = Agent.Core.Network.DnsProbe.QueryAllAsync(servers).GetAwaiter().GetResult();
+        return answers.FirstOrDefault(a => a.Works) is { } working
+            ? new CheckResult(true, $"DNS server {working.Server} answered")
+            : new CheckResult(false, $"no DNS server answered ({string.Join(", ", answers.Select(a => $"{a.Server}: {a.Result}"))})");
+    }
+
+    private static string Normalize(string address) =>
+        IPAddress.TryParse(address, out var parsed) ? parsed.ToString() : address;
 
     // ----- argument helpers -----
 
