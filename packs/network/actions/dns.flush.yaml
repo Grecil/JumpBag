@@ -1,0 +1,22 @@
+id: network.dns.flush
+version: 1.0.0
+title: Clear the DNS cache
+description: >-
+  Clears Windows' cache of looked-up names (ipconfig /flushdns), so stale or failed answers are
+  fetched again. Harmless: the cache refills as sites are visited.
+
+tier: auto
+irreversible: true
+irreversible_reason: Only clears cached lookups, which Windows fetches again.
+elevation: none
+reboot: none
+applies: immediately
+touches: [caches]
+commands: [ipconfig.exe, Out-Null]
+
+apply: network.ps1#FlushDns
+
+verify:
+  - service_state_is:
+      name: Dnscache
+      state: Running

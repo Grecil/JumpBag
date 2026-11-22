@@ -1,0 +1,30 @@
+id: network.proxy.disable
+version: 1.0.0
+title: Turn off this user's proxy
+description: >-
+  Turns off the proxy server and setup script in Settings, Network & internet, Proxy, so apps
+  connect directly. Use it when a leftover proxy (from a VPN, ad blocker or malware) breaks
+  browsing. "Automatically detect settings" is left as it is. The settings are saved for undo, and
+  if the internet isn't reachable shortly after the change, it is reverted on its own. Apps that
+  are already open may need restarting.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [network, registry]
+commands: [Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty]
+
+capture:
+  - script: network.ps1#GetProxyState
+
+apply: network.ps1#DisableProxy
+
+verify:
+  - script: network.ps1#TestProxyOff
+
+rollback: network.ps1#RestoreProxy
+
+deadman:
+  window_s: 15
+  check: internet_reachable

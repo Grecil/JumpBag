@@ -1,0 +1,35 @@
+id: network.adapter.restart
+version: 1.0.0
+title: Reconnect a network adapter
+description: >-
+  Turns an adapter off and on again, which reconnects it and asks the router for an address
+  again. Fixes a 169.254.x.x address after a router hiccup and some driver glitches. The
+  connection drops for a few seconds, including this session's if it runs over that adapter.
+
+tier: confirm
+irreversible: true
+irreversible_reason: Restarting only reconnects the adapter; no setting changes, so there is nothing to undo.
+elevation: required
+reboot: none
+applies: immediately
+touches: [network]
+commands: [Restart-NetAdapter, Get-NetAdapter, Start-Sleep]
+
+params:
+  adapter:
+    type: string
+    required: true
+    max_length: 256
+
+preconditions:
+  - adapter_exists:
+      name: $adapter
+
+apply: network.ps1#RestartAdapter
+
+verify:
+  - script: network.ps1#TestAdapterUp
+
+deadman:
+  window_s: 20
+  check: gateway_reachable

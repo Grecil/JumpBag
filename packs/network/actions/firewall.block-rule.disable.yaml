@@ -1,0 +1,38 @@
+id: network.firewall.block-rule.disable
+version: 1.0.0
+title: Turn off a firewall block rule
+description: >-
+  Turns off one Windows Firewall rule that blocks connections, named by its ID (as in
+  Get-NetFirewallRule -Name). The firewall itself stays on, and only this PC's own block rules
+  can be changed, not ones from Group Policy. The rule's state is saved for undo, and if the
+  internet isn't reachable shortly after the change, it is reverted on its own.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [network]
+commands: [Get-NetFirewallRule, Disable-NetFirewallRule, Enable-NetFirewallRule]
+
+params:
+  rule:
+    type: string
+    required: true
+    max_length: 512
+
+preconditions:
+  - script: network.ps1#TestBlockRule
+
+capture:
+  - script: network.ps1#GetRuleState
+
+apply: network.ps1#DisableRule
+
+verify:
+  - script: network.ps1#TestRuleDisabled
+
+rollback: network.ps1#RestoreRule
+
+deadman:
+  window_s: 20
+  check: internet_reachable

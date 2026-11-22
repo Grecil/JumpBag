@@ -1,0 +1,45 @@
+id: network.dns.servers.set
+version: 1.0.0
+title: Use specific DNS servers on an adapter
+description: >-
+  Sets the DNS servers an adapter uses, for example public ones (1.1.1.1, 8.8.8.8, 9.9.9.9) when
+  the router's DNS doesn't answer. The current setting is saved for undo, and if no DNS server
+  answers shortly after the change, it is reverted on its own.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [network]
+commands: [Set-DnsClientServerAddress, ipconfig.exe, Out-Null]
+
+params:
+  adapter:
+    type: string
+    required: true
+    max_length: 256
+  servers:
+    type: ip[]
+    required: true
+    max: 4
+
+preconditions:
+  - adapter_exists:
+      name: $adapter
+
+capture:
+  - dns_servers:
+      adapter: $adapter
+
+apply: network.ps1#SetDnsServers
+
+verify:
+  - dns_servers_equal:
+      adapter: $adapter
+      servers: $servers
+
+rollback: network.ps1#RestoreDnsServers
+
+deadman:
+  window_s: 15
+  check: dns_answers

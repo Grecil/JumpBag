@@ -1,0 +1,41 @@
+id: network.dns.automatic
+version: 1.0.0
+title: Get DNS servers from the router again
+description: >-
+  Removes DNS servers set by hand on an adapter, so it uses the ones the router hands out. The
+  fixed servers are saved for undo, and if no DNS server answers shortly after the change, it is
+  reverted on its own.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [network]
+commands: [Set-DnsClientServerAddress, ipconfig.exe, Out-Null]
+
+params:
+  adapter:
+    type: string
+    required: true
+    max_length: 256
+
+preconditions:
+  - adapter_exists:
+      name: $adapter
+
+capture:
+  - dns_servers:
+      adapter: $adapter
+
+apply: network.ps1#SetDnsAutomatic
+
+verify:
+  - dns_servers_equal:
+      adapter: $adapter
+      servers: []
+
+rollback: network.ps1#RestoreDnsServers
+
+deadman:
+  window_s: 15
+  check: dns_answers
