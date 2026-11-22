@@ -16,6 +16,8 @@ param(
     [ValidateSet('roundtrip', 'network-faults')]
     [string] $Test = 'roundtrip',
     [int] $TimeoutMinutes = 30,
+    # By default the sandbox shuts itself down after the test (only one sandbox can run at a time).
+    [switch] $KeepOpen,
     # Not under AppData: recent Windows Sandbox builds run as a restricted app that may not read it.
     [string] $WorkFolder = (Join-Path $env:USERPROFILE 'agent-sandbox-test')
 )
@@ -43,6 +45,10 @@ $inside = 'C:\Users\WDAGUtilityAccount\Desktop'
 # Everything the start-up command prints, errors included, goes to launch.log in the results folder,
 # so a failure inside the sandbox is visible from here.
 $command = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\$Test.ps1 -Agent $inside\app\cli\agent.exe -Packs $inside\app\packs -Output $inside\results > $inside\results\launch.log 2>&amp;1"
+if (-not $KeepOpen) {
+    # Shutting Windows down inside the sandbox closes it; the results are already in the mapped folder.
+    $command += " &amp; shutdown.exe /s /t 5"
+}
 $wsb = @"
 <Configuration>
   <Networking>$(if ($Test -eq 'network-faults') { 'Enable' } else { 'Disable' })</Networking>

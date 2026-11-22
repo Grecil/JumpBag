@@ -85,16 +85,15 @@ $faults = [ordered]@{
     'fixed 169.254 address' = @{
         Layer = 'ip'
         Fix = 'network.ip.automatic'
+        # The fix switches to DHCP, which only helps where a DHCP server answers.
+        Skip = { if (-not $hasDhcp) { 'this network gives the adapter a fixed address and has no DHCP server, so switching to DHCP cannot fix anything here; run it in a VM on a network with DHCP' } }
         Plant = {
             Set-NetIPInterface -InterfaceAlias $adapter -AddressFamily IPv4 -Dhcp Disabled
             Get-NetIPAddress -InterfaceAlias $adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
             Get-NetRoute -InterfaceAlias $adapter -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false
             New-NetIPAddress -InterfaceAlias $adapter -IPAddress '169.254.77.77' -PrefixLength 16 | Out-Null
         }
-        Clean = {
-            Get-NetIPAddress -InterfaceAlias $adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object PrefixOrigin -eq 'Manual' | Remove-NetIPAddress -Confirm:$false
-            Set-NetIPInterface -InterfaceAlias $adapter -AddressFamily IPv4 -Dhcp Enabled
-        }
+        Clean = { Restore-OriginalIp }
     }
     'proxy that does not work' = @{
         Layer = 'apps'
@@ -120,18 +119,67 @@ $faults = [ordered]@{
     }
 }
 
+function Get-OriginalIp {
+    $interface = Get-NetIPInterface -InterfaceAlias $adapter -AddressFamily IPv4
+    return @{
+        Dhcp = "$($interface.Dhcp)"
+        Addresses = @(Get-NetIPAddress -InterfaceAlias $adapter -AddressFamily IPv4 | Where-Object { "$($_.PrefixOrigin)" -ne 'WellKnown' } |
+                ForEach-Object { @{ Address = $_.IPAddress; Prefix = $_.PrefixLength; Origin = "$($_.PrefixOrigin)" } })
+        Gateways = @(Get-NetRoute -InterfaceAlias $adapter -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | ForEach-Object NextHop)
+        Dns = @((Get-DnsClientServerAddress -InterfaceAlias $adapter -AddressFamily IPv4).ServerAddresses)
+    }
+}
+
+function Restore-OriginalIp {
+    # Puts back exactly what the adapter had before any fault, DHCP or fixed.
+    if ($originalIp.Dhcp -eq 'Enabled') {
+        Get-NetIPAddress -InterfaceAlias $adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { "$($_.PrefixOrigin)" -eq 'Manual' } | Remove-NetIPAddress -Confirm:$false
+        Get-NetRoute -InterfaceAlias $adapter -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Where-Object { "$($_.Protocol)" -eq 'NetMgmt' } | Remove-NetRoute -Confirm:$false
+        Set-NetIPInterface -InterfaceAlias $adapter -AddressFamily IPv4 -Dhcp Enabled
+        ipconfig.exe /renew $adapter | Out-Null
+        return
+    }
+
+    Set-NetIPInterface -InterfaceAlias $adapter -AddressFamily IPv4 -Dhcp Disabled
+    Get-NetIPAddress -InterfaceAlias $adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { "$($_.PrefixOrigin)" -ne 'WellKnown' } | Remove-NetIPAddress -Confirm:$false
+    Get-NetRoute -InterfaceAlias $adapter -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false
+    foreach ($address in $originalIp.Addresses) {
+        New-NetIPAddress -InterfaceAlias $adapter -IPAddress $address.Address -PrefixLength $address.Prefix | Out-Null
+    }
+    foreach ($gateway in $originalIp.Gateways) {
+        New-NetRoute -InterfaceAlias $adapter -DestinationPrefix '0.0.0.0/0' -NextHop $gateway | Out-Null
+    }
+}
+
 # ----- run -----
 
 Log '== Waiting for the network'
 $start = Wait-Healthy 120
 if ($start.firstBrokenLayer) { throw "The network doesn't work before any fault was planted: $($start.summary)" }
 $adapter = @($start.adapters | Where-Object primary)[0].name
+$originalIp = Get-OriginalIp
+$hasDhcp = $originalIp.Dhcp -eq 'Enabled' -and @($originalIp.Addresses | Where-Object { $_.Origin -eq 'Dhcp' }).Count -gt 0
 Log "   adapter: $adapter"
+Log "   IPv4: DHCP $($originalIp.Dhcp); addresses $(($originalIp.Addresses | ForEach-Object { "$($_.Address)/$($_.Prefix) ($($_.Origin))" }) -join ', '); gateway $($originalIp.Gateways -join ', '); DNS $($originalIp.Dns -join ', ')"
 
 $results = @()
 foreach ($name in $faults.Keys) {
     $fault = $faults[$name]
     Log "== $name"
+    if ($fault.Skip -and ($reason = & $fault.Skip)) {
+        Log "   skipped: $reason"
+        $results += [ordered]@{ fault = $name; skipped = $reason }
+        continue
+    }
+
+    # Each fault starts from a working network, so one fault's leftovers can't mask the next.
+    $ready = Wait-Healthy 300
+    if ($ready.firstBrokenLayer) {
+        Log "   not planted: the network still doesn't work after the previous fault ($($ready.summary))"
+        $results += [ordered]@{ fault = $name; found = $false; fixed = $false; diagnosis = "not planted: $($ready.summary)" }
+        continue
+    }
+
     & $fault.Plant
     Start-Sleep -Seconds 3
 
@@ -167,8 +215,11 @@ foreach ($name in $faults.Keys) {
     }
 }
 
+$tested = @($results | Where-Object { -not $_.skipped })
 $result = [ordered]@{
-    passed = @($results | Where-Object { -not ($_.found -and $_.fixed) }).Count -eq 0
+    passed = $tested.Count -gt 0 -and @($tested | Where-Object { -not ($_.found -and $_.fixed) }).Count -eq 0
+    tested = $tested.Count
+    skipped = @($results | Where-Object { $_.skipped }).Count
     faults = $results
 }
 $result | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $Output 'network-faults-result.json') -Encoding utf8
