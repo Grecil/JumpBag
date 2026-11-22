@@ -1,0 +1,25 @@
+id: gaming.mouse-acceleration.disable
+version: 1.0.0
+title: Turn off mouse acceleration
+description: >-
+  Turns off "Enhance pointer precision", so the pointer moves the same distance for the same hand movement. Popular for aiming in games.
+
+tier: auto-undo
+elevation: none
+reboot: suggested
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Control Panel\Mouse'
+    name: 'MouseSpeed'
+    type: String
+    value: '0'
+  - path: 'HKCU:\Control Panel\Mouse'
+    name: 'MouseThreshold1'
+    type: String
+    value: '0'
+  - path: 'HKCU:\Control Panel\Mouse'
+    name: 'MouseThreshold2'
+    type: String
+    value: '0'

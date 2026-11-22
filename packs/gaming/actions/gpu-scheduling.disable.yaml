@@ -1,0 +1,17 @@
+id: gaming.gpu-scheduling.disable
+version: 1.0.0
+title: Turn off hardware-accelerated GPU scheduling
+description: >-
+  Returns GPU scheduling to Windows. Useful when a game stutters with it on. Needs administrator rights.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'
+    name: 'HwSchMode'
+    type: DWord
+    value: '1'

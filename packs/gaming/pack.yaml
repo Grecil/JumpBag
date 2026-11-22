@@ -1,0 +1,9 @@
+name: gaming
+version: 0.1.0
+title: Gaming
+description: >-
+  Settings that matter for games: background recording, Game Mode, mouse acceleration
+  and GPU scheduling. Every tweak can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

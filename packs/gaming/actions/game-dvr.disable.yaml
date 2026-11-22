@@ -1,0 +1,21 @@
+id: gaming.game-dvr.disable
+version: 1.0.0
+title: Turn off background game recording
+description: >-
+  Turns off Game DVR background recording and Game Bar capture, which cost performance in games. Takes effect the next time a game starts.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\System\GameConfigStore'
+    name: 'GameDVR_Enabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
+    name: 'AppCaptureEnabled'
+    type: DWord
+    value: '0'

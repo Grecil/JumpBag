@@ -1,0 +1,17 @@
+id: gaming.game-mode.enable
+version: 1.0.0
+title: Turn on Game Mode
+description: >-
+  Lets Windows prioritize games and pause background work such as Windows Update installs while you play.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\GameBar'
+    name: 'AutoGameModeEnabled'
+    type: DWord
+    value: '1'

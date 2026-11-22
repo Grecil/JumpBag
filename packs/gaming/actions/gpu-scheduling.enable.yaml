@@ -1,0 +1,17 @@
+id: gaming.gpu-scheduling.enable
+version: 1.0.0
+title: Turn on hardware-accelerated GPU scheduling
+description: >-
+  Lets the GPU manage its own memory scheduling. Needs a supported GPU and driver; can lower latency, and occasionally causes stutter in some games. Needs administrator rights.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'
+    name: 'HwSchMode'
+    type: DWord
+    value: '2'
