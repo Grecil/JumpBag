@@ -4,11 +4,11 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 4 (network) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), and diagnose network problems and fix the common causes (phase 4).
+> **Status: phase 4 (network) done.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), and diagnose network problems and fix the common causes (phase 4). Phase 5 (repair and drivers) is next.
 
 ## What works today
 
-**Phase 4: network** (in progress, [guide](docs/network.md))
+**Phase 4: network** (done: four planted faults found and fixed in Windows Sandbox, [guide](docs/network.md))
 
 - A diagnosis ladder in plain code: adapter, Wi-Fi link, IP address, router, DNS, internet, then proxy, VPN and firewall. It stops at the first broken layer and suggests the fix as an action.
 - Read-only MCP tools: `diagnose_network`, `get_wifi_details` (signal, channel congestion, disconnect history) and `get_network_connections` (connections and listening ports by process), plus `agent network` commands.
