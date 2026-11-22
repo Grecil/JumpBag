@@ -17,22 +17,25 @@ public sealed class ScriptSession : IDisposable
 {
     private readonly Runspace runspace;
     private readonly HashSet<string> loaded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> importedModules = new(StringComparer.OrdinalIgnoreCase);
 
     public ScriptSession()
     {
         var state = InitialSessionState.CreateDefault();
-        state.LanguageMode = PSLanguageMode.ConstrainedLanguage;
         state.Variables.Add(new SessionStateVariableEntry("ErrorActionPreference", ActionPreference.Stop, "Stop on the first error so the engine can roll back."));
         runspace = RunspaceFactory.CreateRunspace(state);
         runspace.Open();
+        runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
     }
 
     public IReadOnlyList<object?> Invoke(string scriptPath, string function, IDictionary<string, object?> parameters, IEnumerable<string> allowedCommands)
     {
-        var problems = ScriptHost.Inspect(scriptPath, allowedCommands, function);
+        var commands = allowedCommands.ToList();
+        var problems = ScriptHost.Inspect(scriptPath, commands, function);
         if (problems.Count > 0)
             throw new ScriptFailedException(string.Join(" ", problems));
 
+        ImportTrustedModules(commands);
         using var shell = PowerShell.Create(runspace);
         if (loaded.Add(scriptPath))
         {
@@ -54,6 +57,36 @@ public sealed class ScriptSession : IDisposable
     }
 
     public void Dispose() => runspace.Dispose();
+
+    /// <summary>
+    /// Windows' own network modules are CDXML modules, which can't load in ConstrainedLanguage. The ones
+    /// an action's commands need are imported from System32 by full path (never from PSModulePath, which
+    /// a user could write to) while the session briefly allows it. Their functions keep running as the
+    /// trusted code they are; pack scripts, loaded afterwards, stay constrained.
+    /// </summary>
+    private void ImportTrustedModules(IEnumerable<string> commands)
+    {
+        var needed = commands.Select(ScriptHost.TrustedModuleFor).OfType<string>().Where(m => !importedModules.Contains(m)).Distinct().ToList();
+        if (needed.Count == 0)
+            return;
+
+        runspace.SessionStateProxy.LanguageMode = PSLanguageMode.FullLanguage;
+        try
+        {
+            foreach (var module in needed)
+            {
+                var manifest = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules", module, $"{module}.psd1");
+                using var shell = PowerShell.Create(runspace);
+                shell.AddCommand("Import-Module").AddParameter("Name", manifest).AddParameter("Global").AddParameter("SkipEditionCheck");
+                ScriptHost.Run(shell, $"importing Windows module {module}");
+                importedModules.Add(module);
+            }
+        }
+        finally
+        {
+            runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
+        }
+    }
 }
 
 /// <summary>
@@ -114,6 +147,25 @@ public static class ScriptHost
         var (_, reachable, _) = Analyze(scriptPath, entry);
         return reachable.Any(command =>
             command.GetCommandName() is { } name && PropertyWriters.Contains(name) && PathArgument(command) is { Literal: false });
+    }
+
+    /// <summary>The in-box Windows module a command comes from, for the modules packs may use; null for others.</summary>
+    internal static string? TrustedModuleFor(string command)
+    {
+        var noun = command.Split('-', 2) is [_, var n] ? n : "";
+        if (noun.StartsWith("DnsClient", StringComparison.OrdinalIgnoreCase) || command.Equals("Resolve-DnsName", StringComparison.OrdinalIgnoreCase))
+            return "DnsClient";
+        if (noun.StartsWith("NetFirewall", StringComparison.OrdinalIgnoreCase))
+            return "NetSecurity";
+        if (noun.StartsWith("NetAdapter", StringComparison.OrdinalIgnoreCase))
+            return "NetAdapter";
+        if (noun is "NetIPAddress" or "NetIPInterface" or "NetRoute" or "NetIPConfiguration" or "NetNeighbor" or "NetTCPConnection" or "NetUDPEndpoint"
+            || command.Equals("Test-NetConnection", StringComparison.OrdinalIgnoreCase))
+        {
+            return "NetTCPIP";
+        }
+
+        return null;
     }
 
     private static readonly HashSet<string> PropertyWriters = new(StringComparer.OrdinalIgnoreCase)
