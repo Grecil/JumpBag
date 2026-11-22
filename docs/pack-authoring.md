@@ -117,11 +117,12 @@ Quote YAML values that contain backslashes or brackets, such as `'HKCU:\...'` or
 1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved (`--yes`).
 2. **Preconditions.** If any fails, stop. Nothing has changed.
 3. **Capture** the current state. If that fails, stop. Nothing has changed.
-4. **Journal** the entry (outcome `applying`) before touching anything, so an interrupted change can still be found and undone.
-5. **Apply.** If it throws, roll back.
-6. **Verify.** If any check fails, roll back.
-7. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline.
-8. **Commit.**
+4. **Restore point** (Confirm tier only): the engine asks Windows for a System Restore point and records the result. It is skipped, never blocking, when the process isn't elevated, System Protection is off, or Windows' one-per-24-hours limit applies.
+5. **Journal** the entry (outcome `applying`) before touching anything, so an interrupted change can still be found and undone.
+6. **Apply.** If it throws, roll back.
+7. **Verify.** If any check fails, roll back.
+8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline.
+9. **Commit.**
 
 A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `agent safety-stop clear`.
 

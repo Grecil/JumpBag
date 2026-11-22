@@ -80,7 +80,7 @@ public sealed class EngineTests : IDisposable
         var catalog = ActionCatalog.Load(Path.Combine(root, "packs"));
         Assert.Empty(catalog.Problems);
         var journal = new Journal(Path.Combine(root, "journal"));
-        return (new TransactionEngine(catalog, journal, options), journal);
+        return (new TransactionEngine(catalog, journal, TestEngineOptions.Safe(options)), journal);
     }
 
     private object? FlagValue()
@@ -174,6 +174,28 @@ public sealed class EngineTests : IDisposable
 
         var approved = engine.Run("test.flag.set", On, new RunRequest(Approved: true));
         Assert.Equal(Outcomes.Committed, approved.Outcome);
+    }
+
+    [Fact]
+    public void ConfirmTierRequestsARestorePointAndRecordsTheResult()
+    {
+        var (engine, _) = Setup(Manifest(tier: "confirm"), Script());
+
+        var run = engine.Run("test.flag.set", On, new RunRequest(Approved: true));
+
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        var step = Assert.Single(run.Steps, s => s.Phase == "restore-point");
+        Assert.Equal("skipped: test run", step.Detail);
+    }
+
+    [Fact]
+    public void AutoUndoTierDoesNotRequestARestorePoint()
+    {
+        var (engine, _) = Setup(Manifest(tier: "auto-undo"), Script());
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.DoesNotContain(run.Steps, s => s.Phase == "restore-point");
     }
 
     [Fact]

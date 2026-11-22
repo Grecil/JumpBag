@@ -15,6 +15,9 @@ public sealed record EngineOptions
     public TimeSpan DeadmanRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
     public int DeadmanAttempts { get; init; } = 3;
     public Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
+
+    /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
+    public Func<string, CheckResult> CreateRestorePoint { get; init; } = RestorePoints.TryCreate;
 }
 
 public sealed record ActionPlan(
@@ -143,6 +146,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         catch (Exception ex) when (IsStepFailure(ex))
         {
             return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {ex.Message}");
+        }
+
+        // A system-wide safety net for Confirm-tier changes. Its absence never blocks the change.
+        if (manifest.Tier == "confirm")
+        {
+            var restorePoint = options.CreateRestorePoint($"Agent: {manifest.Title}");
+            entry.Record("restore-point", "system restore", restorePoint.Ok, restorePoint.Detail);
         }
 
         // Written before anything changes, so an interrupted change can still be found and undone.

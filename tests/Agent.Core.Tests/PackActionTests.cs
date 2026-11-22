@@ -18,7 +18,7 @@ public sealed class PackActionTests : IDisposable
     {
         var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
         Assert.Empty(catalog.Problems);
-        engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")));
+        engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
     }
 
     private string KeySubpath => $@"Software\AgentPlaceholder\Tests\{keyName}";
@@ -223,7 +223,7 @@ public sealed class PackActionTests : IDisposable
     public void WinfrRefusesToRecoverOntoTheSameDrive()
     {
         var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
-        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), new EngineOptions { IsElevated = () => true });
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
 
         var run = elevated.Run("recovery.winfr.run",
             new Dictionary<string, string> { ["source"] = "C:", ["destination"] = @"C:\Recovered", ["mode"] = "regular" }, Approved);
@@ -237,7 +237,7 @@ public sealed class PackActionTests : IDisposable
     public void WinfrNeedsAdministratorRights()
     {
         var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
-        var notElevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), new EngineOptions { IsElevated = () => false });
+        var notElevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => false }));
 
         var plan = notElevated.Plan("recovery.winfr.run", new Dictionary<string, string> { ["source"] = "C:", ["destination"] = @"D:\Recovered", ["mode"] = "regular" });
 

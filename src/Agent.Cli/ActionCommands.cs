@@ -166,7 +166,11 @@ internal static class ActionCommands
         if (entry.Parameters.Count > 0)
             stdout.WriteLine($"  parameters: {string.Join(", ", entry.Parameters.Select(p => $"{p.Key}={p.Value}"))}");
         foreach (var step in entry.Steps)
-            stdout.WriteLine($"  {(step.Ok ? "ok  " : "FAIL")} {step.Phase,-15} {step.Name}: {step.Detail}");
+        {
+            // A skipped restore point is information, not a failure of the change.
+            var mark = step.Ok ? "ok  " : step.Phase == "restore-point" ? "note" : "FAIL";
+            stdout.WriteLine($"  {mark} {step.Phase,-15} {step.Name}: {step.Detail}");
+        }
         if (entry.Error is { } error)
             stdout.WriteLine($"  {error}");
     }
