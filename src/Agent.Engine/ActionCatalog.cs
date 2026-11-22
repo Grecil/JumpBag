@@ -27,6 +27,27 @@ public sealed class ActionCatalog
 
     public CatalogAction? Find(string id) => actions.GetValueOrDefault(id);
 
+    /// <summary>The actions of one pack, without validating it (callers validate first).</summary>
+    public static List<CatalogAction> LoadActions(string packDir, string packName)
+    {
+        var result = new List<CatalogAction>();
+        var actionsDir = Path.Combine(packDir, "actions");
+        if (!Directory.Exists(actionsDir))
+            return result;
+
+        foreach (var file in Directory.GetFiles(actionsDir, "*.yaml").Order(StringComparer.Ordinal))
+        {
+            var manifest = YamlLoader.Load<ActionManifest>(file, []);
+            if (manifest is null)
+                continue;
+
+            manifest.Normalize();
+            result.Add(new CatalogAction(packName, packDir, file, manifest));
+        }
+
+        return result;
+    }
+
     public static ActionCatalog Load(string packsRoot)
     {
         var actions = new Dictionary<string, CatalogAction>(StringComparer.Ordinal);
@@ -51,19 +72,8 @@ public sealed class ActionCatalog
                 continue;
             }
 
-            var actionsDir = Path.Combine(packDir, "actions");
-            if (!Directory.Exists(actionsDir))
-                continue;
-
-            foreach (var file in Directory.GetFiles(actionsDir, "*.yaml").Order(StringComparer.Ordinal))
-            {
-                var manifest = YamlLoader.Load<ActionManifest>(file, []);
-                if (manifest is null)
-                    continue;
-
-                manifest.Normalize();
-                actions[manifest.Id] = new CatalogAction(report.PackName!, packDir, file, manifest);
-            }
+            foreach (var action in LoadActions(packDir, report.PackName!))
+                actions[action.Id] = action;
         }
 
         return new ActionCatalog(actions, problems);

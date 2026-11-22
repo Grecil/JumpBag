@@ -77,6 +77,19 @@ internal static class Cli
         foreach (var dir in packDirs)
         {
             var report = PackValidator.Validate(dir);
+
+            // The engine's script inspection too (commands list, protected registry paths, guards),
+            // so these show up in CI and not only when an action is planned.
+            if (!report.HasErrors && report.PackName is { } packName)
+            {
+                var scriptIssues = Agent.Engine.ActionCatalog.LoadActions(report.PackDirectory, packName)
+                    .SelectMany(action => Agent.Engine.TransactionEngine.StaticProblems(action)
+                        .Select(problem => new ValidationIssue(Severity.Error, "script", action.ManifestPath, problem)))
+                    .ToList();
+                if (scriptIssues.Count > 0)
+                    report = report with { Issues = [.. report.Issues, .. scriptIssues] };
+            }
+
             var name = report.PackName ?? Path.GetFileName(report.PackDirectory);
             var actions = report.ActionCount == 1 ? "1 action" : $"{report.ActionCount} actions";
 
