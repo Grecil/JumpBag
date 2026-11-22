@@ -66,8 +66,18 @@ public sealed class ActionManifest
 
     public DeadmanSpec? Deadman { get; set; }
 
+    /// <summary>
+    /// Declarative registry tweak: the core saves, writes, verifies and restores these values itself,
+    /// refusing protected keys. Used instead of apply, capture, verify and rollback.
+    /// </summary>
+    public List<RegistryWrite> SetRegistry { get; set; } = [];
+
+    /// <summary>When the change takes effect: immediately, explorer-restart, sign-out or reboot.</summary>
+    public string? Applies { get; set; }
+
     internal void Normalize()
     {
+        SetRegistry ??= [];
         Id ??= "";
         Version ??= "";
         Title ??= "";
@@ -81,6 +91,18 @@ public sealed class ActionManifest
         Capture ??= [];
         Verify ??= [];
     }
+}
+
+/// <summary>One registry value a declarative tweak sets. Value formats match the registry pack's.</summary>
+public sealed class RegistryWrite
+{
+    public string Path { get; set; } = "";
+    public string Name { get; set; } = "";
+
+    /// <summary>String, ExpandString, DWord, QWord, MultiString or Binary.</summary>
+    public string Type { get; set; } = "";
+
+    public string Value { get; set; } = "";
 }
 
 public sealed class ParamSpec

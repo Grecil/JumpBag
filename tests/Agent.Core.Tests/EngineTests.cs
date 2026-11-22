@@ -300,6 +300,70 @@ public sealed class EngineTests : IDisposable
         Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
     }
 
+    private string Tweak(string tier = "auto-undo") => $"""
+        id: test.flag.set
+        version: 1.0.0
+        title: Declarative test tweak
+        tier: {tier}
+        elevation: none
+        reboot: none
+        applies: explorer-restart
+        touches: [registry]
+        set_registry:
+          - path: '{KeyPath}'
+            name: Old
+            type: String
+            value: after
+          - path: '{KeyPath}\Nested'
+            name: Count
+            type: DWord
+            value: '7'
+          - path: '{KeyPath}\Nested'
+            name: Bytes
+            type: Binary
+            value: '3,0,1'
+        """;
+
+    [Fact]
+    public void DeclarativeTweakWritesVerifiesAndUndoes()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(KeySubpath))
+            key.SetValue("Old", "before");
+        var (engine, _) = Setup(Tweak(), Script());
+
+        var run = engine.Run("test.flag.set", new Dictionary<string, string>(), new RunRequest());
+
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        Assert.Equal(3, run.Captured.Count);
+        Assert.Equal(3, run.Steps.Count(s => s is { Phase: "verify", Ok: true }));
+        using (var key = Registry.CurrentUser.OpenSubKey(KeySubpath)!)
+            Assert.Equal("after", key.GetValue("Old"));
+        using (var nested = Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\Nested")!)
+        {
+            Assert.Equal(7, nested.GetValue("Count"));
+            Assert.Equal(new byte[] { 3, 0, 1 }, (byte[])nested.GetValue("Bytes")!);
+        }
+
+        var undo = engine.Undo(run.Id, new RunRequest());
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        using var restored = Registry.CurrentUser.OpenSubKey(KeySubpath)!;
+        Assert.Equal("before", restored.GetValue("Old"));
+        Assert.Null(Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\Nested")); // created by the tweak, so removed
+    }
+
+    [Fact]
+    public void DeclarativeTweakPlanDescribesEveryValue()
+    {
+        var (engine, _) = Setup(Tweak(), Script());
+
+        var plan = engine.Plan("test.flag.set", new Dictionary<string, string>());
+
+        Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
+        Assert.Equal(3, plan.Steps.Count(s => s.StartsWith("Set: ", StringComparison.Ordinal)));
+        Assert.Contains(plan.Steps, s => s == "Takes effect: explorer restart");
+    }
+
     [Fact]
     public void RejectsUnknownAndInvalidParameters()
     {

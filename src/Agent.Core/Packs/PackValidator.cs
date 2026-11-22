@@ -150,8 +150,11 @@ public static partial class PackValidator
         foreach (var area in action.Touches.Where(area => !Vocabulary.Areas.Contains(area)))
             issues.Add(Error("action.touches", file, $"Unknown area '{area}'. Known areas: {Join(Vocabulary.Areas)}."));
 
-        if (action.Commands.Count == 0)
+        if (action.Commands.Count == 0 && action.SetRegistry.Count == 0)
             issues.Add(Error("action.commands", file, "List the commands the action's scripts may run in commands. The engine allows only these."));
+
+        if (action.Applies is { } applies && !Vocabulary.Applies.Contains(applies))
+            issues.Add(Error("action.applies", file, $"applies '{applies}' must be one of: {Join(Vocabulary.Applies)}."));
 
         foreach (var command in action.Commands.Where(command => !CommandRegex().IsMatch(command)))
             issues.Add(Error("action.commands", file, $"'{command}' is not a cmdlet name (Verb-Noun) or an .exe name."));
@@ -177,6 +180,65 @@ public static partial class PackValidator
         ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
         ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
 
+        if (action.SetRegistry.Count > 0)
+        {
+            ValidateDeclarativeRegistry(action, file, issues);
+        }
+        else
+        {
+            ValidateScriptedChange(action, actionsDir, file, issues);
+        }
+
+        ValidateDeadman(action, file, issues);
+    }
+
+    /// <summary>A declarative tweak: the core does capture, write, verify and restore, so scripts aren't allowed.</summary>
+    private static void ValidateDeclarativeRegistry(ActionManifest action, string file, List<ValidationIssue> issues)
+    {
+        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0)
+            issues.Add(Error("action.set-registry", file, "set_registry does its own capture, apply, verify and rollback; don't combine it with those keys."));
+
+        if (action.Irreversible)
+            issues.Add(Error("action.set-registry", file, "set_registry tweaks are always reversible; remove irreversible."));
+
+        if (!action.Touches.Contains("registry"))
+            issues.Add(Error("action.touches", file, "Actions with set_registry must list registry in touches."));
+
+        for (var i = 0; i < action.SetRegistry.Count; i++)
+        {
+            var write = action.SetRegistry[i];
+            var where = $"set_registry[{i}]";
+            if (write is null)
+            {
+                issues.Add(Error("action.set-registry", file, $"{where} is empty."));
+                continue;
+            }
+
+            if (Agent.Core.Safety.ProtectedRegistry.Check(write.Path ?? "", write.Name) is { } refused)
+                issues.Add(Error("action.set-registry-protected", file, $"{where}: {refused}"));
+            else if (Agent.Core.Safety.ProtectedRegistry.Normalize(write.Path ?? "")!.StartsWith("HKLM", StringComparison.Ordinal) && action.Elevation != "required")
+                issues.Add(Error("action.elevation", file, $"{where} writes HKLM, so elevation must be required."));
+
+            if (string.IsNullOrEmpty(write.Name))
+                issues.Add(Error("action.set-registry", file, $"{where}: name is required (use (default) for a key's default value)."));
+
+            if (!Vocabulary.RegistryTypes.Contains(write.Type ?? ""))
+                issues.Add(Error("action.set-registry", file, $"{where}: type must be one of: {Join(Vocabulary.RegistryTypes)}."));
+            else if (!RegistryValueMatchesType(write.Type!, write.Value ?? ""))
+                issues.Add(Error("action.set-registry", file, $"{where}: '{write.Value}' is not a valid {write.Type} value."));
+        }
+    }
+
+    internal static bool RegistryValueMatchesType(string type, string value) => type switch
+    {
+        "DWord" => int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _),
+        "QWord" => long.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _),
+        "Binary" => value.Length > 0 && value.Split(',').All(b => byte.TryParse(b, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)),
+        _ => true,
+    };
+
+    private static void ValidateScriptedChange(ActionManifest action, string actionsDir, string file, List<ValidationIssue> issues)
+    {
         if (action.Apply is null)
             issues.Add(Error("action.apply", file, "apply is required."));
         else
@@ -210,8 +272,10 @@ public static partial class PackValidator
             else
                 ValidateScriptRef(action.Rollback, "rollback", actionsDir, file, issues);
         }
+    }
 
-        // Dead-man's switch
+    private static void ValidateDeadman(ActionManifest action, string file, List<ValidationIssue> issues)
+    {
         var riskyAreas = action.Touches.Where(Vocabulary.DeadmanAreas.Contains).ToList();
         if (riskyAreas.Count > 0 && action.Deadman is null)
         {

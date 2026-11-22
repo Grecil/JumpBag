@@ -113,6 +113,60 @@ public class PackValidatorTests
         Assert.Contains("action.commands-shell", ErrorCodes(pack));
     }
 
+    private const string TweakYaml = """
+        id: demo.flag.set
+        version: 1.0.0
+        title: A tweak
+        tier: auto-undo
+        elevation: none
+        reboot: none
+        touches: [registry]
+        set_registry:
+          - path: 'HKCU:\Software\Test'
+            name: Flag
+            type: DWord
+            value: '1'
+        """;
+
+    private static TempPack WithTweak(string yaml) => new TempPack()
+        .Write("pack.yaml", TempPack.PackYaml)
+        .Write("actions/flag.set.yaml", yaml)
+        .Write("tests/flag.Tests.ps1", TempPack.TestScript);
+
+    [Fact]
+    public void DeclarativeTweak_IsValidWithoutScripts()
+    {
+        using var pack = WithTweak(TweakYaml);
+
+        Assert.Empty(ErrorCodes(pack));
+    }
+
+    [Theory]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA", "action.set-registry-protected")]
+    [InlineData(@"HKLM:\SOFTWARE\Example", "Flag", "action.elevation")]
+    public void DeclarativeTweak_RefusesProtectedKeysAndMissingElevation(string path, string name, string code)
+    {
+        using var pack = WithTweak(TweakYaml.Replace(@"HKCU:\Software\Test", path).Replace("name: Flag", $"name: {name}"));
+
+        Assert.Contains(code, ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void DeclarativeTweak_ChecksValueTypes()
+    {
+        using var pack = WithTweak(TweakYaml.Replace("value: '1'", "value: '0x10'"));
+
+        Assert.Contains("action.set-registry", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void DeclarativeTweak_CannotBeMixedWithScripts()
+    {
+        using var pack = WithTweak(TweakYaml + "\napply: flag.ps1#Apply\n");
+
+        Assert.Contains("action.set-registry", ErrorCodes(pack));
+    }
+
     [Fact]
     public void NeverTier_IsRejectedInPacks()
     {

@@ -137,7 +137,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         try
         {
-            foreach (var (name, args) in Steps(manifest.Capture, plan.Parameters))
+            foreach (var (name, args) in CaptureSteps(manifest, plan.Parameters))
             {
                 entry.Captured.Add(new CapturedState(name, args, runner.Capture(name, args)));
                 entry.Record("capture", name, true, "current state saved");
@@ -159,20 +159,30 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
+        var applyName = manifest.SetRegistry.Count > 0 ? "set_registry" : manifest.Apply!;
         try
         {
-            // Whatever apply returns last (for example what a cleanup freed) goes into the journal.
-            var output = runner.RunScript(manifest.Apply!, new Dictionary<string, object?>());
-            var report = output.Count > 0 ? ScriptHost.ToJson(output[^1])?.ToJsonString() : null;
-            entry.Record("apply", manifest.Apply!, true, report ?? "done");
+            if (manifest.SetRegistry.Count > 0)
+            {
+                foreach (var write in manifest.SetRegistry)
+                    RegistryWriter.Write(write);
+                entry.Record("apply", applyName, true, $"{manifest.SetRegistry.Count} value(s) written");
+            }
+            else
+            {
+                // Whatever apply returns last (for example what a cleanup freed) goes into the journal.
+                var output = runner.RunScript(manifest.Apply!, new Dictionary<string, object?>());
+                var report = output.Count > 0 ? ScriptHost.ToJson(output[^1])?.ToJsonString() : null;
+                entry.Record("apply", applyName, true, report ?? "done");
+            }
         }
         catch (Exception ex) when (IsStepFailure(ex))
         {
-            entry.Record("apply", manifest.Apply!, false, ex.Message);
+            entry.Record("apply", applyName, false, ex.Message);
             return Rollback(entry, action, runner, $"Apply failed: {ex.Message}");
         }
 
-        foreach (var (name, args) in Steps(manifest.Verify, plan.Parameters))
+        foreach (var (name, args) in VerifySteps(manifest, plan.Parameters))
         {
             var result = runner.Check(name, args);
             entry.Record("verify", name, result.Ok, result.Detail);
@@ -265,7 +275,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
     {
-        if (action.Manifest.Irreversible || action.Manifest.Rollback is null)
+        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && action.Manifest.SetRegistry.Count == 0))
             return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
 
         var restored = Restore(entry, entry.Captured, action, runner, "rollback");
@@ -277,14 +287,25 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
     {
-        var rollback = action.Manifest.Rollback!;
+        var declarative = action.Manifest.SetRegistry.Count > 0;
+        var rollback = declarative ? "set_registry" : action.Manifest.Rollback!;
         try
         {
-            // One capture is passed as its state; several are passed as a list in manifest order.
-            object? argument = captured.Count == 1
-                ? ScriptHost.ToPowerShell(captured[0].State)
-                : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
-            runner.RunScript(rollback, new Dictionary<string, object?> { ["Captured"] = argument });
+            if (declarative)
+            {
+                // Restore in reverse order, so values written later are undone first.
+                foreach (var state in captured.Reverse())
+                    RegistryWriter.Restore(state.Args, state.State);
+            }
+            else
+            {
+                // One capture is passed as its state; several are passed as a list in manifest order.
+                object? argument = captured.Count == 1
+                    ? ScriptHost.ToPowerShell(captured[0].State)
+                    : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
+                runner.RunScript(rollback, new Dictionary<string, object?> { ["Captured"] = argument });
+            }
+
             record.Record(phase, rollback, true, "done");
         }
         catch (Exception ex) when (IsStepFailure(ex))
@@ -331,6 +352,18 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
     }
 
+    /// <summary>Declarative tweaks capture every value they will write; scripted actions declare their own.</summary>
+    private static IEnumerable<(string Name, JsonNode? Args)> CaptureSteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters) =>
+        manifest.SetRegistry.Count > 0
+            ? manifest.SetRegistry.Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
+            : Steps(manifest.Capture, parameters);
+
+    /// <summary>Declarative tweaks verify that every value reads back as written.</summary>
+    private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters) =>
+        manifest.SetRegistry.Count > 0
+            ? manifest.SetRegistry.Select(w => ("registry_value_equals", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name, ["value"] = w.Value }))
+            : Steps(manifest.Verify, parameters);
+
     private static List<string> Describe(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
     {
         string Line((string Name, JsonNode? Args) step) =>
@@ -338,15 +371,29 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         var lines = new List<string> { $"Tier: {manifest.Tier}{(manifest.Irreversible ? " (irreversible)" : "")}" };
         lines.AddRange(Steps(manifest.Preconditions, parameters).Select(s => $"Check first: {Line(s)}"));
-        lines.AddRange(Steps(manifest.Capture, parameters).Select(s => $"Save current state: {Line(s)}"));
-        var args = string.Join(" ", parameters.Select(p => $"{p.Key}={(p.Value is Array a ? string.Join(",", a.Cast<object>()) : p.Value)}"));
-        lines.Add($"Apply: {manifest.Apply} {args}".TrimEnd());
-        lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
+
+        if (manifest.SetRegistry.Count > 0)
+        {
+            lines.AddRange(manifest.SetRegistry.Select(w => $"Set: {w.Path}\\{w.Name} = {(w.Value.Length == 0 ? "(empty)" : w.Value)} ({w.Type}), saving the current value first"));
+            lines.Add("Verify: every value reads back as written");
+        }
+        else
+        {
+            lines.AddRange(Steps(manifest.Capture, parameters).Select(s => $"Save current state: {Line(s)}"));
+            var args = string.Join(" ", parameters.Select(p => $"{p.Key}={(p.Value is Array a ? string.Join(",", a.Cast<object>()) : p.Value)}"));
+            lines.Add($"Apply: {manifest.Apply} {args}".TrimEnd());
+            lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
+        }
+
         if (manifest.Deadman is { } deadman)
             lines.Add($"Dead-man's switch: {deadman.Check} must pass {deadman.WindowSeconds} s after the change, or it is reverted");
+        if (manifest.Applies is { } applies)
+            lines.Add($"Takes effect: {applies.Replace('-', ' ')}");
         lines.Add(manifest.Irreversible
             ? "If anything fails: stop (this action cannot be rolled back)"
-            : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
+            : manifest.SetRegistry.Count > 0
+                ? "If anything fails: put every saved value back, then confirm they match"
+                : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
         return lines;
     }
 
@@ -370,7 +417,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     }
 
     private static bool IsStepFailure(Exception ex) =>
-        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException;
+        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException
+            or InvalidOperationException or FormatException or System.Security.SecurityException or ArgumentException;
 
     private static string Major(string version) => version.Split('.')[0];
 }

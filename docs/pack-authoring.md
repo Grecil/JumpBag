@@ -101,6 +101,28 @@ rollback: demo-flag.ps1#Rollback
 
 Quote YAML values that contain backslashes or brackets, such as `'HKCU:\...'` or `'ip[]'` inside `{ }`.
 
+## Declarative registry tweaks
+
+Most tuning is "set these registry values". For that, skip scripts entirely and list the values:
+
+```yaml
+id: privacy.advertising-id.disable
+version: 1.0.0
+title: Turn off the advertising ID
+tier: auto-undo
+elevation: none            # required when any value is under HKLM
+reboot: none
+applies: immediately       # immediately, explorer-restart, sign-out or reboot
+touches: [registry]
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'
+    name: Enabled
+    type: DWord            # String, ExpandString, DWord, QWord, MultiString, Binary
+    value: '0'
+```
+
+The core saves every value first, writes them, checks each one reads back, and on failure or `agent undo` puts them back (removing keys the tweak created). Protected keys are refused when the pack is validated and again at every write. No `commands`, `apply`, `capture`, `verify` or `rollback` keys: the core does all of it. Values use the same formats as the registry pack (decimal numbers, `a,b` lists, `3,0,0` bytes, `(default)` for a key's default value). Quote numbers so YAML keeps them as text.
+
 ## Script contract
 
 - `Apply` receives the action's parameters as named parameters.

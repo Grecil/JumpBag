@@ -12,6 +12,10 @@ public static class Vocabulary
 
     public static IReadOnlySet<string> Reboot { get; } = Set("none", "suggested", "required");
 
+    public static IReadOnlySet<string> Applies { get; } = Set("immediately", "explorer-restart", "sign-out", "reboot");
+
+    public static IReadOnlySet<string> RegistryTypes { get; } = Set("String", "ExpandString", "DWord", "QWord", "MultiString", "Binary");
+
     public static IReadOnlySet<string> Areas { get; } = Set(
         "apps", "boot", "display", "drivers", "files", "input", "network", "power",
         "registry", "scheduled-tasks", "services", "shell", "updates", "wsl");
