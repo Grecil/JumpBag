@@ -1,0 +1,807 @@
+using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using Agent.Core.Insight;
+using Microsoft.Win32;
+
+namespace Agent.Core.Network;
+
+/// <summary>A network adapter as the diagnosis sees it. Hardware addresses are not collected.</summary>
+public sealed record NetworkAdapter(
+    string Name,
+    string Description,
+    string Kind,
+    bool Enabled,
+    bool Connected,
+    long? LinkSpeedMbps,
+    bool? DhcpEnabled,
+    List<string> Ipv4,
+    bool Apipa,
+    bool GlobalIpv6,
+    List<string> Gateways,
+    List<string> DnsServers,
+    List<string> StaticDnsServers,
+    List<string> AutomaticDnsServers,
+    string? DriverVersion,
+    string? DriverDate,
+    bool Primary);
+
+public sealed record PingSummary(string Target, int Sent, int Received, double? AverageMs, double? MaxMs)
+{
+    public int LossPercent => Sent == 0 ? 0 : (int)Math.Round(100.0 * (Sent - Received) / Sent);
+}
+
+/// <summary>An HTTP check: ok, captive-portal (the network wants a sign-in), failed, or skipped.</summary>
+public sealed record HttpCheck(string Result, string? Detail, double? Milliseconds);
+
+public sealed record DnsChecks(List<DnsAnswer> Configured, List<DnsAnswer> AutomaticServers, List<DnsAnswer> Public, bool? SystemResolver, double? SystemResolverMs);
+
+public sealed record InternetChecks(bool? TcpByAddress, HttpCheck Web, HttpCheck? WebThroughProxy, HttpCheck? Ipv6, int? PathMtu);
+
+/// <summary>A fix the network pack can make. The model proposes it; the engine runs it as a transaction.</summary>
+public sealed record SuggestedFix(string Action, Dictionary<string, string> Parameters, string Why)
+{
+    public string Command => string.Join(' ', new[] { "agent run", Action }
+        .Concat(Parameters.Select(p => p.Value.Contains(' ', StringComparison.Ordinal) ? $"\"{p.Key}={p.Value}\"" : $"{p.Key}={p.Value}")));
+}
+
+/// <summary>One rung of the ladder: ok, warning, failed, or skipped (a lower layer failed, or it doesn't apply).</summary>
+public sealed record LayerResult(string Layer, string Status, List<string> Findings, List<SuggestedFix> Fixes);
+
+public sealed record NetworkDiagnosis
+{
+    public DateTimeOffset CollectedAt { get; init; }
+    public string Summary { get; init; } = "";
+    public string? FirstBrokenLayer { get; init; }
+    public List<LayerResult> Layers { get; init; } = [];
+
+    /// <summary>Fixes for the first broken layer. Make one change at a time, then diagnose again.</summary>
+    public List<SuggestedFix> Fixes { get; init; } = [];
+
+    public List<NetworkAdapter> Adapters { get; init; } = [];
+    public WifiLink? Wifi { get; init; }
+    public PingSummary? Gateway { get; init; }
+    public DnsChecks? Dns { get; init; }
+    public InternetChecks? Internet { get; init; }
+    public ProxyReport? Proxy { get; init; }
+    public FirewallReport? Firewall { get; init; }
+    public HostsReport? Hosts { get; init; }
+    public int AddressConflicts { get; init; }
+    public List<string> Notes { get; init; } = [];
+}
+
+/// <summary>
+/// The network diagnosis ladder: adapter, Wi-Fi link, IP address, gateway, DNS, internet, then proxy,
+/// VPN and firewall. All checks are plain code and read-only; they send pings, DNS queries and HTTP
+/// requests to the router, public DNS servers and Microsoft's connectivity check, and change nothing.
+/// </summary>
+public static partial class NetworkDiagnoser
+{
+    public static readonly string[] LayerOrder = ["adapter", "wifi", "ip", "gateway", "dns", "internet", "apps"];
+
+    private static readonly Uri WebCheck = new("http://www.msftconnecttest.com/connecttest.txt");
+    private static readonly Uri Ipv6Check = new("http://ipv6.msftconnecttest.com/connecttest.txt");
+    private const string WebCheckBody = "Microsoft Connect Test";
+
+    internal sealed record Observations(
+        List<NetworkAdapter> Adapters,
+        WifiLink? Wifi,
+        PingSummary? Gateway,
+        DnsChecks Dns,
+        InternetChecks Internet,
+        ProxyReport Proxy,
+        FirewallReport Firewall,
+        HostsReport Hosts,
+        int AddressConflicts);
+
+    public static NetworkDiagnosis Run(bool deep = false)
+    {
+        var notes = new List<string>();
+        var adapters = Adapters(notes);
+        var primary = adapters.FirstOrDefault(a => a.Primary);
+        var proxy = ProxySettings.Read();
+        var firewall = FirewallRules.Read();
+        notes.AddRange(firewall.Notes);
+        var hosts = HostsFile.Read();
+        var conflicts = AddressConflicts(days: 7, notes);
+        var wifi = primary?.Kind == "wifi" ? WifiCollector.CurrentLink(notes) : null;
+
+        var skipped = new HttpCheck("skipped", "no network connection", null);
+        PingSummary? gateway = null;
+        var dns = new DnsChecks([], [], [], null, null);
+        var internet = new InternetChecks(null, skipped, null, null, null);
+
+        if (primary is not null)
+        {
+            // IPv4 first: it's what most home routers answer on.
+            var router = primary.Gateways.Select(IPAddress.Parse).OrderBy(g => g.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).FirstOrDefault();
+            var gatewayTask = router is null ? Task.FromResult<PingSummary?>(null) : PingAsync(router, deep ? 10 : 4);
+            var configuredTask = DnsProbe.QueryAllAsync(primary.DnsServers.Select(IPAddress.Parse));
+            var automaticTask = primary.StaticDnsServers.Count > 0
+                ? DnsProbe.QueryAllAsync(primary.AutomaticDnsServers.Select(IPAddress.Parse))
+                : Task.FromResult(new List<DnsAnswer>());
+            var publicTask = DnsProbe.QueryAllAsync(DnsProbe.PublicResolvers);
+            var systemTask = SystemResolveAsync();
+            var tcpTask = TcpByAddressAsync();
+            var webTask = WebAsync(WebCheck, useSystemProxy: false);
+            var proxiedTask = proxy.User?.Configured == true ? WebAsync(WebCheck, useSystemProxy: true) : Task.FromResult<HttpCheck?>(null);
+            var ipv6Task = primary.GlobalIpv6 && primary.Gateways.Any(g => g.Contains(':', StringComparison.Ordinal))
+                ? WebAsync(Ipv6Check, useSystemProxy: false)
+                : Task.FromResult<HttpCheck?>(null);
+            var mtuTask = deep ? PathMtuAsync(DnsProbe.PublicResolvers[0]) : Task.FromResult<int?>(null);
+
+            Task.WaitAll(gatewayTask, configuredTask, automaticTask, publicTask, systemTask, tcpTask, webTask, proxiedTask, ipv6Task, mtuTask);
+
+            gateway = gatewayTask.Result;
+            dns = new DnsChecks(configuredTask.Result, automaticTask.Result, publicTask.Result, systemTask.Result.Ok, systemTask.Result.Ms);
+            internet = new InternetChecks(tcpTask.Result, webTask.Result!, proxiedTask.Result, ipv6Task.Result, mtuTask.Result);
+        }
+
+        var observations = new Observations(adapters, wifi, gateway, dns, internet, proxy, firewall, hosts, conflicts);
+        var layers = Evaluate(observations);
+        var firstBroken = layers.FirstOrDefault(l => l.Status == "failed");
+
+        return new NetworkDiagnosis
+        {
+            CollectedAt = DateTimeOffset.Now,
+            Summary = Summarize(layers),
+            FirstBrokenLayer = firstBroken?.Layer,
+            Layers = layers,
+            Fixes = firstBroken?.Fixes ?? [],
+            Adapters = adapters,
+            Wifi = wifi,
+            Gateway = gateway,
+            Dns = dns,
+            Internet = internet,
+            Proxy = proxy,
+            Firewall = firewall with { Notes = [] },
+            Hosts = hosts,
+            AddressConflicts = conflicts,
+            Notes = notes.Distinct().ToList(),
+        };
+    }
+
+    // ----- evaluation (pure: tests feed it observations) -----
+
+    private sealed class Layer(string name)
+    {
+        private readonly List<string> findings = [];
+        private readonly List<SuggestedFix> fixes = [];
+        private int severity; // 0 ok, 1 warning, 2 failed, -1 skipped
+
+        public bool Failed => severity == 2;
+
+        public Layer Ok(string text)
+        {
+            findings.Add(text);
+            return this;
+        }
+
+        public Layer Note(string text) => Ok(text);
+
+        public Layer Warn(string text)
+        {
+            findings.Add(text);
+            severity = Math.Max(severity, 1);
+            return this;
+        }
+
+        public Layer Fail(string text)
+        {
+            findings.Add(text);
+            severity = 2;
+            return this;
+        }
+
+        public Layer Skip(string text)
+        {
+            findings.Add(text);
+            severity = -1;
+            return this;
+        }
+
+        public Layer Fix(string action, string why, params (string Key, string Value)[] parameters)
+        {
+            fixes.Add(new SuggestedFix(action, parameters.ToDictionary(p => p.Key, p => p.Value), why));
+            return this;
+        }
+
+        public LayerResult Build() => new(name, severity switch { -1 => "skipped", 0 => "ok", 1 => "warning", _ => "failed" }, findings, fixes);
+    }
+
+    internal static List<LayerResult> Evaluate(Observations o)
+    {
+        var results = new List<LayerResult>();
+        var primary = o.Adapters.FirstOrDefault(a => a.Primary);
+
+        // 1. Adapter
+        var adapter = new Layer("adapter");
+        if (primary is null)
+        {
+            adapter.Fail("No network connection: no adapter is connected to a network.");
+            var hardware = o.Adapters.Where(a => a.Kind is "wifi" or "ethernet" or "cellular").ToList();
+            if (hardware.Count == 0)
+                adapter.Note("Windows sees no network hardware. The adapter or its driver may be missing: check Device Manager, Network adapters.");
+            foreach (var a in hardware)
+            {
+                if (!a.Enabled)
+                    adapter.Note($"{a.Name} ({a.Description}) is turned off in Windows. Turn it on in Settings, Network & internet, Advanced network settings.");
+                else if (!a.Connected)
+                    adapter.Note(a.Kind == "wifi"
+                        ? $"{a.Name} is not connected to a network. Pick one from the Wi-Fi list, and check airplane mode and any Wi-Fi key or switch."
+                        : $"{a.Name} has no link. Check the cable at both ends and that the router or switch is on.");
+            }
+
+            results.Add(adapter.Build());
+            return SkipRest(results, "No adapter is connected.");
+        }
+
+        var speed = primary.LinkSpeedMbps is { } mbps ? $", {mbps} Mbps link" : "";
+        adapter.Ok($"Connected through {primary.Name} ({primary.Description}{speed}).");
+        if (primary.Kind == "vpn")
+            adapter.Note("Internet traffic goes through a VPN adapter.");
+        results.Add(adapter.Build());
+
+        // 2. Wi-Fi link
+        var wifi = new Layer("wifi");
+        if (primary.Kind != "wifi")
+            wifi.Skip("Not on Wi-Fi.");
+        else if (o.Wifi is not { } link)
+            wifi.Skip("Wi-Fi details were not available.");
+        else
+        {
+            var where = link.Band is null ? $"channel {link.Channel}" : $"{link.Band} channel {link.Channel}";
+            wifi.Ok(string.Create(CultureInfo.InvariantCulture, $"Signal {link.SignalPercent}% ({link.RssiDbm} dBm) on {where}, {link.Standard}, {link.ReceiveMbps:0.#} Mbps down and {link.TransmitMbps:0.#} Mbps up (link rates)."));
+            if (link.SignalPercent < 40)
+                wifi.Warn("The signal is weak, which causes slow speeds and drops. Move closer to the router or use a cable. get_wifi_details shows channel congestion and disconnect history.");
+            else if (link.SignalPercent < 60)
+                wifi.Note("The signal is fair: fine for browsing, borderline for video calls and games.");
+        }
+
+        results.Add(wifi.Build());
+
+        // 3. IP address
+        var ip = new Layer("ip");
+        var usable = primary.Ipv4.Where(a => !IsApipa(a)).ToList();
+        if (usable.Count == 0 && primary.Apipa && !primary.GlobalIpv6)
+        {
+            if (primary.DhcpEnabled == false)
+            {
+                ip.Fail($"{primary.Name} has a fixed 169.254.x.x address, which can't reach the router.")
+                    .Fix("network.ip.automatic", "Switch the adapter back to getting its address from the router (DHCP). Undo restores the fixed address.", ("adapter", primary.Name));
+            }
+            else
+            {
+                ip.Fail("The router gave no address: Windows asked for one (DHCP), got no answer, and fell back to a 169.254.x.x address. Restarting the router often fixes this.")
+                    .Fix("network.adapter.restart", "Reconnect the adapter, which asks the router for an address again.", ("adapter", primary.Name));
+            }
+        }
+        else if (usable.Count == 0 && !primary.GlobalIpv6)
+        {
+            ip.Fail($"{primary.Name} has no IP address.");
+            if (primary.DhcpEnabled == false)
+                ip.Fix("network.ip.automatic", "Get an address from the router (DHCP). Undo restores the previous settings.", ("adapter", primary.Name));
+            else
+                ip.Fix("network.adapter.restart", "Reconnect the adapter, which asks the router for an address again.", ("adapter", primary.Name));
+        }
+        else if (primary.Gateways.Count == 0)
+        {
+            ip.Fail($"{primary.Name} has no default gateway (router address), so nothing outside the local network is reachable.");
+            if (primary.DhcpEnabled == false)
+                ip.Fix("network.ip.automatic", "A fixed address without a gateway is set; get the full settings from the router (DHCP). Undo restores them.", ("adapter", primary.Name));
+            else
+                ip.Fix("network.adapter.restart", "Reconnect the adapter, which asks the router for its settings again.", ("adapter", primary.Name));
+        }
+        else
+        {
+            var addresses = usable.Count > 0 ? string.Join(", ", usable) : "an IPv6 address";
+            var source = primary.DhcpEnabled == false ? "fixed" : "from the router";
+            ip.Ok($"Address {addresses} ({source}), gateway {string.Join(", ", primary.Gateways)}.");
+        }
+
+        if (o.AddressConflicts > 0)
+            ip.Warn($"Windows saw {o.AddressConflicts} IP address conflict(s) in the last 7 days: another device used the same address. Usually a device with a fixed address inside the router's automatic range.");
+        results.Add(ip.Build());
+        if (ip.Failed)
+            return SkipRest(results, "No usable IP address.");
+
+        // 4. Gateway
+        var beyondRouter = o.Internet.TcpByAddress == true || o.Dns.Public.Any(a => a.Works) || o.Internet.Web.Result == "ok";
+        var gateway = new Layer("gateway");
+        if (o.Gateway is not { } ping)
+            gateway.Skip("The router was not tested.");
+        else if (ping.Received == 0)
+        {
+            if (beyondRouter)
+                gateway.Note($"The router ({ping.Target}) doesn't answer pings, but traffic passes through it. Some routers ignore pings; nothing to fix.");
+            else
+            {
+                gateway.Fail($"The router ({ping.Target}) doesn't answer. Restart the router; on Wi-Fi, also check the signal.")
+                    .Fix("network.adapter.restart", "Reconnect the adapter to the router.", ("adapter", primary.Name));
+            }
+        }
+        else
+        {
+            gateway.Ok(string.Create(CultureInfo.InvariantCulture, $"The router ({ping.Target}) answers in {ping.AverageMs:0.#} ms on average (up to {ping.MaxMs:0} ms)."));
+            if (ping.LossPercent >= 10)
+                gateway.Warn($"{ping.LossPercent}% of pings to the router were lost. The link is unstable: weak Wi-Fi, a bad cable, or an overloaded router.");
+            var slow = primary.Kind == "wifi" ? 100 : 20;
+            if (ping.AverageMs > slow)
+                gateway.Warn($"The router is slow to answer (over {slow} ms). Something on the local network is saturating it, or the Wi-Fi link is poor.");
+        }
+
+        results.Add(gateway.Build());
+        if (gateway.Failed)
+            return SkipRest(results, "The router doesn't answer.");
+
+        // 5. DNS
+        var dns = new Layer("dns");
+        var working = o.Dns.Configured.Where(a => a.Works).ToList();
+        if (o.Hosts.AffectsChecks.Count > 0)
+            dns.Fail($"The hosts file overrides names Windows uses to check connectivity ({string.Join(", ", o.Hosts.AffectsChecks)}). Remove those lines from C:\\Windows\\System32\\drivers\\etc\\hosts (as administrator); security tools and \"privacy\" scripts sometimes add them.");
+        if (o.Dns.Configured.Count == 0)
+        {
+            dns.Fail($"{primary.Name} has no DNS server, so names can't be looked up.");
+            DnsFix(dns, primary, o.Dns);
+        }
+        else if (working.Count == 0)
+        {
+            var failures = string.Join(", ", o.Dns.Configured.Select(a => $"{a.Server} ({a.Result})"));
+            if (!beyondRouter)
+                dns.Skip($"No DNS server answered ({failures}), but nothing past the router answers either; see the internet layer.");
+            else
+            {
+                dns.Fail($"The DNS server(s) in use don't work: {failures}. Public DNS servers do, so names can't be looked up although the internet is reachable.");
+                DnsFix(dns, primary, o.Dns);
+            }
+        }
+        else
+        {
+            var fastest = working.MinBy(a => a.Milliseconds ?? double.MaxValue)!;
+            dns.Ok(string.Create(CultureInfo.InvariantCulture, $"DNS works: {fastest.Server} answered in {fastest.Milliseconds:0} ms."));
+            foreach (var broken in o.Dns.Configured.Where(a => !a.Works))
+                dns.Warn($"DNS server {broken.Server} doesn't work ({broken.Result}). Lookups wait for it before trying the next server, which makes browsing feel slow.");
+            if (fastest.Milliseconds > 300)
+                dns.Warn("DNS answers are slow (over 300 ms). A faster DNS server makes every new site open quicker.");
+            if (o.Dns.SystemResolver == false)
+            {
+                dns.Warn("Windows' DNS client fails to look names up although the servers answer. Its cache may hold stale or failed answers.")
+                    .Fix("network.dns.flush", "Clear Windows' DNS cache. Harmless: answers are fetched again.");
+            }
+        }
+
+        results.Add(dns.Build());
+
+        // 6. Internet
+        var internet = new Layer("internet");
+        var web = o.Internet.Web;
+        var webRules = o.Firewall.OutboundBlockRules.Where(r => r.BlocksWeb).ToList();
+        if (o.Internet.TcpByAddress == false && web.Result != "ok")
+        {
+            if (o.Firewall.BlockOutboundByDefault.Count > 0)
+                internet.Fail($"Windows Firewall blocks outgoing connections by default on the {string.Join(" and ", o.Firewall.BlockOutboundByDefault)} profile, so only programs with an allow rule get out. Undo that in Windows Defender Firewall with Advanced Security, or ask whoever manages this PC.");
+            else if (webRules.Count > 0)
+                FirewallFix(internet.Fail("Connections to the internet fail, and a firewall rule blocks them:"), webRules);
+            else
+            {
+                internet.Fail("Nothing past the router answers: the modem, the router's internet connection, or the internet provider has a problem. Restart the modem and router; if that doesn't help, check the provider's status page.");
+                foreach (var vpn in o.Adapters.Where(a => a.Kind == "vpn" && a.Connected))
+                    internet.Note($"A VPN adapter is connected ({vpn.Description}). Disconnect the VPN to test without it.");
+            }
+        }
+        else if (web.Result == "captive-portal")
+            internet.Fail("This network wants a sign-in first (hotel, airport, café or guest Wi-Fi). Open a browser to see its sign-in page.");
+        else if (web.Result != "ok")
+        {
+            if (webRules.Count > 0)
+                FirewallFix(internet.Fail("Web connections fail, and a firewall rule blocks them:"), webRules);
+            else if (results.Any(r => r.Layer == "dns" && r.Status == "failed"))
+                internet.Skip("Web connections fail because names can't be looked up; fix DNS first.");
+            else
+                internet.Fail($"The internet is reachable, but web requests fail ({web.Detail}). Security software that inspects traffic, a VPN or the network may be blocking them.");
+        }
+        else
+        {
+            internet.Ok(string.Create(CultureInfo.InvariantCulture, $"The internet is reachable (web check answered in {web.Milliseconds:0} ms)."));
+        }
+
+        if (o.Internet.Ipv6 is { Result: not "ok" } v6)
+            internet.Warn($"IPv6 is set up but doesn't work ({v6.Detail}). Apps may stall before falling back to IPv4. Usually the router or provider is at fault.");
+        if (o.Internet.PathMtu is { } mtu && mtu < 1500)
+        {
+            var text = $"The largest packet that gets through unfragmented is {mtu} bytes (normally 1500). VPNs and some DSL lines lower it.";
+            if (mtu < 1400)
+                internet.Warn(text + " This low a value can make large downloads or some sites hang.");
+            else
+                internet.Note(text);
+        }
+
+        results.Add(internet.Build());
+
+        // 7. Proxy, VPN and firewall
+        results.Add(Apps(o, primary, web, webRules, internet.Failed).Build());
+        return results;
+    }
+
+    private static Layer Apps(Observations o, NetworkAdapter primary, HttpCheck web, List<FirewallRule> webRules, bool internetFailed)
+    {
+        var apps = new Layer("apps");
+        if (o.Proxy.User is { Configured: true } proxy)
+        {
+            var describe = string.Join(" and ", new[]
+            {
+                proxy.ManualProxy ? $"proxy {proxy.Server}" : null,
+                proxy.SetupScript ? $"setup script {proxy.SetupScriptUrl}" : null,
+            }.Where(s => s is not null));
+            if (o.Internet.WebThroughProxy is { Result: not "ok" } through && web.Result == "ok")
+            {
+                apps.Fail($"The proxy settings for this user ({describe}) don't work: connections through them fail ({through.Detail}), while direct ones work. Leftovers from a VPN, ad blocker or malware often cause this.")
+                    .Fix("network.proxy.disable", "Turn off the proxy and setup script in Settings, Network & internet, Proxy. Undo restores them.");
+            }
+            else
+            {
+                apps.Note($"Proxy settings are in use for this user: {describe}.");
+            }
+        }
+
+        if (o.Proxy.MachineProxy is { } machine)
+            apps.Warn($"A machine-wide proxy is set for Windows services ({machine}). Windows Update and many services use it; if it's stale, 'netsh winhttp reset proxy' (as administrator) removes it.");
+        if (o.Proxy.EnvironmentVariables.Count > 0)
+            apps.Note($"Proxy environment variables are set ({string.Join(", ", o.Proxy.EnvironmentVariables.Keys)}). Command-line and developer tools follow them.");
+
+        foreach (var vpn in o.Adapters.Where(a => a.Kind == "vpn" && a.Connected && !a.Primary))
+            apps.Note($"A VPN adapter is connected: {vpn.Description}. Some apps send traffic through it.");
+
+        var off = o.Firewall.Enabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
+        if (off.Count > 0)
+            apps.Warn($"Windows Firewall is off for the {string.Join(" and ", off)} profile. Turn it back on in Windows Security, Firewall & network protection.");
+
+        if (!internetFailed)
+        {
+            var broad = o.Firewall.OutboundBlockRules.Where(r => r.BlocksWeb || r.BlocksDns).ToList();
+            if (broad.Count > 0)
+                FirewallFix(apps.Warn("A firewall rule blocks web or DNS traffic for all programs:"), broad);
+        }
+
+        var specific = o.Firewall.OutboundBlockRules.Count(r => !r.AppliesToAllPrograms);
+        if (specific > 0)
+            apps.Note($"{specific} firewall rule(s) block specific programs from the network. That's normal; it matters only if one of those programs can't connect.");
+        if (apps.Build().Findings.Count == 0)
+            apps.Ok("No proxy, VPN or firewall rule is in the way.");
+        return apps;
+    }
+
+    private static void DnsFix(Layer dns, NetworkAdapter primary, DnsChecks checks)
+    {
+        if (primary.StaticDnsServers.Count > 0 && (checks.AutomaticServers.Count == 0 || checks.AutomaticServers.Any(a => a.Works)))
+        {
+            dns.Fix("network.dns.automatic", "Fixed DNS servers are set on this adapter. Go back to the ones the router hands out. Undo restores the fixed ones.", ("adapter", primary.Name));
+        }
+        else
+        {
+            dns.Fix("network.dns.servers.set", "Use public DNS servers (Cloudflare 1.1.1.1 and Google 8.8.8.8; Quad9 9.9.9.9 is another choice). Undo restores the current setting.",
+                ("adapter", primary.Name), ("servers", "1.1.1.1,8.8.8.8"));
+        }
+    }
+
+    private static void FirewallFix(Layer layer, List<FirewallRule> rules)
+    {
+        foreach (var rule in rules)
+        {
+            var what = rule.Protocol == "Any" ? "all traffic" : $"{rule.Protocol} port(s) {rule.RemotePorts}";
+            if (rule.Id is { } id)
+            {
+                layer.Note($"Rule \"{rule.DisplayName}\" blocks {what} for all programs.")
+                    .Fix("network.firewall.block-rule.disable", $"Turn off the firewall rule \"{rule.DisplayName}\". The firewall stays on; undo turns the rule back on.", ("rule", id));
+            }
+            else
+            {
+                layer.Note($"Rule \"{rule.DisplayName}\" blocks {what} for all programs. It comes from Group Policy or another store, so whoever manages this PC has to change it.");
+            }
+        }
+    }
+
+    private static List<LayerResult> SkipRest(List<LayerResult> results, string reason)
+    {
+        foreach (var name in LayerOrder.Skip(results.Count))
+            results.Add(new LayerResult(name, "skipped", [$"Not checked: {reason}"], []));
+        return results;
+    }
+
+    internal static string Summarize(List<LayerResult> layers)
+    {
+        if (layers.FirstOrDefault(l => l.Status == "failed") is { } broken)
+            return $"Problem at the {broken.Layer} layer: {broken.Findings.First()}";
+
+        var warnings = layers.Count(l => l.Status == "warning");
+        return warnings == 0
+            ? "The network works: no problems found."
+            : $"The network works, with {warnings} warning(s) worth a look.";
+    }
+
+    // ----- adapters -----
+
+    private static List<NetworkAdapter> Adapters(List<string> notes)
+    {
+        var wmi = Wmi.Query(@"root\StandardCimv2", "SELECT Name, InterfaceDescription, State, Virtual, DriverVersionString, DriverDate FROM MSFT_NetAdapter", notes, "Network adapters")
+            .Select(a => (Name: Wmi.Str(a, "Name"), Description: Wmi.Str(a, "InterfaceDescription"), State: Wmi.Int(a, "State"), Virtual: Wmi.Bool(a, "Virtual"),
+                Driver: Wmi.Str(a, "DriverVersionString"), DriverDate: Wmi.Str(a, "DriverDate")))
+            .Where(a => a.Name is not null)
+            .ToDictionary(a => a.Name!, StringComparer.OrdinalIgnoreCase);
+
+        var bestIndex = BestInterfaceIndex();
+        var result = new List<NetworkAdapter>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback || SystemCollector.IsPseudoAdapter(nic))
+                continue;
+            if (nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel && !VpnPattern().IsMatch(nic.Description))
+                continue; // Teredo, 6to4 and ISATAP plumbing
+
+            wmi.TryGetValue(nic.Name, out var info);
+            var properties = nic.GetIPProperties();
+            var ipv4 = properties.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork).Select(a => a.Address.ToString()).ToList();
+            var v4Properties = TryGet(properties.GetIPv4Properties);
+            var (staticDns, automaticDns) = RegistryDns(nic.Id);
+
+            result.Add(new NetworkAdapter(
+                nic.Name,
+                nic.Description,
+                Kind(nic.NetworkInterfaceType, nic.Description, info.Virtual == true),
+                Enabled: true,
+                Connected: nic.OperationalStatus == OperationalStatus.Up,
+                LinkSpeedMbps: nic.OperationalStatus == OperationalStatus.Up && nic.Speed > 0 ? nic.Speed / 1_000_000 : null,
+                DhcpEnabled: v4Properties?.IsDhcpEnabled,
+                Ipv4: ipv4,
+                Apipa: ipv4.Any(IsApipa),
+                GlobalIpv6: properties.UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetworkV6 && IsGlobal(a.Address)),
+                Gateways: properties.GatewayAddresses.Select(g => g.Address).Where(g => !g.Equals(IPAddress.Any) && !g.Equals(IPAddress.IPv6Any)).Select(g => g.ToString()).ToList(),
+                DnsServers: properties.DnsAddresses.Where(d => !d.IsIPv6SiteLocal).Select(d => d.ToString()).ToList(),
+                StaticDnsServers: staticDns,
+                AutomaticDnsServers: automaticDns,
+                DriverVersion: info.Driver,
+                DriverDate: info.DriverDate,
+                Primary: v4Properties is not null && v4Properties.Index == bestIndex && nic.OperationalStatus == OperationalStatus.Up));
+        }
+
+        // Adapters turned off in Windows don't appear above.
+        foreach (var off in wmi.Values.Where(a => a.State == 3 && result.All(r => !r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))))
+        {
+            result.Add(new NetworkAdapter(off.Name!, off.Description ?? "", Kind(NetworkInterfaceType.Unknown, off.Description ?? "", off.Virtual == true),
+                Enabled: false, Connected: false, null, null, [], false, false, [], [], [], [], off.Driver, off.DriverDate, Primary: false));
+        }
+
+        // Without a route to the internet, the first connected hardware adapter is the one to diagnose.
+        if (!result.Any(a => a.Primary)
+            && result.FindIndex(a => a.Connected && a.Kind is "wifi" or "ethernet" or "cellular") is var index and >= 0)
+        {
+            result[index] = result[index] with { Primary = true };
+        }
+
+        return result.OrderByDescending(a => a.Primary).ThenByDescending(a => a.Connected).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    internal static string Kind(NetworkInterfaceType type, string description, bool isVirtual)
+    {
+        if (VpnPattern().IsMatch(description) || type is NetworkInterfaceType.Ppp or NetworkInterfaceType.Tunnel)
+            return "vpn";
+        if (type == NetworkInterfaceType.Wireless80211 || description.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase) || description.Contains("Wireless", StringComparison.OrdinalIgnoreCase))
+            return "wifi";
+        if (type is NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 || description.Contains("Mobile Broadband", StringComparison.OrdinalIgnoreCase))
+            return "cellular";
+        if (description.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase))
+            return "bluetooth";
+        if (isVirtual || VirtualPattern().IsMatch(description))
+            return "virtual";
+        return "ethernet";
+    }
+
+    [GeneratedRegex(@"VPN|TAP-Windows|WireGuard|Wintun|OpenVPN|AnyConnect|Forti|Zscaler|GlobalProtect|PANGP|NordLynx|ProtonVPN|ExpressVPN|Tailscale|ZeroTier|Juniper|Pulse Secure|SonicWall|Check Point|Cloudflare WARP|WAN Miniport \((PPTP|L2TP|IKEv2|SSTP)\)", RegexOptions.IgnoreCase)]
+    private static partial Regex VpnPattern();
+
+    /// <summary>
+    /// Host-side virtual switches and loopbacks. Not a VM's own network card ("Microsoft Hyper-V Network
+    /// Adapter", "vmxnet3"), which is that machine's real connection.
+    /// </summary>
+    [GeneratedRegex(@"Hyper-V Virtual|vEthernet|VirtualBox Host-Only|VMware Virtual|Virtual Ethernet|WSL|Npcap|Docker|Loopback", RegexOptions.IgnoreCase)]
+    private static partial Regex VirtualPattern();
+
+    internal static bool IsApipa(string address) => address.StartsWith("169.254.", StringComparison.Ordinal);
+
+    private static bool IsGlobal(IPAddress address) =>
+        !address.IsIPv6LinkLocal && !address.IsIPv6SiteLocal && !address.IsIPv6UniqueLocal && !IPAddress.IsLoopback(address) && !address.IsIPv6Teredo;
+
+    /// <summary>Fixed DNS servers (NameServer) and the ones the router handed out (DhcpNameServer), from the TCP/IP settings.</summary>
+    internal static (List<string> Static, List<string> Automatic) RegistryDns(string interfaceId)
+    {
+        static List<string> Split(string? value) =>
+            value?.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList() ?? [];
+
+        var v4 = $@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{interfaceId}";
+        var v6 = $@"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\{interfaceId}";
+        var fixedServers = Split(Reg.Str(RegistryHive.LocalMachine, v4, "NameServer")).Concat(Split(Reg.Str(RegistryHive.LocalMachine, v6, "NameServer"))).ToList();
+        return (fixedServers, Split(Reg.Str(RegistryHive.LocalMachine, v4, "DhcpNameServer")));
+    }
+
+    private static T? TryGet<T>(Func<T> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (NetworkInformationException)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("iphlpapi.dll")]
+    private static extern int GetBestInterface(uint destinationAddress, out uint bestIfIndex);
+
+    /// <summary>The interface Windows would use to reach the internet, or -1 when there is no route.</summary>
+    private static int BestInterfaceIndex()
+    {
+        var destination = BitConverter.ToUInt32(DnsProbe.PublicResolvers[0].GetAddressBytes(), 0);
+        return GetBestInterface(destination, out var index) == 0 ? (int)index : -1;
+    }
+
+    private static int AddressConflicts(int days, List<string> notes)
+    {
+        var milliseconds = (long)TimeSpan.FromDays(days).TotalMilliseconds;
+        var query = new EventLogQuery("System", PathType.LogName,
+            $"*[System[Provider[@Name='Tcpip'] and EventID=4199 and TimeCreated[timediff(@SystemTime) <= {milliseconds.ToString(CultureInfo.InvariantCulture)}]]]");
+        try
+        {
+            using var reader = new EventLogReader(query);
+            var count = 0;
+            for (var record = reader.ReadEvent(); record is not null; record = reader.ReadEvent())
+            {
+                record.Dispose();
+                count++;
+            }
+
+            return count;
+        }
+        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException)
+        {
+            notes.Add("The System event log could not be read for address conflicts.");
+            return 0;
+        }
+    }
+
+    // ----- probes -----
+
+    internal static async Task<PingSummary?> PingAsync(IPAddress target, int count)
+    {
+        using var ping = new Ping();
+        var times = new List<long>();
+        for (var i = 0; i < count; i++)
+        {
+            try
+            {
+                var reply = await ping.SendPingAsync(target, 1000);
+                if (reply.Status == IPStatus.Success)
+                    times.Add(reply.RoundtripTime);
+            }
+            catch (PingException)
+            {
+            }
+        }
+
+        return new PingSummary(target.ToString(), count, times.Count, times.Count > 0 ? Math.Round(times.Average(), 1) : null, times.Count > 0 ? times.Max() : null);
+    }
+
+    private static async Task<(bool? Ok, double? Ms)> SystemResolveAsync()
+    {
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            var lookup = Dns.GetHostAddressesAsync(DnsProbe.ProbeName);
+            var finished = await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(4)));
+            if (finished != lookup)
+                return (false, null);
+            var addresses = await lookup;
+            return (addresses.Length > 0, Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+        }
+        catch (SocketException)
+        {
+            return (false, null);
+        }
+    }
+
+    private static async Task<bool?> TcpByAddressAsync()
+    {
+        async Task<bool> Connect(IPAddress address)
+        {
+            using var client = new TcpClient(address.AddressFamily);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try
+            {
+                await client.ConnectAsync(address, 443, timeout.Token);
+                return true;
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        var results = await Task.WhenAll(DnsProbe.PublicResolvers.Select(Connect));
+        return results.Any(ok => ok);
+    }
+
+    internal static async Task<HttpCheck?> WebAsync(Uri uri, bool useSystemProxy)
+    {
+        using var handler = new SocketsHttpHandler
+        {
+            UseProxy = useSystemProxy,
+            AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+        };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            using var response = await client.GetAsync(uri);
+            var body = await response.Content.ReadAsStringAsync();
+            var ms = Math.Round(watch.Elapsed.TotalMilliseconds, 1);
+            var status = (int)response.StatusCode;
+            if (status == 200 && body.StartsWith(WebCheckBody, StringComparison.Ordinal))
+                return new HttpCheck("ok", null, ms);
+
+            // Through a proxy, any other answer is the proxy failing; directly, a redirect or a different page is a sign-in portal.
+            var portal = !useSystemProxy && (status is >= 300 and < 400 || status == 200);
+            return new HttpCheck(portal ? "captive-portal" : "failed", $"HTTP {status}", ms);
+        }
+        catch (HttpRequestException ex)
+        {
+            var detail = ex.InnerException is SocketException socket ? socket.SocketErrorCode.ToString() : ex.HttpRequestError.ToString();
+            return new HttpCheck("failed", ProxySettings.Mask(detail), null);
+        }
+        catch (OperationCanceledException)
+        {
+            return new HttpCheck("failed", "timed out", null);
+        }
+    }
+
+    /// <summary>The largest packet that crosses the path without fragmenting, found by halving.</summary>
+    private static async Task<int?> PathMtuAsync(IPAddress target)
+    {
+        using var ping = new Ping();
+        var options = new PingOptions(64, dontFragment: true);
+
+        async Task<bool> Fits(int payload)
+        {
+            try
+            {
+                return (await ping.SendPingAsync(target, 1000, new byte[payload], options)).Status == IPStatus.Success;
+            }
+            catch (PingException)
+            {
+                return false;
+            }
+        }
+
+        if (!await Fits(32))
+            return null;
+        if (await Fits(1472))
+            return 1500;
+
+        int low = 32, high = 1472;
+        while (high - low > 4)
+        {
+            var middle = (low + high) / 2;
+            if (await Fits(middle))
+                low = middle;
+            else
+                high = middle;
+        }
+
+        return low + 28; // ICMP and IPv4 headers
+    }
+}

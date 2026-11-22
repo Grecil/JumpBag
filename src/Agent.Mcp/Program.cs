@@ -21,8 +21,10 @@ builder.Services
         options.ServerInfo = new Implementation { Name = "agent", Title = "Windows insight (read-only)", Version = version };
         options.ServerInstructions =
             "Read-only tools that describe this Windows PC: hardware, disk usage, startup, boot, memory, apps, services, " +
-            "security and health. None of them change anything. Results are JSON; personal names and paths are masked as " +
-            "<user> and <computer>. Notes in each result say what was not available, often because administrator rights are needed.";
+            "security, health and the network. None of them change anything; the network tools send test traffic only. " +
+            "Results are JSON; personal names and paths are masked as <user> and <computer>, and Wi-Fi network names and " +
+            "hardware addresses are never collected. Notes in each result say what was not available, often because " +
+            "administrator rights are needed.";
     })
     .WithStdioServerTransport()
     .WithToolsFromAssembly();

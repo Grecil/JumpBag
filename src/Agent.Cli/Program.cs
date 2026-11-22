@@ -34,6 +34,9 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["network", .. var rest]:
+                return NetworkCommands.Run(rest, stdout, stderr);
+
             default:
                 stderr.WriteLine($"Unknown command: {string.Join(' ', args)}");
                 stderr.WriteLine();
@@ -192,6 +195,13 @@ internal static class Cli
         writer.WriteLine("      --out <file>                  Write to a file instead of the console.");
         writer.WriteLine("      --disk-budget <seconds>       Time limit for the disk scan (default 25).");
         writer.WriteLine("      --no-redact                   Keep user and computer names (off by default).");
+        writer.WriteLine("  agent network diagnose [--deep]   Check the network layer by layer and suggest fixes.");
+        writer.WriteLine("  agent network wifi [--no-scan]    Wi-Fi signal, channel congestion and disconnect history.");
+        writer.WriteLine("      [--days N]");
+        writer.WriteLine("  agent network connections         Connections and listening ports by process.");
+        writer.WriteLine("      [--top N]                     Network commands send test traffic but change nothing.");
+        writer.WriteLine("  agent network capture --consent   Count packets and drops per network component with");
+        writer.WriteLine("      [--seconds N]                 Packet Monitor (admin). No packet contents are kept.");
         writer.WriteLine("  agent actions                     List the actions in valid packs.");
         writer.WriteLine("  agent plan <action> [name=value]  Show what an action would do. Changes nothing.");
         writer.WriteLine("  agent run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");
