@@ -98,6 +98,34 @@ public sealed class PackActionTests : IDisposable
         Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
     }
 
+    // ----- power pack (planned only; running would change real power settings) -----
+
+    [Theory]
+    [InlineData("power.hibernation.disable", "")]
+    [InlineData("power.hibernation.enable", "")]
+    [InlineData("power.plan.set", "balanced")]
+    public void PowerActionsPlanCleanly(string actionId, string plan)
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+        var parameters = plan.Length > 0 ? new Dictionary<string, string> { ["plan"] = plan } : new Dictionary<string, string>();
+
+        var result = elevated.Plan(actionId, parameters);
+
+        Assert.True(result.CanRun, string.Join(" ", result.Problems));
+    }
+
+    [Fact]
+    public void PowerPlanScriptsReadTheActivePlan()
+    {
+        var script = Path.Combine(RepositoryRoot(), @"packs\power\actions\power.ps1");
+
+        var output = ScriptHost.Invoke(script, "ActivePlan", new Dictionary<string, object?>(), ["powercfg.exe"]);
+
+        var state = Assert.IsType<System.Collections.Hashtable>(Assert.Single(output));
+        Assert.Matches("^[0-9a-f-]{36}$", (string)state["guid"]!);
+    }
+
     [Theory]
     [InlineData("Auto", false, "Automatic")]
     [InlineData("Auto", true, "AutomaticDelayed")]

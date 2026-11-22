@@ -1,0 +1,33 @@
+id: power.plan.set
+version: 1.0.0
+title: Switch the power plan
+description: >-
+  Switches to the Balanced, High performance or Power saver plan. Many modern laptops only
+  offer Balanced (with power modes in Settings); the action checks the plan exists first.
+  Undo switches back to the plan that was active before.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [power]
+commands: [powercfg.exe]
+
+params:
+  plan:
+    type: string
+    required: true
+    values: [balanced, high-performance, power-saver]
+
+preconditions:
+  - script: power.ps1#PlanExists
+
+capture:
+  - script: power.ps1#ActivePlan
+
+apply: power.ps1#SetPlan
+
+verify:
+  - script: power.ps1#PlanIsActive
+
+rollback: power.ps1#RestorePlan

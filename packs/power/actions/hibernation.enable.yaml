@@ -1,0 +1,22 @@
+id: power.hibernation.enable
+version: 1.0.0
+title: Turn hibernation on
+description: >-
+  Turns hibernation back on, which also makes Fast Startup and the Hibernate option available again. Windows recreates hiberfil.sys on the system drive (a few GB).
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [power]
+commands: [powercfg.exe, Get-ItemProperty]
+
+capture:
+  - script: power.ps1#HibernationState
+
+apply: power.ps1#EnableHibernation
+
+verify:
+  - script: power.ps1#HibernationIsOn
+
+rollback: power.ps1#RestoreHibernation
