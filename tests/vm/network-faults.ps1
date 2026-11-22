@@ -76,6 +76,8 @@ $faults = [ordered]@{
     'dns servers that do not answer' = @{
         Layer = 'dns'
         Fix = 'network.dns.automatic'
+        # Fixed through the offline command, answering its question as a person would.
+        Answers = 'y'
         Plant = {
             Set-DnsClientServerAddress -InterfaceAlias $adapter -ServerAddresses '192.0.2.53'
             Clear-DnsClientCache
@@ -112,6 +114,7 @@ $faults = [ordered]@{
     'firewall rule blocking the web' = @{
         Layer = 'internet'
         Fix = 'network.firewall.block-rule.disable'
+        Answers = 'yes' # a Confirm-tier change needs the word typed out
         Plant = {
             New-NetFirewallRule -Name 'agent-test-block' -DisplayName 'Agent test: block web' -Direction Outbound -Action Block -Protocol TCP -RemotePort 80, 443 | Out-Null
         }
@@ -189,7 +192,14 @@ foreach ($name in $faults.Keys) {
     Log "   found: $found (first broken layer: $($diagnosis.firstBrokenLayer); fixes: $((@($diagnosis.fixes) | ForEach-Object command) -join '; '))"
 
     $exit = $null
-    if ($found) {
+    if ($found -and $fault.Answers) {
+        Log "   fixing: agent network fix (answering '$($fault.Answers)')"
+        # Not $output: PowerShell names ignore case, and that would overwrite the -Output parameter.
+        $fixOutput = $fault.Answers | & $Agent network fix --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
+        $exit = $LASTEXITCODE
+        $fixOutput | ForEach-Object { Log "    $_" }
+    }
+    elseif ($found) {
         $arguments = @('run', $fix.action) + @($fix.parameters.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) + @('--yes', '--reason', "network fault test: $name")
         Log "   fixing: agent $($arguments -join ' ')"
         $exit = Invoke-Agent $arguments
@@ -208,7 +218,7 @@ foreach ($name in $faults.Keys) {
         found = $found
         diagnosedLayer = $diagnosis.firstBrokenLayer
         diagnosis = $diagnosis.summary
-        fix = if ($fix) { $fix.command } else { $null }
+        fix = if ($fix -and $fault.Answers) { 'agent network fix' } elseif ($fix) { $fix.command } else { $null }
         fixExitCode = $exit
         fixed = $fixed
         after = $after.summary
