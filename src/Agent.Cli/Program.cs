@@ -195,7 +195,10 @@ internal static class Cli
         writer.WriteLine("      --out <file>                  Write to a file instead of the console.");
         writer.WriteLine("      --disk-budget <seconds>       Time limit for the disk scan (default 25).");
         writer.WriteLine("      --no-redact                   Keep user and computer names (off by default).");
-        writer.WriteLine("  agent network diagnose [--deep]   Check the network layer by layer and suggest fixes.");
+        writer.WriteLine("  agent network fix                 Find what breaks the network and fix it, step by step.");
+        writer.WriteLine("                                    Works offline; asks before every change.");
+        writer.WriteLine("  agent network diagnose [--deep]   Check the network layer by layer and suggest fixes");
+        writer.WriteLine("      [--text]                      (JSON, or readable text with --text).");
         writer.WriteLine("  agent network wifi [--no-scan]    Wi-Fi signal, channel congestion and disconnect history.");
         writer.WriteLine("      [--days N]");
         writer.WriteLine("  agent network connections         Connections and listening ports by process.");

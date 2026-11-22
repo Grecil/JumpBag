@@ -1,15 +1,16 @@
 using System.Globalization;
 using Agent.Core.Insight;
 using Agent.Core.Network;
+using Agent.Engine;
 
-/// <summary>agent network diagnose | wifi | connections. All read-only.</summary>
+/// <summary>agent network diagnose | wifi | connections | capture (read-only) and fix (guided, offline).</summary>
 internal static class NetworkCommands
 {
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: agent network diagnose [--deep] | wifi [--no-scan] [--days N] | connections [--top N] | capture [--seconds N] --consent");
+            stderr.WriteLine("Usage: agent network diagnose [--deep] [--text] | fix | wifi [--no-scan] [--days N] | connections [--top N] | capture [--seconds N] --consent");
             return 2;
         }
 
@@ -18,10 +19,60 @@ internal static class NetworkCommands
         switch (args[0])
         {
             case "diagnose":
-                if (options.Any(o => o != "--deep"))
-                    return Unknown(options.First(o => o != "--deep"), stderr);
-                stdout.WriteLine(InsightJson.Serialize(NetworkDiagnoser.Run(deep: options.Contains("--deep")), redact));
+            {
+                if (options.FirstOrDefault(o => o is not ("--deep" or "--text")) is { } unknown)
+                    return Unknown(unknown, stderr);
+                var diagnosis = NetworkDiagnoser.Run(deep: options.Contains("--deep"));
+                if (options.Contains("--text"))
+                {
+                    var text = new StringWriter();
+                    NetworkDoctor.WriteReport(diagnosis, text);
+                    stdout.Write(redact ? Redactor.ForCurrentUser.Apply(text.ToString()) : text.ToString());
+                    foreach (var fix in diagnosis.Fixes)
+                        stdout.WriteLine($"Fix: {fix.Command}");
+                }
+                else
+                {
+                    stdout.WriteLine(InsightJson.Serialize(diagnosis, redact));
+                }
+
                 return 0;
+            }
+
+            case "fix":
+            {
+                string? packs = null;
+                string? journalFolder = null;
+                for (var i = 0; i < options.Length; i++)
+                {
+                    if (options[i] == "--packs" && i + 1 < options.Length)
+                        packs = options[++i];
+                    else if (options[i] == "--journal" && i + 1 < options.Length)
+                        journalFolder = options[++i];
+                    else
+                        return Unknown(options[i], stderr);
+                }
+
+                var catalog = ActionCatalog.Load(packs ?? ActionCommands.DefaultPacksRoot());
+                foreach (var problem in catalog.Problems)
+                    stderr.WriteLine(problem);
+                var engine = new TransactionEngine(catalog, new Journal(journalFolder ?? Journal.DefaultDirectory));
+                var doctor = new NetworkDoctor(
+                    () => NetworkDiagnoser.Run(),
+                    fix => engine.Plan(fix.Action, fix.Parameters),
+                    fix => engine.Run(fix.Action, fix.Parameters, new RunRequest(Approved: true, RequestedBy: "agent network fix", Reason: "offline network fix")),
+                    Console.In,
+                    stdout);
+                try
+                {
+                    return doctor.Run();
+                }
+                catch (EngineException ex)
+                {
+                    stderr.WriteLine(ex.Message);
+                    return 1;
+                }
+            }
 
             case "wifi":
             {

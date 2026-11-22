@@ -42,7 +42,7 @@ internal static class ActionCommands
         return catalog;
     }
 
-    private static string DefaultPacksRoot()
+    internal static string DefaultPacksRoot()
     {
         if (Environment.GetEnvironmentVariable("AGENT_PACKS") is { Length: > 0 } custom)
             return custom;
