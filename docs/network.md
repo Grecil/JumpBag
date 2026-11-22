@@ -27,7 +27,8 @@ Each failed layer carries suggested fixes as network-pack actions, with the exac
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `diagnose_network` | `agent network diagnose [--deep]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks |
+| `diagnose_network` | `agent network diagnose [--deep] [--text]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks (as JSON, or readable text with `--text`) |
+| none | `agent network fix` | Diagnose, explain and fix step by step, asking before each change; works offline |
 | `get_wifi_details` | `agent network wifi [--no-scan] [--days N]` | The Wi-Fi link, access points per channel, congestion on yours, the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects with their reasons |
 | `get_network_connections` | `agent network connections [--top N]` | Connections and listening ports grouped by process (with the services inside svchost), busiest remote addresses, and traffic per adapter |
 | none | `agent network capture --consent [--seconds N]` | Packets and drops per network component, from Packet Monitor |
@@ -35,6 +36,19 @@ Each failed layer carries suggested fixes as network-pack actions, with the exac
 The tools send test traffic (pings, DNS queries, one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses) and change nothing. A diagnosis takes about a second when the network works and up to six seconds when it doesn't.
 
 Windows doesn't count bytes per process without tracing, so traffic is reported per adapter. Nearby Wi-Fi networks need Windows' location setting for desktop apps; without it the report says so and still shows your own connection.
+
+### When the internet is down: `agent network fix`
+
+The coding agent runs in the cloud, so it can't help once the internet is down, which is exactly when network help is needed. `agent network fix` covers that case without a model:
+
+1. It runs the diagnosis and prints one line per layer, with the findings for anything broken.
+2. It shows the suggested fix and its plan (what is saved, changed and checked), then asks. Auto-tier fixes take `y`; Confirm-tier fixes need `yes` typed out. With several fixes, the person picks one by number.
+3. It runs the fix through the same engine: state saved for undo, verified, and reverted by the dead-man's switch if the network stays broken.
+4. It diagnoses again, and repeats for the next broken layer, at most three fixes in a row.
+
+Nothing changes without an answer, so with no one at the keyboard (input closed) it only reports. `agent network diagnose --text` prints the same readable report without offering fixes.
+
+The other way back is a phone hotspot or USB tethering, which gets the agent online so it can diagnose the real adapter.
 
 ### Packet capture needs consent
 

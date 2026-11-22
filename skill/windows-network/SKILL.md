@@ -14,14 +14,25 @@ description: Diagnose and fix network problems on Windows - no internet, sites t
   - `network.dns.servers.set`, `network.dns.automatic` and `network.proxy.disable` are Auto + undo. Still say what you're about to change before running them.
   - `network.ip.automatic`, `network.adapter.restart` and `network.firewall.block-rule.disable` are Confirm: show `agent plan <action> ...`, get the user's approval, then run with `--yes`.
 - **Warn first:** a network change can drop this session's connection to the model for a few seconds. If the network stays broken, the dead-man's switch puts the old setting back by itself, without the model.
+- **Prepare the user for being offline.** You run in the cloud, so you can't help once the internet is down. Before any Confirm-tier network change, and whenever the user mentions flaky internet, tell them the two ways to fix it without you (see "When the internet is down" below).
 - **Never turn off the firewall** (Never list), even "to test". Turning off one block rule is as far as it goes.
 - **Packet capture only with consent.** Ask the user first, then run `agent network capture --seconds 30 --consent` from an administrator terminal while they reproduce the problem. It counts packets and drops per component and keeps no packet contents.
 - **Privacy:** Wi-Fi network names and MAC addresses are never collected. Don't print saved Wi-Fi passwords (`key=clear`) unless the user asks for their own network's password.
+
+## When the internet is down
+
+The model can't be reached then, but the tools are local. Tell the user, in plain words:
+
+1. **`agent network fix`** in a terminal (as administrator for most fixes). It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `agent undo <id>`, also offline.
+2. **A phone hotspot** (or tethering over USB) gets this session back online. The diagnosis then looks at the real adapter: run `diagnose_network` and read the adapter that isn't the hotspot. Fixes are made to that adapter by name.
+
+Changes made through this skill already protect the user: if one breaks the connection, the dead-man's switch reverts it within half a minute with no model involved, and the command reports why.
 
 ## Tools
 
 | Question | Tool | Command line |
 | --- | --- | --- |
+| The internet is down and the agent can't be reached | none | `agent network fix` |
 | Why doesn't the internet (or a site) work? Why is it slow? | `diagnose_network` (`deep: true` adds MTU and a longer router test) | `agent network diagnose [--deep]` |
 | Why is Wi-Fi slow or dropping? Which channel? | `get_wifi_details` | `agent network wifi` |
 | What is using the network? What listens for connections? | `get_network_connections` | `agent network connections` |
