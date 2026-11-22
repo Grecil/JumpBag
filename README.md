@@ -18,6 +18,11 @@ Safety comes from reversibility, not from trusting the model. The model never ge
   - **storage**: delete old temp files (Auto tier) and empty the Recycle Bin (Confirm tier).
   - **registry**: set or delete any value, with undo, and with protected keys refused.
   - **recovery**: install Windows File Recovery (winfr), and recover deleted files to a different drive (never onto the drive being recovered).
+
+**Phase 3: system tuning** (in progress)
+
+- Declarative registry tweaks: a manifest lists values; the core saves, writes, verifies and restores them, and refuses protected keys.
+- Packs: **privacy** (9 tweaks: advertising ID, suggestions and promoted installs, web search, Recall, activity history and more), **gaming** (5: game recording, Game Mode, mouse acceleration, GPU scheduling), **explorer** (8: file extensions, classic context menu, taskbar and more).
 - The **windows-file-recovery** skill ([SKILL.md](skill/windows-file-recovery/SKILL.md)): what to stop doing immediately, the quick places to check first, choosing a winfr mode and filters, and an honest read on what can't be recovered. The read-only `get_recovery_options` tool supports it.
 - The **windows-registry** skill ([SKILL.md](skill/windows-registry/SKILL.md)): how the registry works, a map of where settings live, how to edit safely, and troubleshooting.
 

@@ -11,7 +11,7 @@ The registry is Windows' settings database. Almost every setting lives there, bu
 
 1. **Never write the registry directly.** No `regedit`, `reg add`, `reg delete`, `reg import`, `Set-ItemProperty` or `New-ItemProperty`. Every change goes through the registry pack, which saves the old value and type, checks the result, and can undo it. Direct writes skip all of that.
 2. **Reading is fine.** Use `reg query` or `Get-ItemProperty` to look at current values before proposing anything.
-3. **Prefer the right tool over a raw edit.** Use Settings when the setting is there, and a dedicated pack when one exists (for example, the startup pack for startup programs). Use a raw registry edit when neither exists.
+3. **Prefer the right tool over a raw edit.** Use Settings when the setting is there, and a dedicated pack when one exists: the startup pack for startup programs, and the curated tweaks in the **privacy**, **gaming** and **explorer** packs (`agent actions` lists them). A curated tweak is reviewed, labelled with when it takes effect, and undoable as one unit. Use a raw registry edit when none of these covers it.
 4. **Every edit is Confirm tier.** Show the user the plan: what changes, the current value, the new value, when it takes effect, and how to undo it. Run it only after the user says yes in chat.
 5. **Never weaken security,** and don't try to work around protected keys. When the core refuses a key, explain why; don't look for another way in.
 6. **No "registry cleaners," no `.reg` files from the internet,** and never take ownership of keys owned by TrustedInstaller.
