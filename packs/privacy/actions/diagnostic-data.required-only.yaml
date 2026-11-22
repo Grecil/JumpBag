@@ -1,0 +1,17 @@
+id: privacy.diagnostic-data.required-only
+version: 1.0.0
+title: Send only required diagnostic data
+description: >-
+  Limits diagnostic data to the required level by policy. Windows Insider builds need optional diagnostic data, so this can stop Insider updates on those PCs. Needs administrator rights.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'
+    name: 'AllowTelemetry'
+    type: DWord
+    value: '1'

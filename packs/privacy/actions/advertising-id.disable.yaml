@@ -1,0 +1,17 @@
+id: privacy.advertising-id.disable
+version: 1.0.0
+title: Turn off the advertising ID
+description: >-
+  Stops apps from using your advertising ID to show personalized ads.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'
+    name: 'Enabled'
+    type: DWord
+    value: '0'

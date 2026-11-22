@@ -1,0 +1,41 @@
+id: privacy.suggestions.disable
+version: 1.0.0
+title: Turn off suggestions, tips and promoted app installs
+description: >-
+  Turns off suggested apps in Start, tips while using Windows, suggested content in Settings, and the silent installation of promoted apps.
+
+tier: auto-undo
+elevation: none
+reboot: suggested
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SilentInstalledAppsEnabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SystemPaneSuggestionsEnabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SubscribedContent-338388Enabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SubscribedContent-338389Enabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SubscribedContent-353694Enabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SubscribedContent-353696Enabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SoftLandingEnabled'
+    type: DWord
+    value: '0'

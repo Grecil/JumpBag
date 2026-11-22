@@ -1,0 +1,17 @@
+id: privacy.feedback-prompts.disable
+version: 1.0.0
+title: Stop Windows asking for feedback
+description: >-
+  Sets how often Windows asks for feedback to never.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Siuf\Rules'
+    name: 'NumberOfSIUFInPeriod'
+    type: DWord
+    value: '0'

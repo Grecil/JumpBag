@@ -1,0 +1,17 @@
+id: privacy.recall.disable
+version: 1.0.0
+title: Turn off Recall snapshots
+description: >-
+  Stops Recall from saving snapshots of the screen (Copilot+ PCs). Has no effect on PCs without Recall.
+
+tier: auto-undo
+elevation: none
+reboot: suggested
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI'
+    name: 'DisableAIDataAnalysis'
+    type: DWord
+    value: '1'

@@ -62,6 +62,7 @@ public static partial class PackValidator
         }
 
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var usesScripts = false;
         foreach (var file in actionFiles)
         {
             var action = YamlLoader.Load<ActionManifest>(file, issues);
@@ -69,10 +70,12 @@ public static partial class PackValidator
                 continue;
 
             action.Normalize();
+            usesScripts |= action.SetRegistry.Count == 0;
             ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
         }
 
-        if (actionFiles.Length > 0)
+        // Declarative tweaks are tested once, in the core; packs with scripts test their own scripts.
+        if (usesScripts)
             ValidateTestsExist(dir, issues);
 
         ScanForNeverRules(dir, issues);

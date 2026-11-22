@@ -46,6 +46,29 @@ public sealed class PackActionTests : IDisposable
         return dir!.FullName;
     }
 
+    // ----- declarative tweak packs: planned, never applied (they change real settings) -----
+
+    public static TheoryData<string> DeclarativeActions()
+    {
+        var data = new TheoryData<string>();
+        foreach (var action in ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs")).Actions.Where(a => a.Manifest.SetRegistry.Count > 0).OrderBy(a => a.Id, StringComparer.Ordinal))
+            data.Add(action.Id);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(DeclarativeActions))]
+    public void DeclarativeTweakPlansCleanly(string actionId)
+    {
+        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+
+        var plan = elevated.Plan(actionId, new Dictionary<string, string>());
+
+        Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
+        Assert.Contains(plan.Steps, s => s.StartsWith("Takes effect: ", StringComparison.Ordinal));
+    }
+
     // ----- registry pack -----
 
     [Fact]

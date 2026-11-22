@@ -1,0 +1,9 @@
+name: privacy
+version: 0.1.0
+title: Privacy
+description: >-
+  Turn off advertising, tracking and promotional features. Every tweak saves the
+  previous values first and can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

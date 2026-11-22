@@ -1,0 +1,21 @@
+id: privacy.lock-screen-promotions.disable
+version: 1.0.0
+title: Turn off fun facts and promotions on the lock screen
+description: >-
+  Removes tips, fun facts and promotions shown over the lock screen picture.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'RotatingLockScreenOverlayEnabled'
+    type: DWord
+    value: '0'
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    name: 'SubscribedContent-338387Enabled'
+    type: DWord
+    value: '0'

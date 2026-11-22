@@ -1,0 +1,21 @@
+id: privacy.activity-history.disable
+version: 1.0.0
+title: Turn off activity history (all users)
+description: >-
+  Stops Windows from collecting and uploading the history of apps and files you use. Needs administrator rights.
+
+tier: auto-undo
+elevation: required
+reboot: suggested
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+    name: 'PublishUserActivities'
+    type: DWord
+    value: '0'
+  - path: 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+    name: 'UploadUserActivities'
+    type: DWord
+    value: '0'

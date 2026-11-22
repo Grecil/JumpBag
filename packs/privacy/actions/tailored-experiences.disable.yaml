@@ -1,0 +1,17 @@
+id: privacy.tailored-experiences.disable
+version: 1.0.0
+title: Turn off tailored experiences
+description: >-
+  Stops Microsoft from using your diagnostic data for personalized tips, ads and recommendations.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy'
+    name: 'TailoredExperiencesWithDiagnosticDataEnabled'
+    type: DWord
+    value: '0'

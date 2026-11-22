@@ -1,0 +1,17 @@
+id: privacy.web-search.disable
+version: 1.0.0
+title: Remove web results from Start search
+description: >-
+  Start and taskbar search show only results from this PC, not Bing web suggestions.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: explorer-restart
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
+    name: 'DisableSearchBoxSuggestions'
+    type: DWord
+    value: '1'
