@@ -19,7 +19,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public void Dispose() => session?.Dispose();
 
-    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_exists", "adapter_exists", "script");
+    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "script");
 
     public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "script");
 
@@ -64,6 +64,9 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "registry_key_exists" => RegistryKeyExists(Arg(args, "path")),
                 "registry_write_allowed" => RegistryWriteAllowed(Arg(args, "path"), OptionalArg(args, "name"), OptionalArg(args, "hive")),
                 "recycle_bin_empty" => RecycleBinEmpty(),
+                "service_change_allowed" => Agent.Core.Safety.ProtectedServices.Check(Arg(args, "name")) is { } refused
+                    ? new CheckResult(false, refused)
+                    : new CheckResult(true, $"service {Arg(args, "name")} may be reconfigured"),
                 "service_exists" => ServiceExists(Arg(args, "name")),
                 "adapter_exists" => AdapterExists(Arg(args, "name")),
                 "registry_value_equals" => RegistryValueEquals(Arg(args, "path"), Arg(args, "name"), Arg(args, "value")),
@@ -253,13 +256,26 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
             return new CheckResult(false, $"service {name} does not exist");
 
         var problems = new List<string>();
-        if (OptionalArg(args, "start_mode") is { } mode && !string.Equals(state["startMode"]?.ToString(), mode, StringComparison.OrdinalIgnoreCase))
-            problems.Add($"start mode is {state["startMode"]}, expected {mode}");
+        if (OptionalArg(args, "start_mode") is { } mode)
+        {
+            var actual = StartType(state["startMode"]?.ToString(), state["delayedAutoStart"]?.GetValue<bool>() == true);
+            var wanted = mode.Equals("Auto", StringComparison.OrdinalIgnoreCase) ? "Automatic" : mode;
+            if (!string.Equals(actual, wanted, StringComparison.OrdinalIgnoreCase))
+                problems.Add($"start type is {actual}, expected {wanted}");
+        }
         if (OptionalArg(args, "state") is { } expected && !string.Equals(state["state"]?.ToString(), expected, StringComparison.OrdinalIgnoreCase))
             problems.Add($"state is {state["state"]}, expected {expected}");
 
         return problems.Count == 0 ? new CheckResult(true, $"service {name} is as expected") : new CheckResult(false, $"service {name}: {string.Join("; ", problems)}");
     }
+
+    /// <summary>WMI's StartMode plus the delayed flag, as the start types Set-Service and people use.</summary>
+    internal static string StartType(string? startMode, bool delayed) => startMode switch
+    {
+        "Auto" => delayed ? "AutomaticDelayed" : "Automatic",
+        null => "unknown",
+        _ => startMode,
+    };
 
     private static CheckResult AdapterExists(string name)
     {

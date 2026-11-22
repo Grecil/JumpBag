@@ -60,6 +60,10 @@ Defined in [`src/Agent.Core/Safety/ProtectedRegistry.cs`](../src/Agent.Core/Safe
 
 Only HKCU and HKLM can be written; other hives are refused. Changing this list needs a maintainer vote.
 
+## Protected services
+
+Defined in [`src/Agent.Core/Safety/ProtectedServices.cs`](../src/Agent.Core/Safety/ProtectedServices.cs). The `service_change_allowed` precondition refuses to reconfigure services that Windows needs to boot and sign in (RPC, DCOM, session and profile services, WMI, Task Scheduler), that keep it updated and able to install software (Windows Update and its helpers, BITS, Windows Installer, Store app services, cryptographic services, activation), that keep it secure (Defender, Security Center, firewall, Base Filtering Engine), that provide basic networking (DHCP, DNS client, network list, Wi-Fi), and `Appinfo`, without which "Run as administrator" stops working. Changing this list needs a maintainer vote.
+
 ## The CI checklist
 
 `agent pack validate` enforces these rules on every pack. A pack that fails cannot merge.

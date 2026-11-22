@@ -27,7 +27,7 @@ public static class Vocabulary
         "bool", "int", "int[]", "ip", "ip[]", "path", "string", "string[]");
 
     public static IReadOnlySet<string> Preconditions { get; } = Set(
-        "adapter_exists", "os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_exists",
+        "adapter_exists", "os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists",
         "wsl_distro_exists", "script");
 
     public static IReadOnlySet<string> CaptureProviders { get; } = Set(
