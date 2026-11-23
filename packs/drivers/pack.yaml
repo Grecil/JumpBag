@@ -1,0 +1,11 @@
+name: drivers
+version: 0.1.0
+title: Drivers
+description: >-
+  Back up drivers, and roll a device back to the previous driver still on the PC, as Device
+  Manager's "Roll Back Driver" does, with the removed driver exported first so undo can put it
+  back. Graphics and network rollbacks have a dead-man's switch. Storage, USB controller and
+  input devices are refused: a bad driver there can stop Windows from booting or leave no keyboard.
+maintainers:
+  - project-maintainers
+min_windows_build: 26100

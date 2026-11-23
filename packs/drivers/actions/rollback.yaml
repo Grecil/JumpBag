@@ -1,0 +1,34 @@
+id: drivers.rollback
+version: 1.0.0
+title: Roll back an audio, camera or Bluetooth driver
+description: >-
+  Returns a device to the previous driver still on this PC, like Device Manager's "Roll Back
+  Driver": the current package is exported for undo, removed, and Windows installs the best
+  remaining one. For audio, camera, Bluetooth, scanner, fingerprint and printer devices; network
+  and graphics devices have their own actions with a dead-man's switch. Name the device exactly
+  as get_devices shows it.
+tier: confirm
+elevation: required
+reboot: suggested
+applies: immediately
+commands: [pnputil.exe, Test-Path, New-Item, Join-Path, Get-ChildItem, Where-Object, Select-Object, Sort-Object, ForEach-Object, Start-Sleep, Out-Null]
+
+params:
+  device:
+    type: string
+    required: true
+    max_length: 256
+touches: [drivers]
+
+preconditions:
+  - script: drivers.ps1#CanRollBack
+
+capture:
+  - script: drivers.ps1#GetDeviceDriver
+
+apply: drivers.ps1#RollBack
+
+verify:
+  - script: drivers.ps1#TestRolledBack
+
+rollback: drivers.ps1#Restore

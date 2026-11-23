@@ -25,7 +25,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public static IReadOnlySet<string> Checks { get; } = Set(
         "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
-        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "script");
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "script");
 
     // ----- capture -----
 
@@ -81,6 +81,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "dns_servers_equal" => DnsServersEqual(Arg(args, "adapter"), args is JsonObject o ? o["servers"] : null),
                 "dns_answers" => DnsAnswers(),
                 "component_store_healthy" => ComponentStoreHealthy(),
+                "display_active" => DisplayActive(),
                 "script" => ScriptCheck(ScalarArg(args)),
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
@@ -403,6 +404,50 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         return state is null
             ? new CheckResult(false, notes.FirstOrDefault() ?? "the component store's health could not be read (administrator rights are needed)")
             : new CheckResult(state == "healthy", $"the component store is {state}");
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct DisplayDevice
+    {
+        public int Size;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string DeviceName;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceString;
+        public int StateFlags;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceId;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceKey;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool EnumDisplayDevices(string? device, int index, ref DisplayDevice info, int flags);
+
+    /// <summary>
+    /// A graphics adapter works and drives the desktop: at least one display device is attached to the desktop and
+    /// no display adapter reports a problem. Takes no arguments, so a dead-man's switch can use it after a graphics change.
+    /// </summary>
+    private static CheckResult DisplayActive()
+    {
+        var attached = 0;
+        var info = new DisplayDevice { Size = System.Runtime.InteropServices.Marshal.SizeOf<DisplayDevice>() };
+        for (var i = 0; EnumDisplayDevices(null, i, ref info, 0); i++)
+        {
+            if ((info.StateFlags & 0x1) != 0) // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+                attached++;
+            info.Size = System.Runtime.InteropServices.Marshal.SizeOf<DisplayDevice>();
+        }
+
+        using var searcher = new ManagementObjectSearcher("SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE PNPClass = 'Display'");
+        var adapters = searcher.Get().Cast<ManagementBaseObject>().ToList();
+        var failing = adapters.Where(a => Convert.ToInt32(a["ConfigManagerErrorCode"] ?? 0, CultureInfo.InvariantCulture) != 0).Select(a => a["Name"]?.ToString()).ToList();
+
+        if (attached == 0)
+            return new CheckResult(false, "no display is attached to the desktop");
+        return failing.Count == 0
+            ? new CheckResult(true, $"{attached} display output(s) active, {adapters.Count} graphics adapter(s) working")
+            : new CheckResult(false, $"graphics adapter with a problem: {string.Join(", ", failing)}");
     }
 
     private static string Normalize(string address) =>

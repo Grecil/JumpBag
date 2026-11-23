@@ -1,0 +1,25 @@
+id: drivers.backup
+version: 1.0.0
+title: Back up all installed drivers
+description: >-
+  Exports every non-Microsoft driver package on this PC to
+  %ProgramData%\Agent\driver-backups\all-<date>, so they can be reinstalled after a reset or on a
+  clean install (pnputil /add-driver <folder>\*.inf /subdirs /install). Takes a minute or two and
+  usually a few hundred MB. Undo deletes the backup.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [files]
+commands: [pnputil.exe, Test-Path, New-Item, Join-Path, Get-ChildItem, Get-Date, Remove-Item, Out-Null]
+
+capture:
+  - script: drivers.ps1#GetBackupState
+
+apply: drivers.ps1#BackUpAll
+
+verify:
+  - script: drivers.ps1#TestBackedUp
+
+rollback: drivers.ps1#RemoveBackup

@@ -1,0 +1,164 @@
+# Drivers: backups and rollbacks through pnputil. Devices are found by the name get_devices shows,
+# using pnputil's XML (the same in every display language). A rollback exports the installed
+# package to %ProgramData%\Agent\driver-backups\<device>\<version> before removing it, so undo can
+# reinstall exactly that package.
+
+function Get-BackupRoot {
+    return Join-Path $env:ProgramData 'Agent\driver-backups'
+}
+
+function ConvertTo-SafeName {
+    param([string] $Name)
+    return ($Name -replace '[^A-Za-z0-9 ._-]', '_').Trim()
+}
+
+function Get-DeviceDrivers {
+    param([string] $Device)
+
+    [xml] $doc = (pnputil.exe /enum-devices /drivers /format xml /connected) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "pnputil couldn't list devices (exit code $LASTEXITCODE). Rollback needs Windows 11 24H2 or later." }
+    # The comma keeps a one-device result an array; PowerShell would otherwise hand back the XML
+    # element itself, and indexing an XML element with [0] looks for a child named "0".
+    return , @($doc.PnpUtil.Device | Where-Object { $_.DeviceDescription -eq $Device })
+}
+
+function Get-Packages {
+    param($Node)
+
+    # Extension packages (add-ons such as audio effects) aren't the device's driver.
+    return @($Node.MatchingDrivers.DriverName | Where-Object { "$($_.Status)" -notlike '*Extension*' } | ForEach-Object {
+            $parts = "$($_.DriverVersion)".Split(' ')
+            @{
+                Inf = "$($_.DriverName)"
+                Provider = "$($_.ProviderName)"
+                Version = $parts[$parts.Length - 1]
+                # A cast, not [Convert]: ConstrainedLanguage allows only core types' methods.
+                Rank = [long] ("0x" + "$($_.Rank)")
+                Installed = "$($_.Status)" -like '*Installed*'
+            }
+        })
+}
+
+function Test-Rollback {
+    param([string] $Device, [string[]] $Classes, [switch] $NoGenericFallback)
+
+    $nodes = Get-DeviceDrivers -Device $Device
+    if ($nodes.Count -eq 0) { throw "No connected device is named '$Device'. Use the exact name get_devices shows." }
+
+    $node = $nodes[0]
+    if ($Classes -notcontains "$($node.ClassName)") {
+        throw "'$Device' is a $($node.ClassName) device; this action handles $($Classes -join ', ') devices."
+    }
+
+    $inf = "$($node.DriverName)"
+    if ($inf -notmatch '^oem\d+\.inf$') { throw "'$Device' uses Windows' own driver ($inf); there is nothing to roll back." }
+    if (@($nodes | Where-Object { "$($_.DriverName)" -ne $inf }).Count -gt 0) { throw "Devices named '$Device' use different drivers; roll them back in Device Manager." }
+
+    $others = @(Get-Packages -Node $node | Where-Object { $_.Inf -ne $inf } | Sort-Object { $_.Rank })
+    if ($others.Count -eq 0) { throw "No other driver for '$Device' is on this PC, so there is nothing to roll back to." }
+    $fallback = $others[0]
+    if ($NoGenericFallback -and $fallback.Inf -notmatch '^oem\d+\.inf$') {
+        throw "Rolling back '$Device' would leave Windows' basic driver ($($fallback.Inf)), with low resolution and no acceleration. Install the previous version from the maker instead."
+    }
+    return $true
+}
+
+function CanRollBack { param([string] $Device) Test-Rollback -Device $Device -Classes @('Media', 'Bluetooth', 'Camera', 'Image', 'Biometric', 'Printer') }
+function CanRollBackNetwork { param([string] $Device) Test-Rollback -Device $Device -Classes @('Net') }
+function CanRollBackDisplay { param([string] $Device) Test-Rollback -Device $Device -Classes @('Display') -NoGenericFallback }
+
+function GetDeviceDriver {
+    param([string] $Device)
+
+    $nodes = Get-DeviceDrivers -Device $Device
+    if ($nodes.Count -eq 0) { return @{ device = $Device; present = $false } }
+    $installed = @(Get-Packages -Node $nodes[0] | Where-Object { $_.Installed })
+    $version = if ($installed.Count -gt 0) { $installed[0].Version } else { '' }
+    $provider = if ($installed.Count -gt 0) { $installed[0].Provider } else { '' }
+    return @{ device = $Device; present = $true; version = $version; provider = $provider }
+}
+
+function RollBack {
+    param([string] $Device)
+
+    $node = (Get-DeviceDrivers -Device $Device)[0]
+    $inf = "$($node.DriverName)"
+    $current = @(Get-Packages -Node $node | Where-Object { $_.Inf -eq $inf })[0]
+    $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $current.Version
+    if (-not (Test-Path -LiteralPath $backup)) {
+        New-Item -ItemType Directory -Path $backup -Force | Out-Null
+        pnputil.exe /export-driver $inf $backup | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Exporting $inf for undo failed (exit code $LASTEXITCODE), so nothing was removed." }
+    }
+
+    # Removing the package from the device and the store makes Windows install the best remaining one.
+    pnputil.exe /delete-driver $inf /uninstall /force | Out-Null
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "pnputil couldn't remove $inf (exit code $LASTEXITCODE)." }
+    pnputil.exe /scan-devices | Out-Null
+    return @{ removed = $inf; backup = $backup }
+}
+
+function Wait-Started {
+    param([string] $Device)
+
+    for ($i = 0; $i -lt 60; $i++) {
+        $nodes = Get-DeviceDrivers -Device $Device
+        if ($nodes.Count -gt 0 -and "$($nodes[0].Status)" -eq 'Started') { return $nodes[0] }
+        Start-Sleep -Seconds 1
+    }
+    return $null
+}
+
+function TestRolledBack {
+    param([string] $Device)
+
+    $node = Wait-Started -Device $Device
+    if (-not $node) { throw "'$Device' didn't start again after the rollback." }
+    $now = @(Get-Packages -Node $node | Where-Object { $_.Installed })[0]
+    $folder = Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)
+    $newer = @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | Where-Object { [version] $_.Name -gt [version] $now.Version })
+    if ($newer.Count -eq 0) { throw "'$Device' still uses $($now.Version)." }
+    return $true
+}
+
+function Restore {
+    param([string] $Device, [hashtable] $Captured)
+
+    if (-not $Captured.present) { return }
+    $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $Captured.version
+    $infs = @(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue)
+    if ($infs.Count -eq 0) { throw "The backup of $($Captured.version) ($backup) is missing, so it can't be reinstalled." }
+    foreach ($file in $infs) {
+        pnputil.exe /add-driver $file.FullName /install | Out-Null
+        if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010 -and $LASTEXITCODE -ne 259) { throw "Reinstalling $($file.Name) failed (exit code $LASTEXITCODE)." }
+    }
+    pnputil.exe /scan-devices | Out-Null
+    $null = Wait-Started -Device $Device
+}
+
+# ----- backup of every third-party driver -----
+
+function GetBackupState {
+    $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
+    return @{ folder = $folder; existed = (Test-Path -LiteralPath $folder) }
+}
+
+function BackUpAll {
+    $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    pnputil.exe /export-driver * $folder | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Exporting drivers failed (exit code $LASTEXITCODE)." }
+    return @{ folder = $folder }
+}
+
+function TestBackedUp {
+    $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
+    return @(Get-ChildItem -LiteralPath $folder -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue).Count -gt 0
+}
+
+function RemoveBackup {
+    param([hashtable] $Captured)
+    if (-not $Captured.existed -and (Test-Path -LiteralPath $Captured.folder)) {
+        Remove-Item -LiteralPath $Captured.folder -Recurse -Force
+    }
+}

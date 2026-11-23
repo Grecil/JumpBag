@@ -1,0 +1,37 @@
+id: drivers.rollback-network
+version: 1.0.0
+title: Roll back a network adapter's driver
+description: >-
+  Returns a Wi-Fi or Ethernet adapter to the previous driver still on this PC, like Device
+  Manager's "Roll Back Driver", with the current one exported for undo. The connection drops while
+  the driver changes, including this session's; if the router doesn't answer within 90 seconds
+  afterwards, the change is reverted on its own.
+tier: confirm
+elevation: required
+reboot: suggested
+applies: immediately
+commands: [pnputil.exe, Test-Path, New-Item, Join-Path, Get-ChildItem, Where-Object, Select-Object, Sort-Object, ForEach-Object, Start-Sleep, Out-Null]
+
+params:
+  device:
+    type: string
+    required: true
+    max_length: 256
+touches: [drivers, network]
+
+preconditions:
+  - script: drivers.ps1#CanRollBackNetwork
+
+capture:
+  - script: drivers.ps1#GetDeviceDriver
+
+apply: drivers.ps1#RollBack
+
+verify:
+  - script: drivers.ps1#TestRolledBack
+
+rollback: drivers.ps1#Restore
+
+deadman:
+  window_s: 90
+  check: gateway_reachable

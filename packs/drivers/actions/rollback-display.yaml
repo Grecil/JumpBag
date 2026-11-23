@@ -1,0 +1,37 @@
+id: drivers.rollback-display
+version: 1.0.0
+title: Roll back a graphics driver
+description: >-
+  Returns a graphics adapter to the previous vendor driver still on this PC, like Device Manager's
+  "Roll Back Driver", with the current one exported for undo. The screen goes black for a few
+  seconds. Refused when the only fallback is Windows' basic display driver. If no display works
+  within 60 seconds afterwards, the change is reverted on its own.
+tier: confirm
+elevation: required
+reboot: suggested
+applies: immediately
+commands: [pnputil.exe, Test-Path, New-Item, Join-Path, Get-ChildItem, Where-Object, Select-Object, Sort-Object, ForEach-Object, Start-Sleep, Out-Null]
+
+params:
+  device:
+    type: string
+    required: true
+    max_length: 256
+touches: [drivers, display]
+
+preconditions:
+  - script: drivers.ps1#CanRollBackDisplay
+
+capture:
+  - script: drivers.ps1#GetDeviceDriver
+
+apply: drivers.ps1#RollBack
+
+verify:
+  - script: drivers.ps1#TestRolledBack
+
+rollback: drivers.ps1#Restore
+
+deadman:
+  window_s: 60
+  check: display_active

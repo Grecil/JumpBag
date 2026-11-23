@@ -30,7 +30,7 @@ public static class Vocabulary
     /// Checks a dead-man's switch may use: built in (they run without pack code or the model) and
     /// taking no arguments (the switch passes none, so a check that needs them would always fail).
     /// </summary>
-    public static IReadOnlySet<string> DeadmanChecks { get; } = Set("dns_answers", "gateway_reachable", "internet_reachable");
+    public static IReadOnlySet<string> DeadmanChecks { get; } = Set("display_active", "dns_answers", "gateway_reachable", "internet_reachable");
 
     public static IReadOnlySet<string> ParamTypes { get; } = Set(
         "bool", "int", "int[]", "ip", "ip[]", "path", "string", "string[]");
@@ -45,7 +45,7 @@ public static class Vocabulary
         "wsl_config", "wsl_distro", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
-        "appx_package_absent", "component_store_healthy", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
+        "appx_package_absent", "component_store_healthy", "display_active", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
         "gateway_reachable", "internet_reachable", "recycle_bin_empty", "registry_value_absent", "registry_value_equals",
         "resolve", "service_state_is", "script");
 
