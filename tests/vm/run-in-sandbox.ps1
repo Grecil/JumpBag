@@ -1,19 +1,19 @@
 <#
 .SYNOPSIS
     Runs an acceptance test inside Windows Sandbox and reports the result: the Phase 3 round trip
-    (roundtrip.ps1) or the Phase 4 network faults (network-faults.ps1).
+    (roundtrip.ps1), the Phase 4 network faults (network-faults.ps1) or the Phase 5 repair pack (repair.ps1).
 
 .DESCRIPTION
     1. Publishes a self-contained CLI (the sandbox has no .NET) and copies the packs and the test.
     2. Writes a .wsb configuration: the build is mapped read-only, a results folder writable, and
-       the test runs at logon. Networking is off, except for the network test, which needs it.
+       the test runs at logon. Networking is off, except for the network and repair tests, which need them.
     3. Starts Windows Sandbox and waits for the result file.
 
     Needs Windows Pro or higher with the Windows Sandbox feature turned on. Nothing runs on this PC
     itself: everything the test changes happens inside the sandbox, which is wiped when it closes.
 #>
 param(
-    [ValidateSet('roundtrip', 'network-faults')]
+    [ValidateSet('roundtrip', 'network-faults', 'repair')]
     [string] $Test = 'roundtrip',
     [int] $TimeoutMinutes = 30,
     # By default the sandbox shuts itself down after the test (only one sandbox can run at a time).
@@ -51,7 +51,7 @@ if (-not $KeepOpen) {
 }
 $wsb = @"
 <Configuration>
-  <Networking>$(if ($Test -eq 'network-faults') { 'Enable' } else { 'Disable' })</Networking>
+  <Networking>$(if ($Test -in 'network-faults', 'repair') { 'Enable' } else { 'Disable' })</Networking>
   <MappedFolders>
     <MappedFolder><HostFolder>$app</HostFolder><SandboxFolder>$inside\app</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
     <MappedFolder><HostFolder>$results</HostFolder><SandboxFolder>$inside\results</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
@@ -68,7 +68,15 @@ Start-Process -FilePath (Get-Command WindowsSandbox.exe).Source -ArgumentList "`
 
 $resultFile = Join-Path $results "$Test-result.json"
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
-while (-not (Test-Path $resultFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10 }
+$launchLog = Join-Path $results 'launch.log'
+while (-not (Test-Path $resultFile) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 10
+    # Insider builds of Windows Sandbox can enforce Smart App Control's flight policy, which blocks unsigned
+    # programs and DLLs, including this test build; it can't be lifted from inside the sandbox.
+    if ((Test-Path $launchLog) -and (Select-String -LiteralPath $launchLog -Pattern 'Application Control|Device Guard' -Quiet)) {
+        throw 'Windows Sandbox blocked the unsigned test build (an App Control policy, as on Insider builds). Run the test in a VM on a regular Windows build, or with signed builds.'
+    }
+}
 
 if (-not (Test-Path $resultFile)) { throw "No result after $TimeoutMinutes minutes. See $results\$Test.log and launch.log." }
 $result = Get-Content -Raw $resultFile | ConvertFrom-Json
