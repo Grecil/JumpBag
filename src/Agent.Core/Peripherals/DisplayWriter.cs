@@ -147,10 +147,12 @@ public static class DisplayWriter
     /// </summary>
     public static (bool Kept, string Detail) AskToKeep(int seconds = 15)
     {
-        const uint yesNo = 0x4, question = 0x20, defaultNo = 0x100, foreground = 0x10000, topmost = 0x40000;
+        // On top of every window so it's seen, but not forced into the foreground: a person typing elsewhere
+        // (in a chat, say) mustn't answer it by pressing Y without seeing it. No is the default button.
+        const uint yesNo = 0x4, question = 0x20, defaultNo = 0x100, topmost = 0x40000;
         var answer = MessageBoxTimeout(IntPtr.Zero,
             $"Keep these display settings?\n\nIf you don't choose Yes within {seconds} seconds, the previous settings come back.",
-            "Agent: display change", yesNo | question | defaultNo | foreground | topmost, 0, seconds * 1000);
+            "Agent: display change", yesNo | question | defaultNo | topmost, 0, seconds * 1000);
         return answer switch
         {
             6 => (true, "the person chose to keep the new settings"),
