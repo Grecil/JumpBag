@@ -13,6 +13,27 @@ public class NetworkBenchmarkTests
     }
 
     [Fact]
+    public async Task PingsCutShortByTheEndOfALoadTestDontCountAsLost()
+    {
+        // The speed test stops its ping series when the transfer ends; unsent pings must not look like loss.
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(900));
+
+        var stats = await NetworkBenchmarker.PingSeries(System.Net.IPAddress.Loopback, int.MaxValue, stop.Token);
+
+        Assert.InRange(stats.Sent, 1, 10);
+        Assert.Equal(0, stats.LossPercent);
+    }
+
+    [Fact]
+    public void MildBufferbloatIsANoteNotAProblem()
+    {
+        var ranked = NetworkBenchmarker.Rank(Healthy() with { Speed = new SpeedTest(300, 160, null, null, 51, "B", 470) });
+
+        var only = Assert.Single(ranked);
+        Assert.StartsWith("Optional", only.Fix, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LossCountsMissingReplies()
     {
         var stats = NetworkBenchmarker.Stats("1.1.1.1", 30, [10, 11, 12]);

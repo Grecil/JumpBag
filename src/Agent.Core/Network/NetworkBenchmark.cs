@@ -126,33 +126,36 @@ public static class NetworkBenchmarker
 
     // ----- measurements -----
 
-    /// <summary>Pings one at a time, 200 ms apart, so the series shows jitter rather than a burst.</summary>
+    /// <summary>
+    /// Pings one at a time, 200 ms apart, so the series shows jitter rather than a burst. When cancelled
+    /// (the end of a load test), it stops; pings it never sent, or cut short, don't count as lost.
+    /// </summary>
     internal static async Task<LatencyStats> PingSeries(IPAddress target, int count, CancellationToken cancel = default)
     {
         using var ping = new Ping();
         var times = new List<double>();
+        var sent = 0;
         for (var i = 0; i < count && !cancel.IsCancellationRequested; i++)
         {
             try
             {
                 var reply = await ping.SendPingAsync(target, TimeSpan.FromSeconds(1), cancellationToken: cancel);
+                sent++;
                 if (reply.Status == IPStatus.Success)
                     times.Add(reply.RoundtripTime);
-            }
-            catch (Exception ex) when (ex is PingException or OperationCanceledException)
-            {
-            }
-
-            try
-            {
                 await Task.Delay(200, cancel);
+            }
+            catch (PingException)
+            {
+                sent++;
             }
             catch (OperationCanceledException)
             {
+                break;
             }
         }
 
-        return Stats(target.ToString(), count, times);
+        return Stats(target.ToString(), sent, times);
     }
 
     internal static LatencyStats Stats(string target, int sent, IReadOnlyList<double> times) =>
@@ -253,7 +256,8 @@ public static class NetworkBenchmarker
         async Task<(double? Mbps, LatencyStats Loaded)> Phase(Func<CancellationToken, Task<long>> transfer, long budgetBytes)
         {
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            var pings = PingSeries(Cloudflare, 40, stop.Token);
+            // Pings run for as long as the transfer does; the cancellation ends them, not a count.
+            var pings = PingSeries(Cloudflare, int.MaxValue, stop.Token);
             var watch = Stopwatch.StartNew();
             var counts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Loop(transfer, budgetBytes / 4, stop.Token)));
             var seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.1);
@@ -370,6 +374,11 @@ public static class NetworkBenchmarker
         {
             found.Add((90, "router", $"Bufferbloat: latency rises {F(speed.BufferbloatMs)} ms under load (grade {speed.BufferbloatGrade}). Calls and games lag whenever something downloads.",
                 "Turn on SQM or Smart Queue (sometimes called QoS or Adaptive QoS) on the router, set to about 90% of your measured speeds. If the router has none, the ISP's modem-router often can't fix this; a router with SQM can."));
+        }
+        else if (b.Speed is { BufferbloatGrade: "B" } mild)
+        {
+            found.Add((30, "router", $"Latency rises {F(mild.BufferbloatMs)} ms under load (grade B): fine for browsing and streaming, borderline for video calls or games while something else downloads or uploads.",
+                "Optional: SQM or Smart Queue on the router, at about 90% of your measured speeds, brings it under 30 ms."));
         }
 
         if (b.Router is { } router)
