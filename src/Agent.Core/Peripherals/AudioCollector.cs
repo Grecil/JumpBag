@@ -1,0 +1,213 @@
+using System.Runtime.InteropServices;
+
+namespace Agent.Core.Peripherals;
+
+/// <summary>A playback or recording device as Sound settings shows it. Defaults: "default" (most apps) and "communications" (calls).</summary>
+public sealed record AudioDevice(string Name, string Direction, string State, bool Default, bool CommunicationsDefault);
+
+public sealed record AudioReport
+{
+    public List<AudioDevice> Playback { get; init; } = [];
+    public List<AudioDevice> Recording { get; init; } = [];
+    public List<string> Findings { get; init; } = [];
+    public List<string> Notes { get; init; } = [];
+}
+
+/// <summary>Audio endpoints and the default devices, through the Windows audio endpoint API. Read-only.</summary>
+public static class AudioCollector
+{
+    public static AudioReport Collect()
+    {
+        var notes = new List<string>();
+        var playback = new List<AudioDevice>();
+        var recording = new List<AudioDevice>();
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            try
+            {
+                playback = Devices(enumerator, Render);
+                recording = Devices(enumerator, Capture);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+        catch (COMException ex)
+        {
+            notes.Add($"Audio devices could not be read (0x{ex.HResult:X8}); is the Windows Audio service running?");
+        }
+
+        return new AudioReport { Playback = playback, Recording = recording, Findings = Findings(playback, recording), Notes = notes };
+    }
+
+    internal static List<string> Findings(List<AudioDevice> playback, List<AudioDevice> recording)
+    {
+        var findings = new List<string>();
+        void Check(List<AudioDevice> devices, string kind)
+        {
+            var active = devices.Where(d => d.State == "active").ToList();
+            if (active.Count == 0)
+            {
+                var disabled = devices.Where(d => d.State == "disabled").Select(d => d.Name).ToList();
+                findings.Add($"No {kind} device is available{(disabled.Count > 0 ? $"; disabled: {string.Join(", ", disabled)} (turn it back on in Settings, System, Sound, All sound devices)" : ". Check that one is plugged in, and the audio driver (get_devices)")}.");
+                return;
+            }
+
+            var main = active.FirstOrDefault(d => d.Default);
+            var calls = active.FirstOrDefault(d => d.CommunicationsDefault);
+            if (main is not null && calls is not null && main.Name != calls.Name)
+                findings.Add($"{kind[0].ToString().ToUpperInvariant()}{kind[1..]}: most apps use {main.Name}, but calls (Teams, Zoom, Discord and the like) use {calls.Name}. That's a common reason a headset or microphone works in one app and not another.");
+        }
+
+        Check(playback, "playback");
+        Check(recording, "recording");
+        return findings;
+    }
+
+    // ----- MMDevice API -----
+
+    private const int Render = 0;
+    private const int Capture = 1;
+    private const int AllStates = 0xF; // active, disabled, not present, unplugged
+
+    private static List<AudioDevice> Devices(IMMDeviceEnumerator enumerator, int flow)
+    {
+        var defaultId = DefaultId(enumerator, flow, role: 1);       // eMultimedia
+        var callsId = DefaultId(enumerator, flow, role: 2);         // eCommunications
+        var result = new List<AudioDevice>();
+        Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(flow, AllStates, out var collection));
+        try
+        {
+            collection.GetCount(out var count);
+            for (var i = 0; i < count; i++)
+            {
+                if (collection.Item(i, out var device) != 0)
+                    continue;
+                try
+                {
+                    device.GetId(out var id);
+                    device.GetState(out var state);
+                    if (state == 4) // not present: drivers for hardware that's gone
+                        continue;
+                    result.Add(new AudioDevice(FriendlyName(device) ?? "Unknown device", flow == Render ? "playback" : "recording", StateName(state), id == defaultId, id == callsId));
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(device);
+                }
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(collection);
+        }
+
+        return result.OrderByDescending(d => d.State == "active").ThenByDescending(d => d.Default).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static string? DefaultId(IMMDeviceEnumerator enumerator, int flow, int role)
+    {
+        if (enumerator.GetDefaultAudioEndpoint(flow, role, out var device) != 0)
+            return null;
+        try
+        {
+            device.GetId(out var id);
+            return id;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(device);
+        }
+    }
+
+    internal static string StateName(int state) => state switch
+    {
+        1 => "active",
+        2 => "disabled",
+        4 => "not present",
+        8 => "unplugged",
+        _ => $"state {state}",
+    };
+
+    private static readonly PropertyKey FriendlyNameKey = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
+
+    private static string? FriendlyName(IMMDevice device)
+    {
+        if (device.OpenPropertyStore(0, out var store) != 0) // STGM_READ
+            return null;
+        try
+        {
+            var key = FriendlyNameKey;
+            var value = new PropVariant();
+            if (store.GetValue(ref key, out value) != 0)
+                return null;
+            try
+            {
+                return value.Type == 31 ? Marshal.PtrToStringUni(value.Pointer) : null; // VT_LPWSTR
+            }
+            finally
+            {
+                PropVariantClear(ref value);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(store);
+        }
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PropVariant value);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyKey(Guid format, int id)
+    {
+        public Guid Format = format;
+        public int Id = id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropVariant
+    {
+        public ushort Type;
+        public ushort Reserved1, Reserved2, Reserved3;
+        public IntPtr Pointer;
+        public IntPtr Padding;
+    }
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    private class MMDeviceEnumerator;
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int Item(int index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object instance);
+        [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore properties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out int state);
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetAt(int index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+    }
+}

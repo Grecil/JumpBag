@@ -55,6 +55,14 @@ internal static class Cli
                 return 0;
             }
 
+            case ["displays", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Peripherals.DisplayCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
+            case ["audio", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Peripherals.AudioCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["repair-status", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -239,6 +247,8 @@ internal static class Cli
         writer.WriteLine("      [--top N]                     Network commands send test traffic but change nothing.");
         writer.WriteLine("  agent network capture --consent   Count packets and drops per network component with");
         writer.WriteLine("      [--seconds N]                 Packet Monitor (admin). No packet contents are kept.");
+        writer.WriteLine("  agent displays                    Displays: resolution, refresh rates, scaling, HDR. Read-only.");
+        writer.WriteLine("  agent audio                       Playback and recording devices and defaults. Read-only.");
         writer.WriteLine("  agent crashes [--days N]          Blue screens, unexpected shutdowns and crash dumps. Read-only.");
         writer.WriteLine("  agent repair-status               Component store, SFC results, pending restarts, update failures.");
         writer.WriteLine("  agent devices [--windows-update]  Problem devices and drivers, with older and newer versions");

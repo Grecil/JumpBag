@@ -1,0 +1,252 @@
+using System.Runtime.InteropServices;
+
+namespace Agent.Core.Peripherals;
+
+public sealed record DisplayInfo(
+    string Name,
+    string Source,
+    string Connection,
+    int Width,
+    int Height,
+    int RefreshHz,
+    int? ScalePercent,
+    int NativeWidth,
+    int NativeHeight,
+    List<int> RefreshRatesAtCurrentResolution,
+    bool? HdrSupported,
+    bool? HdrOn,
+    int? BitsPerColor);
+
+public sealed record DisplaysReport
+{
+    public List<DisplayInfo> Displays { get; init; } = [];
+    public List<string> Findings { get; init; } = [];
+    public List<string> Notes { get; init; } = [];
+}
+
+/// <summary>Active displays: mode, the refresh rates and resolutions they support, scaling and HDR. Read-only.</summary>
+public static class DisplayCollector
+{
+    public static DisplaysReport Collect()
+    {
+        var notes = new List<string>();
+        var displays = new List<DisplayInfo>();
+        var logical = LogicalWidths();
+        try
+        {
+            foreach (var path in ActivePaths())
+            {
+                if (string.IsNullOrEmpty(path.Source))
+                    continue;
+                var modes = Modes(path.Source);
+                var current = modes.Current;
+                if (current is null)
+                    continue;
+
+                var native = modes.All.OrderByDescending(m => m.Width * m.Height).FirstOrDefault() ?? current;
+                var rates = modes.All.Where(m => m.Width == current.Width && m.Height == current.Height).Select(m => m.Hz).Where(hz => hz > 1).Distinct().Order().ToList();
+                int? scale = logical.TryGetValue(path.Source, out var width) && width > 0 ? (int)Math.Round(100.0 * current.Width / width / 25) * 25 : null;
+
+                displays.Add(new DisplayInfo(
+                    string.IsNullOrWhiteSpace(path.Name) ? (path.Internal ? "Built-in display" : "Display") : path.Name,
+                    path.Source,
+                    path.Connection,
+                    current.Width,
+                    current.Height,
+                    current.Hz,
+                    scale,
+                    native.Width,
+                    native.Height,
+                    rates,
+                    path.HdrSupported,
+                    path.HdrOn,
+                    path.BitsPerColor));
+            }
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
+        {
+            notes.Add("Display configuration could not be read on this Windows version.");
+        }
+
+        return new DisplaysReport { Displays = displays, Findings = Findings(displays), Notes = notes };
+    }
+
+    internal static List<string> Findings(List<DisplayInfo> displays)
+    {
+        var findings = new List<string>();
+        foreach (var d in displays)
+        {
+            var best = d.RefreshRatesAtCurrentResolution.DefaultIfEmpty(d.RefreshHz).Max();
+            if (best >= d.RefreshHz + 10)
+                findings.Add($"{d.Name} runs at {d.RefreshHz} Hz but supports {best} Hz at this resolution. Motion looks smoother at {best} Hz: Settings, System, Display, Advanced display, Choose a refresh rate.");
+            if (d.Width * d.Height < d.NativeWidth * d.NativeHeight)
+                findings.Add($"{d.Name} runs at {d.Width}x{d.Height}, below its native {d.NativeWidth}x{d.NativeHeight}, which looks blurry. Use the native resolution and adjust scaling instead.");
+            if (d.HdrSupported == true && d.HdrOn == false)
+                findings.Add($"{d.Name} supports HDR, and it's off. Turn it on in Settings, System, Display, HDR for HDR video and games (desktop colours can look washed out on some displays).");
+        }
+
+        return findings;
+    }
+
+    // ----- QueryDisplayConfig -----
+
+    private sealed record PathInfo(string Source, string Name, string Connection, bool Internal, bool? HdrSupported, bool? HdrOn, int? BitsPerColor);
+
+    private const int OnlyActivePaths = 2;
+    private const int PathSize = 72;
+    private const int ModeSize = 64;
+
+    [DllImport("user32.dll")]
+    private static extern int GetDisplayConfigBufferSizes(int flags, out int paths, out int modes);
+
+    [DllImport("user32.dll")]
+    private static extern int QueryDisplayConfig(int flags, ref int paths, IntPtr pathArray, ref int modes, IntPtr modeArray, IntPtr topology);
+
+    [DllImport("user32.dll")]
+    private static extern int DisplayConfigGetDeviceInfo(IntPtr packet);
+
+    private static List<PathInfo> ActivePaths()
+    {
+        var result = new List<PathInfo>();
+        if (GetDisplayConfigBufferSizes(OnlyActivePaths, out var pathCount, out var modeCount) != 0)
+            return result;
+
+        var paths = Marshal.AllocHGlobal(pathCount * PathSize);
+        var modes = Marshal.AllocHGlobal(modeCount * ModeSize);
+        try
+        {
+            if (QueryDisplayConfig(OnlyActivePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero) != 0)
+                return result;
+
+            for (var i = 0; i < pathCount; i++)
+            {
+                var path = paths + (i * PathSize);
+                var sourceAdapter = Marshal.ReadInt64(path, 0);
+                var sourceId = Marshal.ReadInt32(path, 8);
+                var targetAdapter = Marshal.ReadInt64(path, 20);
+                var targetId = Marshal.ReadInt32(path, 28);
+                var technology = Marshal.ReadInt32(path, 36);
+
+                var source = DeviceInfo(1, sourceAdapter, sourceId, 84, packet => Marshal.PtrToStringUni(packet + 20) ?? "");
+                var name = DeviceInfo(2, targetAdapter, targetId, 420, packet => Marshal.PtrToStringUni(packet + 36) ?? "");
+                var color = DeviceInfo(9, targetAdapter, targetId, 32, packet => (Value: Marshal.ReadInt32(packet, 20), Bits: Marshal.ReadInt32(packet, 28)));
+
+                result.Add(new PathInfo(
+                    source,
+                    name,
+                    Connection(technology),
+                    technology is unchecked((int)0x80000000) or 11 or 13,
+                    color.Value is var v && color != default ? (v & 1) != 0 : null,
+                    color != default ? (color.Value & 2) != 0 : null,
+                    color != default && color.Bits > 0 ? color.Bits : null));
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(paths);
+            Marshal.FreeHGlobal(modes);
+        }
+
+        return result;
+    }
+
+    /// <summary>Calls DisplayConfigGetDeviceInfo with a header (type, size, adapter LUID, id) and reads the answer.</summary>
+    private static T DeviceInfo<T>(int type, long adapter, int id, int size, Func<IntPtr, T> read)
+    {
+        var packet = Marshal.AllocHGlobal(size);
+        try
+        {
+            for (var i = 0; i < size; i++)
+                Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, type);
+            Marshal.WriteInt32(packet, 4, size);
+            Marshal.WriteInt64(packet, 8, adapter);
+            Marshal.WriteInt32(packet, 16, id);
+            return DisplayConfigGetDeviceInfo(packet) == 0 ? read(packet) : default!;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(packet);
+        }
+    }
+
+    internal static string Connection(int technology) => technology switch
+    {
+        unchecked((int)0x80000000) or 11 or 13 => "built-in",
+        0 => "VGA",
+        4 or 5 => "DVI or HDMI",
+        10 => "DisplayPort",
+        14 or 15 => "USB-C or wireless",
+        _ => "other",
+    };
+
+    // ----- modes -----
+
+    internal sealed record Mode(int Width, int Height, int Hz);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DevMode
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        public short SpecVersion, DriverVersion, Size, DriverExtra;
+        public int Fields, PositionX, PositionY, DisplayOrientation, DisplayFixedOutput;
+        public short Color, Duplex, YResolution, TTOption, Collate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+        public short LogPixels;
+        public int BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency;
+        public int IcmMethod, IcmIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettings(string device, int mode, ref DevMode devMode);
+
+    private static (Mode? Current, List<Mode> All) Modes(string source)
+    {
+        var dev = new DevMode { Size = (short)Marshal.SizeOf<DevMode>() };
+        Mode? current = EnumDisplaySettings(source, -1, ref dev) ? new Mode(dev.PelsWidth, dev.PelsHeight, dev.DisplayFrequency) : null; // ENUM_CURRENT_SETTINGS
+        var all = new List<Mode>();
+        for (var i = 0; ; i++)
+        {
+            dev = new DevMode { Size = (short)Marshal.SizeOf<DevMode>() };
+            if (!EnumDisplaySettings(source, i, ref dev))
+                break;
+            all.Add(new Mode(dev.PelsWidth, dev.PelsHeight, dev.DisplayFrequency));
+        }
+
+        return (current, all.Distinct().ToList());
+    }
+
+    // ----- scaling: the width a DPI-unaware process sees, per display -----
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MonitorInfoEx
+    {
+        public int Size;
+        public int Left, Top, Right, Bottom;
+        public int WorkLeft, WorkTop, WorkRight, WorkBottom;
+        public int Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+    }
+
+    private delegate bool MonitorEnum(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnum callback, IntPtr data);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfoEx info);
+
+    /// <summary>This process isn't DPI-aware, so Windows reports each display's width divided by its scale.</summary>
+    private static Dictionary<string, int> LogicalWidths()
+    {
+        var widths = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            var info = new MonitorInfoEx { Size = Marshal.SizeOf<MonitorInfoEx>() };
+            if (GetMonitorInfo(monitor, ref info))
+                widths[info.Device] = info.Right - info.Left;
+            return true;
+        }, IntPtr.Zero);
+        return widths;
+    }
+}
