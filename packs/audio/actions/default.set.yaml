@@ -1,0 +1,32 @@
+id: audio.default.set
+version: 1.0.0
+title: Choose the default audio device
+description: >-
+  Makes a playback or recording device the default for apps, for calls (Teams, Zoom, Discord and
+  the like), or for both, as Settings, System, Sound does. The previous defaults are saved for
+  undo. Name the device exactly as get_audio_devices shows it; it must be active.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [audio]
+
+params:
+  device:
+    type: string
+    required: true
+    max_length: 256
+  direction:
+    type: string
+    required: true
+    values: [playback, recording]
+  role:
+    type: string
+    required: true
+    values: [all, apps, calls]
+
+set_audio_default:
+  device: $device
+  direction: $direction
+  role: $role

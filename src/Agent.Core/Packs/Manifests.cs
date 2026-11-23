@@ -78,6 +78,9 @@ public sealed class ActionManifest
     /// </summary>
     public DisplayChange? SetDisplay { get; set; }
 
+    /// <summary>Declarative default audio device change: the core saves both defaults, switches, verifies and restores.</summary>
+    public AudioDefaultChange? SetAudioDefault { get; set; }
+
     /// <summary>When the change takes effect: immediately, explorer-restart, sign-out or reboot.</summary>
     public string? Applies { get; set; }
 
@@ -121,6 +124,19 @@ public sealed class DisplayChange
 
     /// <summary>"on" or "off".</summary>
     public string? Hdr { get; set; }
+}
+
+/// <summary>Which device becomes the default. Values may name parameters, such as "$device".</summary>
+public sealed class AudioDefaultChange
+{
+    /// <summary>The device as get_audio_devices names it.</summary>
+    public string Device { get; set; } = "";
+
+    /// <summary>playback or recording.</summary>
+    public string Direction { get; set; } = "";
+
+    /// <summary>all (apps and calls), apps, or calls.</summary>
+    public string Role { get; set; } = "all";
 }
 
 public sealed class ParamSpec

@@ -22,11 +22,11 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "script");
 
-    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "script");
+    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "audio_defaults", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
         "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
-        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "script");
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "audio_default_is", "script");
 
     // ----- capture -----
 
@@ -36,6 +36,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         "service_state" => ServiceState(Arg(args, "name")),
         "dns_servers" => DnsServersState(Arg(args, "adapter")),
         "display_mode" => Agent.Core.Peripherals.DisplayWriter.State(Arg(args, "display")),
+        "audio_defaults" => Agent.Core.Peripherals.AudioWriter.State(Arg(args, "direction")),
         "script" => ScriptHost.ToJson(Single(RunScript(ScalarArg(args), new Dictionary<string, object?>()))) ?? new JsonObject(),
         _ => throw new EngineException($"Capture provider '{provider}' is not implemented yet."),
     };
@@ -86,6 +87,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "display_active" => DisplayActive(),
                 "display_confirmed" => DisplayConfirmed(OptionalInt(args, "seconds") ?? 15),
                 "display_mode_is" => DisplayModeIs(Arg(args, "display"), OptionalInt(args, "refresh_hz"), OptionalArg(args, "hdr")),
+                "audio_default_is" => AudioDefaultIs(Arg(args, "device"), Arg(args, "direction"), OptionalArg(args, "role") ?? "all"),
                 "script" => ScriptCheck(ScalarArg(args)),
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
@@ -472,6 +474,17 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         if (hdr is { } wantedHdr && !string.Equals(state["hdr"]?.GetValue<string>(), wantedHdr, StringComparison.OrdinalIgnoreCase))
             problems.Add($"HDR is {state["hdr"] ?? "unknown"}, expected {wantedHdr}");
         return problems.Count == 0 ? new CheckResult(true, $"{display} is as expected") : new CheckResult(false, $"{display}: {string.Join("; ", problems)}");
+    }
+
+    private static CheckResult AudioDefaultIs(string device, string direction, string role)
+    {
+        var state = Agent.Core.Peripherals.AudioWriter.State(direction);
+        var problems = new List<string>();
+        if (role is "all" or "apps" && !string.Equals(state["defaultName"]?.GetValue<string>(), device, StringComparison.OrdinalIgnoreCase))
+            problems.Add($"the default is {state["defaultName"]}");
+        if (role is "all" or "calls" && !string.Equals(state["communicationsName"]?.GetValue<string>(), device, StringComparison.OrdinalIgnoreCase))
+            problems.Add($"the default for calls is {state["communicationsName"]}");
+        return problems.Count == 0 ? new CheckResult(true, $"{device} is the {direction} default ({role})") : new CheckResult(false, string.Join("; ", problems));
     }
 
     private static string Normalize(string address) =>

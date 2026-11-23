@@ -74,7 +74,7 @@ public static class AudioCollector
 
     private static List<AudioDevice> Devices(IMMDeviceEnumerator enumerator, int flow)
     {
-        var defaultId = DefaultId(enumerator, flow, role: 1);       // eMultimedia
+        var defaultId = DefaultId(enumerator, flow, role: 0);       // eConsole: "default device" in Sound settings
         var callsId = DefaultId(enumerator, flow, role: 2);         // eCommunications
         var result = new List<AudioDevice>();
         Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(flow, AllStates, out var collection));
@@ -105,6 +105,61 @@ public static class AudioCollector
         }
 
         return result.OrderByDescending(d => d.State == "active").ThenByDescending(d => d.Default).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    internal sealed record RawEndpoint(string Id, string Name, int State);
+
+    /// <summary>Every endpoint of one flow with its id, for AudioWriter. Ids aren't reported to the model.</summary>
+    internal static List<RawEndpoint> Endpoints(int flow)
+    {
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        var result = new List<RawEndpoint>();
+        try
+        {
+            Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(flow, AllStates, out var collection));
+            try
+            {
+                collection.GetCount(out var count);
+                for (var i = 0; i < count; i++)
+                {
+                    if (collection.Item(i, out var device) != 0)
+                        continue;
+                    try
+                    {
+                        device.GetId(out var id);
+                        device.GetState(out var state);
+                        result.Add(new RawEndpoint(id, FriendlyName(device) ?? "", state));
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(device);
+                    }
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(collection);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(enumerator);
+        }
+
+        return result;
+    }
+
+    internal static string? DefaultEndpointId(int flow, int role)
+    {
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        try
+        {
+            return DefaultId(enumerator, flow, role);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(enumerator);
+        }
     }
 
     private static string? DefaultId(IMMDeviceEnumerator enumerator, int flow, int role)

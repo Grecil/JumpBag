@@ -70,7 +70,7 @@ public static partial class PackValidator
                 continue;
 
             action.Normalize();
-            usesScripts |= action.SetRegistry.Count == 0 && action.SetDisplay is null;
+            usesScripts |= action.SetRegistry.Count == 0 && action.SetDisplay is null && action.SetAudioDefault is null;
             ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
         }
 
@@ -153,7 +153,7 @@ public static partial class PackValidator
         foreach (var area in action.Touches.Where(area => !Vocabulary.Areas.Contains(area)))
             issues.Add(Error("action.touches", file, $"Unknown area '{area}'. Known areas: {Join(Vocabulary.Areas)}."));
 
-        if (action.Commands.Count == 0 && action.SetRegistry.Count == 0 && action.SetDisplay is null)
+        if (action.Commands.Count == 0 && action.SetRegistry.Count == 0 && action.SetDisplay is null && action.SetAudioDefault is null)
             issues.Add(Error("action.commands", file, "List the commands the action's scripts may run in commands. The engine allows only these."));
 
         if (action.Applies is { } applies && !Vocabulary.Applies.Contains(applies))
@@ -183,7 +183,11 @@ public static partial class PackValidator
         ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
         ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
 
-        if (action.SetDisplay is not null)
+        if (action.SetAudioDefault is not null)
+        {
+            ValidateDeclarativeAudio(action, file, issues);
+        }
+        else if (action.SetDisplay is not null)
         {
             ValidateDeclarativeDisplay(action, file, issues);
         }
@@ -220,6 +224,23 @@ public static partial class PackValidator
             issues.Add(Error("action.set-display", file, "set_display.hdr must be on, off, or a parameter."));
         if (action.Deadman is { } deadman && deadman.Check != "display_confirmed")
             issues.Add(Error("action.deadman-check", file, "Display changes need deadman.check: display_confirmed. A display can go black while Windows still counts it as attached; only the person in front of it can tell."));
+    }
+
+    private static void ValidateDeclarativeAudio(ActionManifest action, string file, List<ValidationIssue> issues)
+    {
+        var change = action.SetAudioDefault!;
+        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0 || action.SetDisplay is not null)
+            issues.Add(Error("action.set-audio-default", file, "set_audio_default does its own capture, apply, verify and rollback; don't combine it with those keys."));
+        if (action.Irreversible)
+            issues.Add(Error("action.set-audio-default", file, "set_audio_default changes are always reversible; remove irreversible."));
+        if (!action.Touches.Contains("audio"))
+            issues.Add(Error("action.touches", file, "Actions with set_audio_default must list audio in touches."));
+        if (string.IsNullOrWhiteSpace(change.Device))
+            issues.Add(Error("action.set-audio-default", file, "set_audio_default.device is required (usually $device)."));
+        if (!change.Direction.StartsWith('$') && change.Direction is not ("playback" or "recording"))
+            issues.Add(Error("action.set-audio-default", file, "set_audio_default.direction must be playback, recording, or a parameter."));
+        if (!change.Role.StartsWith('$') && change.Role is not ("all" or "apps" or "calls"))
+            issues.Add(Error("action.set-audio-default", file, "set_audio_default.role must be all, apps, calls, or a parameter."));
     }
 
     /// <summary>A declarative tweak: the core does capture, write, verify and restore, so scripts aren't allowed.</summary>

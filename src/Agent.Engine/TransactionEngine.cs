@@ -188,10 +188,16 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
-        var applyName = manifest.SetDisplay is not null ? "set_display" : manifest.SetRegistry.Count > 0 ? "set_registry" : manifest.Apply!;
+        var applyName = manifest.SetAudioDefault is not null ? "set_audio_default" : manifest.SetDisplay is not null ? "set_display" : manifest.SetRegistry.Count > 0 ? "set_registry" : manifest.Apply!;
         try
         {
-            if (manifest.SetDisplay is { } display)
+            if (manifest.SetAudioDefault is { } audio)
+            {
+                var (device, direction, role) = AudioTarget(audio, plan.Parameters);
+                Agent.Core.Peripherals.AudioWriter.SetDefault(device, direction, role);
+                entry.Record("apply", applyName, true, $"{device} is now the {direction} default ({role})");
+            }
+            else if (manifest.SetDisplay is { } display)
             {
                 var (target, hz, hdr) = DisplayTarget(display, plan.Parameters);
                 if (hz is { } rate)
@@ -321,7 +327,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
     {
-        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && action.Manifest.SetRegistry.Count == 0 && action.Manifest.SetDisplay is null))
+        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && action.Manifest.SetRegistry.Count == 0 && action.Manifest.SetDisplay is null && action.Manifest.SetAudioDefault is null))
             return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
 
         var restored = Restore(entry, entry.Captured, action, runner, "rollback");
@@ -334,10 +340,15 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
     {
         var declarative = action.Manifest.SetRegistry.Count > 0;
-        var rollback = action.Manifest.SetDisplay is not null ? "set_display" : declarative ? "set_registry" : action.Manifest.Rollback!;
+        var rollback = action.Manifest.SetAudioDefault is not null ? "set_audio_default" : action.Manifest.SetDisplay is not null ? "set_display" : declarative ? "set_registry" : action.Manifest.Rollback!;
         try
         {
-            if (action.Manifest.SetDisplay is not null)
+            if (action.Manifest.SetAudioDefault is not null)
+            {
+                foreach (var state in captured)
+                    Agent.Core.Peripherals.AudioWriter.Restore(state.State);
+            }
+            else if (action.Manifest.SetDisplay is not null)
             {
                 foreach (var state in captured)
                     Agent.Core.Peripherals.DisplayWriter.Restore(state.Args!["display"]!.ToString(), state.State);
@@ -411,9 +422,17 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return (Text(change.Display)!, hz is null ? null : int.Parse(hz, CultureInfo.InvariantCulture), Text(change.Hdr)?.ToLowerInvariant());
     }
 
+    private static (string Device, string Direction, string Role) AudioTarget(AudioDefaultChange change, IReadOnlyDictionary<string, object> parameters)
+    {
+        string Text(string value) => Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture) ?? "";
+        return (Text(change.Device), Text(change.Direction).ToLowerInvariant(), Text(change.Role).ToLowerInvariant());
+    }
+
     /// <summary>Declarative tweaks capture every value they will write; scripted actions declare their own.</summary>
     private static IEnumerable<(string Name, JsonNode? Args)> CaptureSteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
     {
+        if (manifest.SetAudioDefault is { } audio)
+            return [("audio_defaults", new JsonObject { ["direction"] = AudioTarget(audio, parameters).Direction })];
         if (manifest.SetDisplay is { } display)
             return [("display_mode", new JsonObject { ["display"] = DisplayTarget(display, parameters).Display })];
         return manifest.SetRegistry.Count > 0
@@ -424,6 +443,12 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     /// <summary>Declarative tweaks verify that every value reads back as written.</summary>
     private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
     {
+        if (manifest.SetAudioDefault is { } audio)
+        {
+            var (device, direction, role) = AudioTarget(audio, parameters);
+            return [("audio_default_is", new JsonObject { ["device"] = device, ["direction"] = direction, ["role"] = role })];
+        }
+
         if (manifest.SetDisplay is { } display)
         {
             var (target, hz, hdr) = DisplayTarget(display, parameters);
@@ -443,7 +468,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var lines = new List<string> { $"Tier: {manifest.Tier}{(manifest.Irreversible ? " (irreversible)" : "")}" };
         lines.AddRange(Steps(manifest.Preconditions, parameters).Select(s => $"Check first: {Line(s)}"));
 
-        if (manifest.SetDisplay is { } display)
+        if (manifest.SetAudioDefault is { } audio)
+        {
+            var (device, direction, role) = AudioTarget(audio, parameters);
+            lines.Add($"Set: {device} as the {direction} default for {(role == "all" ? "apps and calls" : role)}, saving the current defaults first");
+            lines.Add("Verify: Windows reports the new default");
+        }
+        else if (manifest.SetDisplay is { } display)
         {
             var (target, hz, hdr) = DisplayTarget(display, parameters);
             lines.Add(hz is not null ? $"Set: {target} to {hz} Hz, saving the current mode first" : $"Set: turn HDR {hdr} for {target}, saving the current state first");
@@ -470,7 +501,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             lines.Add($"Takes effect: {applies.Replace('-', ' ')}");
         lines.Add(manifest.Irreversible
             ? "If anything fails: stop (this action cannot be rolled back)"
-            : manifest.SetRegistry.Count > 0 || manifest.SetDisplay is not null
+            : manifest.SetRegistry.Count > 0 || manifest.SetDisplay is not null || manifest.SetAudioDefault is not null
                 ? "If anything fails: put every saved value back, then confirm they match"
                 : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
         return lines;

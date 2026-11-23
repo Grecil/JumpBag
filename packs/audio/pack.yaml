@@ -1,0 +1,10 @@
+name: audio
+version: 0.1.0
+title: Audio
+description: >-
+  Choose the default playback or recording device, for apps, for calls, or both, with undo. Useful
+  when a headset or microphone works in one app and not another because calls use a different
+  device.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

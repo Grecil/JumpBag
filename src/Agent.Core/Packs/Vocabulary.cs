@@ -17,7 +17,7 @@ public static class Vocabulary
     public static IReadOnlySet<string> RegistryTypes { get; } = Set("String", "ExpandString", "DWord", "QWord", "MultiString", "Binary");
 
     public static IReadOnlySet<string> Areas { get; } = Set(
-        "apps", "boot", "caches", "display", "drivers", "files", "input", "network", "power",
+        "apps", "audio", "boot", "caches", "display", "drivers", "files", "input", "network", "power",
         "registry", "scheduled-tasks", "services", "shell", "updates", "wsl");
 
     /// <summary>Areas holding only regenerable data, which auto-tier actions may clear without an undo.</summary>
@@ -40,12 +40,12 @@ public static class Vocabulary
         "wsl_distro_exists", "script");
 
     public static IReadOnlySet<string> CaptureProviders { get; } = Set(
-        "adapter_settings", "appx_package", "display_mode", "dns_servers", "driver_package", "file",
+        "adapter_settings", "appx_package", "audio_defaults", "display_mode", "dns_servers", "driver_package", "file",
         "registry_key", "registry_value", "scheduled_task", "service_state",
         "wsl_config", "wsl_distro", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
-        "appx_package_absent", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
+        "appx_package_absent", "audio_default_is", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
         "gateway_reachable", "internet_reachable", "recycle_bin_empty", "registry_value_absent", "registry_value_equals",
         "resolve", "service_state_is", "script");
 
