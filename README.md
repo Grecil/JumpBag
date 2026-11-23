@@ -14,6 +14,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - **repair** pack: DISM RestoreHealth, SFC, and a Windows Update cache reset with undo.
 - **drivers** pack: back up all drivers, and roll a device back to its previous driver with undo; network and graphics rollbacks have a dead-man's switch.
 - The **windows-drivers** skill, and the repair and blue-screen skills updated to use the new tools.
+- Displays, audio and printers ([guide](docs/peripherals.md)): `get_displays`, `get_audio_devices`, `get_printers`; refresh rate and HDR changes confirmed on screen like Windows does, the default audio device for apps and calls, the default printer, and stuck print queues. The **windows-peripherals** skill.
 
 **Phase 4: network** (done: four planted faults found and fixed in Windows Sandbox, [guide](docs/network.md))
 
@@ -80,6 +81,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-group-policy](skill/windows-group-policy/SKILL.md) | Why settings are managed or keep reverting |
 | [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
 | [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
+| [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
 | [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
 | [windows-sandbox](skill/windows-sandbox/SKILL.md) | Testing files and tweaks in a disposable Windows |
 
