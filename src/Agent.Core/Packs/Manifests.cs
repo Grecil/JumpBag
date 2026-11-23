@@ -72,6 +72,12 @@ public sealed class ActionManifest
     /// </summary>
     public List<RegistryWrite> SetRegistry { get; set; } = [];
 
+    /// <summary>
+    /// Declarative display change: the core saves the display's current mode, applies the change, asks the
+    /// person to confirm they can see the screen, and restores the saved mode otherwise.
+    /// </summary>
+    public DisplayChange? SetDisplay { get; set; }
+
     /// <summary>When the change takes effect: immediately, explorer-restart, sign-out or reboot.</summary>
     public string? Applies { get; set; }
 
@@ -103,6 +109,18 @@ public sealed class RegistryWrite
     public string Type { get; set; } = "";
 
     public string Value { get; set; } = "";
+}
+
+/// <summary>One display setting to change. Values may name parameters, such as "$hz".</summary>
+public sealed class DisplayChange
+{
+    /// <summary>The display as get_displays names it, or its source such as \\.\DISPLAY1.</summary>
+    public string Display { get; set; } = "";
+
+    public string? RefreshHz { get; set; }
+
+    /// <summary>"on" or "off".</summary>
+    public string? Hdr { get; set; }
 }
 
 public sealed class ParamSpec

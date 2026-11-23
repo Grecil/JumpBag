@@ -7,7 +7,8 @@ using Microsoft.Win32;
 
 namespace Agent.Engine;
 
-public sealed record CheckResult(bool Ok, string Detail);
+/// <summary>A check's outcome. Definite means retrying can't change it (a person answered No), so the engine doesn't retry.</summary>
+public sealed record CheckResult(bool Ok, string Detail, bool Definite = false);
 
 /// <summary>
 /// Built-in preconditions, capture providers and checks, plus "script" steps that call pack functions.
@@ -21,11 +22,11 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "script");
 
-    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "script");
+    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
         "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
-        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "script");
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "script");
 
     // ----- capture -----
 
@@ -34,6 +35,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         "registry_value" => RegistryValueState(Arg(args, "path"), Arg(args, "name")),
         "service_state" => ServiceState(Arg(args, "name")),
         "dns_servers" => DnsServersState(Arg(args, "adapter")),
+        "display_mode" => Agent.Core.Peripherals.DisplayWriter.State(Arg(args, "display")),
         "script" => ScriptHost.ToJson(Single(RunScript(ScalarArg(args), new Dictionary<string, object?>()))) ?? new JsonObject(),
         _ => throw new EngineException($"Capture provider '{provider}' is not implemented yet."),
     };
@@ -82,6 +84,8 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "dns_answers" => DnsAnswers(),
                 "component_store_healthy" => ComponentStoreHealthy(),
                 "display_active" => DisplayActive(),
+                "display_confirmed" => DisplayConfirmed(OptionalInt(args, "seconds") ?? 15),
+                "display_mode_is" => DisplayModeIs(Arg(args, "display"), OptionalInt(args, "refresh_hz"), OptionalArg(args, "hdr")),
                 "script" => ScriptCheck(ScalarArg(args)),
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
@@ -448,6 +452,26 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         return failing.Count == 0
             ? new CheckResult(true, $"{attached} display output(s) active, {adapters.Count} graphics adapter(s) working")
             : new CheckResult(false, $"graphics adapter with a problem: {string.Join(", ", failing)}");
+    }
+
+    /// <summary>The person at the screen keeps the change (Windows' own "Keep these display settings?" prompt).</summary>
+    private static CheckResult DisplayConfirmed(int seconds)
+    {
+        var (kept, detail) = Agent.Core.Peripherals.DisplayWriter.AskToKeep(Math.Clamp(seconds, 5, 120));
+        return new CheckResult(kept, detail, Definite: true);
+    }
+
+    private static CheckResult DisplayModeIs(string display, int? hz, string? hdr)
+    {
+        var state = Agent.Core.Peripherals.DisplayWriter.State(display);
+        if (state["exists"]?.GetValue<bool>() != true)
+            return new CheckResult(false, $"display {display} not found");
+        var problems = new List<string>();
+        if (hz is { } wanted && state["refreshHz"]?.GetValue<int>() != wanted)
+            problems.Add($"refresh rate is {state["refreshHz"]} Hz, expected {wanted} Hz");
+        if (hdr is { } wantedHdr && !string.Equals(state["hdr"]?.GetValue<string>(), wantedHdr, StringComparison.OrdinalIgnoreCase))
+            problems.Add($"HDR is {state["hdr"] ?? "unknown"}, expected {wantedHdr}");
+        return problems.Count == 0 ? new CheckResult(true, $"{display} is as expected") : new CheckResult(false, $"{display}: {string.Join("; ", problems)}");
     }
 
     private static string Normalize(string address) =>

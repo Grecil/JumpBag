@@ -188,10 +188,19 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
-        var applyName = manifest.SetRegistry.Count > 0 ? "set_registry" : manifest.Apply!;
+        var applyName = manifest.SetDisplay is not null ? "set_display" : manifest.SetRegistry.Count > 0 ? "set_registry" : manifest.Apply!;
         try
         {
-            if (manifest.SetRegistry.Count > 0)
+            if (manifest.SetDisplay is { } display)
+            {
+                var (target, hz, hdr) = DisplayTarget(display, plan.Parameters);
+                if (hz is { } rate)
+                    Agent.Core.Peripherals.DisplayWriter.SetRefreshRate(target, rate);
+                if (hdr is { } on)
+                    Agent.Core.Peripherals.DisplayWriter.SetHdr(target, on == "on");
+                entry.Record("apply", applyName, true, hz is not null ? $"{target}: {hz} Hz" : $"{target}: HDR {hdr}");
+            }
+            else if (manifest.SetRegistry.Count > 0)
             {
                 foreach (var write in manifest.SetRegistry)
                     RegistryWriter.Write(write, manifest.Id);
@@ -222,16 +231,24 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (manifest.Deadman is { } deadman)
         {
             var window = options.DeadmanWindowOverride ?? TimeSpan.FromSeconds(deadman.WindowSeconds);
-            entry.Record("deadman", deadman.Check, true, string.Create(CultureInfo.InvariantCulture, $"waiting {window.TotalSeconds:0} s, then confirming"));
+
+            // The person is asked straight away, like Windows' own display prompt, with the window as the time
+            // to answer; automatic checks wait for the change to settle first.
+            var asksPerson = deadman.Check == "display_confirmed";
+            var seconds = ((int)window.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            entry.Record("deadman", deadman.Check, true,
+                asksPerson ? $"asking the person to keep the change; {seconds} s to answer" : $"waiting {seconds} s, then confirming");
             journal.Save(entry);
-            Thread.Sleep(window);
+            if (!asksPerson)
+                Thread.Sleep(window);
 
             var result = new CheckResult(false, "not run");
-            for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok; attempt++)
+            JsonNode? deadmanArgs = asksPerson ? new JsonObject { ["seconds"] = (int)window.TotalSeconds } : null;
+            for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok && !result.Definite; attempt++)
             {
                 if (attempt > 1)
                     Thread.Sleep(options.DeadmanRetryDelay);
-                result = options.DeadmanCheck?.Invoke(deadman.Check) ?? runner.Check(deadman.Check, null);
+                result = options.DeadmanCheck?.Invoke(deadman.Check) ?? runner.Check(deadman.Check, deadmanArgs);
             }
 
             entry.Record("deadman", deadman.Check, result.Ok, result.Detail);
@@ -304,7 +321,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
     {
-        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && action.Manifest.SetRegistry.Count == 0))
+        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && action.Manifest.SetRegistry.Count == 0 && action.Manifest.SetDisplay is null))
             return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
 
         var restored = Restore(entry, entry.Captured, action, runner, "rollback");
@@ -317,10 +334,15 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
     {
         var declarative = action.Manifest.SetRegistry.Count > 0;
-        var rollback = declarative ? "set_registry" : action.Manifest.Rollback!;
+        var rollback = action.Manifest.SetDisplay is not null ? "set_display" : declarative ? "set_registry" : action.Manifest.Rollback!;
         try
         {
-            if (declarative)
+            if (action.Manifest.SetDisplay is not null)
+            {
+                foreach (var state in captured)
+                    Agent.Core.Peripherals.DisplayWriter.Restore(state.Args!["display"]!.ToString(), state.State);
+            }
+            else if (declarative)
             {
                 // Restore in reverse order, so values written later are undone first.
                 foreach (var state in captured.Reverse())
@@ -381,17 +403,37 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
     }
 
+    /// <summary>The display, refresh rate and HDR state a set_display names, with parameters filled in.</summary>
+    private static (string Display, int? Hz, string? Hdr) DisplayTarget(DisplayChange change, IReadOnlyDictionary<string, object> parameters)
+    {
+        string? Text(string? value) => value is null ? null : Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture);
+        var hz = Text(change.RefreshHz);
+        return (Text(change.Display)!, hz is null ? null : int.Parse(hz, CultureInfo.InvariantCulture), Text(change.Hdr)?.ToLowerInvariant());
+    }
+
     /// <summary>Declarative tweaks capture every value they will write; scripted actions declare their own.</summary>
-    private static IEnumerable<(string Name, JsonNode? Args)> CaptureSteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters) =>
-        manifest.SetRegistry.Count > 0
+    private static IEnumerable<(string Name, JsonNode? Args)> CaptureSteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        if (manifest.SetDisplay is { } display)
+            return [("display_mode", new JsonObject { ["display"] = DisplayTarget(display, parameters).Display })];
+        return manifest.SetRegistry.Count > 0
             ? manifest.SetRegistry.Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
             : Steps(manifest.Capture, parameters);
+    }
 
     /// <summary>Declarative tweaks verify that every value reads back as written.</summary>
-    private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters) =>
-        manifest.SetRegistry.Count > 0
+    private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        if (manifest.SetDisplay is { } display)
+        {
+            var (target, hz, hdr) = DisplayTarget(display, parameters);
+            return [("display_mode_is", new JsonObject { ["display"] = target, ["refresh_hz"] = hz, ["hdr"] = hdr })];
+        }
+
+        return manifest.SetRegistry.Count > 0
             ? manifest.SetRegistry.Select(w => ("registry_value_equals", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name, ["value"] = w.Value }))
             : Steps(manifest.Verify, parameters);
+    }
 
     private static List<string> Describe(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
     {
@@ -401,7 +443,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var lines = new List<string> { $"Tier: {manifest.Tier}{(manifest.Irreversible ? " (irreversible)" : "")}" };
         lines.AddRange(Steps(manifest.Preconditions, parameters).Select(s => $"Check first: {Line(s)}"));
 
-        if (manifest.SetRegistry.Count > 0)
+        if (manifest.SetDisplay is { } display)
+        {
+            var (target, hz, hdr) = DisplayTarget(display, parameters);
+            lines.Add(hz is not null ? $"Set: {target} to {hz} Hz, saving the current mode first" : $"Set: turn HDR {hdr} for {target}, saving the current state first");
+            lines.Add("Verify: the display reports the new setting");
+        }
+        else if (manifest.SetRegistry.Count > 0)
         {
             lines.AddRange(manifest.SetRegistry.Select(w => $"Set: {w.Path}\\{w.Name} = {(w.Value.Length == 0 ? "(empty)" : w.Value)} ({w.Type}), saving the current value first"));
             lines.Add("Verify: every value reads back as written");
@@ -414,13 +462,15 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
         }
 
-        if (manifest.Deadman is { } deadman)
+        if (manifest.Deadman is { Check: "display_confirmed" } asks)
+            lines.Add($"Dead-man's switch: you are asked to keep the change; without a Yes within {asks.WindowSeconds} s it is reverted");
+        else if (manifest.Deadman is { } deadman)
             lines.Add($"Dead-man's switch: {deadman.Check} must pass {deadman.WindowSeconds} s after the change, or it is reverted");
         if (manifest.Applies is { } applies)
             lines.Add($"Takes effect: {applies.Replace('-', ' ')}");
         lines.Add(manifest.Irreversible
             ? "If anything fails: stop (this action cannot be rolled back)"
-            : manifest.SetRegistry.Count > 0
+            : manifest.SetRegistry.Count > 0 || manifest.SetDisplay is not null
                 ? "If anything fails: put every saved value back, then confirm they match"
                 : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
         return lines;

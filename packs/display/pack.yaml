@@ -1,0 +1,10 @@
+name: display
+version: 0.1.0
+title: Display
+description: >-
+  Change a display's refresh rate or turn HDR on or off. The core saves the current setting,
+  applies the change, and asks "Keep these display settings?" like Windows does; without a Yes
+  in time, the old setting comes back on its own.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

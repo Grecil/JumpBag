@@ -1,0 +1,31 @@
+id: display.hdr.set
+version: 1.0.0
+title: Turn HDR on or off
+description: >-
+  Turns HDR on or off for a display, as Settings, System, Display, HDR does. HDR makes HDR video
+  and games brighter and richer; on some displays the desktop looks washed out with it on. You're
+  asked to keep the change; without a Yes within 15 seconds, it's undone.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [display]
+
+params:
+  display:
+    type: string
+    required: true
+    max_length: 128
+  state:
+    type: string
+    required: true
+    values: [on, off]
+
+set_display:
+  display: $display
+  hdr: $state
+
+deadman:
+  window_s: 15
+  check: display_confirmed

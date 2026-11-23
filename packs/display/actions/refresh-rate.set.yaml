@@ -1,0 +1,33 @@
+id: display.refresh-rate.set
+version: 1.0.0
+title: Change a display's refresh rate
+description: >-
+  Sets a display's refresh rate, for example a 144 Hz monitor that Windows left at 60 Hz. Only
+  rates the display reports at its current resolution are accepted, and Windows tests the mode
+  before it's applied. Then you're asked to keep it; without a Yes within 15 seconds (for example
+  because the screen went black), the old rate comes back. Name the display as get_displays shows
+  it, or by its source (\\.\DISPLAY1).
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [display]
+
+params:
+  display:
+    type: string
+    required: true
+    max_length: 128
+  hz:
+    type: int
+    required: true
+    max: 600
+
+set_display:
+  display: $display
+  refresh_hz: $hz
+
+deadman:
+  window_s: 15
+  check: display_confirmed

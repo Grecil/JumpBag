@@ -90,7 +90,7 @@ public static class DisplayCollector
 
     // ----- QueryDisplayConfig -----
 
-    private sealed record PathInfo(string Source, string Name, string Connection, bool Internal, bool? HdrSupported, bool? HdrOn, int? BitsPerColor);
+    internal sealed record PathInfo(string Source, string Name, string Connection, bool Internal, bool? HdrSupported, bool? HdrOn, int? BitsPerColor, long TargetAdapter, int TargetId);
 
     private const int OnlyActivePaths = 2;
     private const int PathSize = 72;
@@ -105,7 +105,7 @@ public static class DisplayCollector
     [DllImport("user32.dll")]
     private static extern int DisplayConfigGetDeviceInfo(IntPtr packet);
 
-    private static List<PathInfo> ActivePaths()
+    internal static List<PathInfo> ActivePaths()
     {
         var result = new List<PathInfo>();
         if (GetDisplayConfigBufferSizes(OnlyActivePaths, out var pathCount, out var modeCount) != 0)
@@ -138,7 +138,9 @@ public static class DisplayCollector
                     technology is unchecked((int)0x80000000) or 11 or 13,
                     color.Value is var v && color != default ? (v & 1) != 0 : null,
                     color != default ? (color.Value & 2) != 0 : null,
-                    color != default && color.Bits > 0 ? color.Bits : null));
+                    color != default && color.Bits > 0 ? color.Bits : null,
+                    targetAdapter,
+                    targetId));
             }
         }
         finally
@@ -151,7 +153,7 @@ public static class DisplayCollector
     }
 
     /// <summary>Calls DisplayConfigGetDeviceInfo with a header (type, size, adapter LUID, id) and reads the answer.</summary>
-    private static T DeviceInfo<T>(int type, long adapter, int id, int size, Func<IntPtr, T> read)
+    internal static T DeviceInfo<T>(int type, long adapter, int id, int size, Func<IntPtr, T> read)
     {
         var packet = Marshal.AllocHGlobal(size);
         try
@@ -185,7 +187,7 @@ public static class DisplayCollector
     internal sealed record Mode(int Width, int Height, int Hz);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DevMode
+    internal struct DevMode
     {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
         public short SpecVersion, DriverVersion, Size, DriverExtra;
@@ -198,9 +200,9 @@ public static class DisplayCollector
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool EnumDisplaySettings(string device, int mode, ref DevMode devMode);
+    internal static extern bool EnumDisplaySettings(string device, int mode, ref DevMode devMode);
 
-    private static (Mode? Current, List<Mode> All) Modes(string source)
+    internal static (Mode? Current, List<Mode> All) Modes(string source)
     {
         var dev = new DevMode { Size = (short)Marshal.SizeOf<DevMode>() };
         Mode? current = EnumDisplaySettings(source, -1, ref dev) ? new Mode(dev.PelsWidth, dev.PelsHeight, dev.DisplayFrequency) : null; // ENUM_CURRENT_SETTINGS

@@ -70,7 +70,7 @@ public static partial class PackValidator
                 continue;
 
             action.Normalize();
-            usesScripts |= action.SetRegistry.Count == 0;
+            usesScripts |= action.SetRegistry.Count == 0 && action.SetDisplay is null;
             ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
         }
 
@@ -153,7 +153,7 @@ public static partial class PackValidator
         foreach (var area in action.Touches.Where(area => !Vocabulary.Areas.Contains(area)))
             issues.Add(Error("action.touches", file, $"Unknown area '{area}'. Known areas: {Join(Vocabulary.Areas)}."));
 
-        if (action.Commands.Count == 0 && action.SetRegistry.Count == 0)
+        if (action.Commands.Count == 0 && action.SetRegistry.Count == 0 && action.SetDisplay is null)
             issues.Add(Error("action.commands", file, "List the commands the action's scripts may run in commands. The engine allows only these."));
 
         if (action.Applies is { } applies && !Vocabulary.Applies.Contains(applies))
@@ -183,7 +183,11 @@ public static partial class PackValidator
         ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
         ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
 
-        if (action.SetRegistry.Count > 0)
+        if (action.SetDisplay is not null)
+        {
+            ValidateDeclarativeDisplay(action, file, issues);
+        }
+        else if (action.SetRegistry.Count > 0)
         {
             ValidateDeclarativeRegistry(action, file, issues);
         }
@@ -193,6 +197,29 @@ public static partial class PackValidator
         }
 
         ValidateDeadman(action, file, issues);
+    }
+
+    /// <summary>
+    /// A declarative display change: the core captures, applies, verifies and restores. A display can go black
+    /// while Windows still counts it as attached, so only a person can confirm it worked: display_confirmed.
+    /// </summary>
+    private static void ValidateDeclarativeDisplay(ActionManifest action, string file, List<ValidationIssue> issues)
+    {
+        var change = action.SetDisplay!;
+        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0)
+            issues.Add(Error("action.set-display", file, "set_display does its own capture, apply, verify and rollback; don't combine it with those keys or set_registry."));
+        if (action.Irreversible)
+            issues.Add(Error("action.set-display", file, "set_display changes are always reversible; remove irreversible."));
+        if (!action.Touches.Contains("display"))
+            issues.Add(Error("action.touches", file, "Actions with set_display must list display in touches."));
+        if (string.IsNullOrWhiteSpace(change.Display))
+            issues.Add(Error("action.set-display", file, "set_display.display is required (usually $display)."));
+        if ((change.RefreshHz is null) == (change.Hdr is null))
+            issues.Add(Error("action.set-display", file, "set_display changes exactly one setting: refresh_hz or hdr."));
+        if (change.Hdr is { } hdr && !hdr.StartsWith('$') && hdr is not ("on" or "off"))
+            issues.Add(Error("action.set-display", file, "set_display.hdr must be on, off, or a parameter."));
+        if (action.Deadman is { } deadman && deadman.Check != "display_confirmed")
+            issues.Add(Error("action.deadman-check", file, "Display changes need deadman.check: display_confirmed. A display can go black while Windows still counts it as attached; only the person in front of it can tell."));
     }
 
     /// <summary>A declarative tweak: the core does capture, write, verify and restore, so scripts aren't allowed.</summary>
