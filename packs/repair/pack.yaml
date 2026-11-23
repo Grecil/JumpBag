@@ -1,0 +1,10 @@
+name: repair
+version: 0.1.0
+title: Windows repair
+description: >-
+  Repair a damaged Windows installation in the order that works: DISM RestoreHealth repairs the
+  component store from Windows Update, then SFC repairs system files from it. Also resets the
+  Windows Update download cache, with undo. Use get_repair_status first to see what needs it.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

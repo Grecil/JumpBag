@@ -25,7 +25,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public static IReadOnlySet<string> Checks { get; } = Set(
         "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
-        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "script");
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "script");
 
     // ----- capture -----
 
@@ -80,6 +80,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "gateway_reachable" => GatewayReachable(),
                 "dns_servers_equal" => DnsServersEqual(Arg(args, "adapter"), args is JsonObject o ? o["servers"] : null),
                 "dns_answers" => DnsAnswers(),
+                "component_store_healthy" => ComponentStoreHealthy(),
                 "script" => ScriptCheck(ScalarArg(args)),
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
@@ -392,6 +393,16 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         return answers.FirstOrDefault(a => a.Works) is { } working
             ? new CheckResult(true, $"DNS server {working.Server} answered")
             : new CheckResult(false, $"no DNS server answered ({string.Join(", ", answers.Select(a => $"{a.Server}: {a.Result}"))})");
+    }
+
+    /// <summary>DISM's quick health check through its API: healthy, repairable or not repairable.</summary>
+    private static CheckResult ComponentStoreHealthy()
+    {
+        var notes = new List<string>();
+        var state = Agent.Core.Insight.RepairCollector.ComponentStoreHealth(notes);
+        return state is null
+            ? new CheckResult(false, notes.FirstOrDefault() ?? "the component store's health could not be read (administrator rights are needed)")
+            : new CheckResult(state == "healthy", $"the component store is {state}");
     }
 
     private static string Normalize(string address) =>

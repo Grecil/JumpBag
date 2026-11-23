@@ -1,0 +1,30 @@
+id: repair.wu-cache.reset
+version: 1.0.0
+title: Reset the Windows Update download cache
+description: >-
+  Fixes updates that keep failing to download or install (errors such as 0x80070002 or
+  0x8007000D): stops Windows Update, sets its download cache (C:\Windows\SoftwareDistribution)
+  aside, and starts it again with an empty one. The old cache is kept as
+  SoftwareDistribution.agent-backup for undo; once updates work, it can be deleted to free space,
+  after which this reset can't be undone. Update history shown in Settings may look empty
+  afterwards; the updates themselves stay installed.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [updates, services, files]
+commands: [Stop-Service, Start-Service, Rename-Item, Remove-Item, Test-Path, Join-Path, Start-Sleep]
+
+preconditions:
+  - script: repair.ps1#CanResetUpdateCache
+
+capture:
+  - script: repair.ps1#GetUpdateCacheState
+
+apply: repair.ps1#ResetUpdateCache
+
+verify:
+  - script: repair.ps1#TestUpdateCacheReset
+
+rollback: repair.ps1#RestoreUpdateCache

@@ -45,7 +45,7 @@ public static class Vocabulary
         "wsl_config", "wsl_distro", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
-        "appx_package_absent", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
+        "appx_package_absent", "component_store_healthy", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
         "gateway_reachable", "internet_reachable", "recycle_bin_empty", "registry_value_absent", "registry_value_equals",
         "resolve", "service_state_is", "script");
 

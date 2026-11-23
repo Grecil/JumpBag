@@ -1,0 +1,22 @@
+id: repair.dism-restorehealth
+version: 1.0.0
+title: Repair the component store (DISM RestoreHealth)
+description: >-
+  Repairs the component store, the copy of Windows that SFC and updates repair from, by
+  downloading good files from Windows Update. Needs the internet and takes 10 to 30 minutes.
+  Run it when get_repair_status says the store is repairable, or before SFC when SFC can't repair
+  files. It only replaces damaged files with good copies, so there is nothing to undo.
+
+tier: confirm
+irreversible: true
+irreversible_reason: It replaces damaged component store files with good copies from Windows Update; there is nothing to undo.
+elevation: required
+reboot: suggested
+applies: immediately
+touches: [updates]
+commands: [dism.exe, Where-Object, Select-Object]
+
+apply: repair.ps1#RestoreHealth
+
+verify:
+  - component_store_healthy: {}

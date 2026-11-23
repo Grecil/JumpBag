@@ -82,7 +82,7 @@ public static class RepairCollector
     private static extern int DismShutdown();
 
     /// <summary>The quick check (DISM /CheckHealth): reads the corruption flags servicing has recorded. It doesn't scan.</summary>
-    private static string? ComponentStoreHealth(List<string> notes)
+    internal static string? ComponentStoreHealth(List<string> notes)
     {
         lock (DismLock)
         {

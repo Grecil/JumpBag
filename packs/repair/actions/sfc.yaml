@@ -1,0 +1,22 @@
+id: repair.sfc
+version: 1.0.0
+title: Repair system files (SFC)
+description: >-
+  Checks every protected Windows file and replaces damaged ones from the component store
+  (sfc /scannow). Takes 5 to 20 minutes. If the component store itself is damaged, SFC can't
+  repair some files: run repair.dism-restorehealth first. It only replaces damaged files with
+  good copies, so there is nothing to undo.
+
+tier: confirm
+irreversible: true
+irreversible_reason: It replaces damaged system files with good copies from the component store; there is nothing to undo.
+elevation: required
+reboot: suggested
+applies: immediately
+touches: [files]
+commands: [sfc.exe, Select-String, ForEach-Object, Join-Path, Get-Date]
+
+apply: repair.ps1#ScanSystemFiles
+
+verify:
+  - script: repair.ps1#TestSystemFilesRepaired
