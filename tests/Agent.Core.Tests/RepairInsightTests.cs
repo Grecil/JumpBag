@@ -41,7 +41,7 @@ public class DevicesTests
 
         Assert.Equal("oem114.inf", wifi.Installed!.Inf);
         Assert.Equal(new DateOnly(2022, 8, 14), wifi.Installed.Date);
-        Assert.Equal(["22.80.0.9", "22.0.1.5"], wifi.Older.Select(p => p.Version));
+        Assert.Equal(["22.80.0.9"], wifi.Older.Select(p => p.Version)); // Microsoft's generic 22.0.1.5 isn't a previous version
         Assert.Equal("oem17.inf", wifi.FallbackIfRemoved!.Inf); // same rank as installed beats Microsoft's lower rank
         Assert.Null(wifi.NewerInStore);
     }
@@ -70,6 +70,7 @@ public class DevicesTests
 
     [Theory]
     [InlineData("08/14/2022 22.160.0.4", 2022, "22.160.0.4")]
+    [InlineData("07/18/1968 10.1.31.2", null, "10.1.31.2")] // Intel's deliberate placeholder date
     [InlineData("not a version", null, "not a version")]
     public void SplitsPnpUtilVersions(string text, int? year, string version)
     {

@@ -7,14 +7,30 @@ using Agent.Core.Insight;
 namespace Agent.Core.Devices;
 
 /// <summary>A driver package that matches a device. Inf is the published name (oem12.inf) or an inbox name.</summary>
-public sealed record DriverPackage(string Inf, string Provider, string Version, DateOnly? Date, string Rank, string Status)
+[System.Text.Json.Serialization.JsonConverter(typeof(DriverPackageText))]
+public sealed record DriverPackage(string Inf, string Provider, string Version, DateOnly? Date, [property: System.Text.Json.Serialization.JsonIgnore] string Rank, [property: System.Text.Json.Serialization.JsonIgnore] string Status)
 {
     public bool Inbox => !Inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>Writes a package as one readable line, which is all the model needs: "22.80.0.9 from Intel, 2021-08-19".</summary>
+public sealed class DriverPackageText : System.Text.Json.Serialization.JsonConverter<DriverPackage>
+{
+    public override DriverPackage Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+        throw new NotSupportedException("Driver packages are only written.");
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, DriverPackage value, System.Text.Json.JsonSerializerOptions options) =>
+        writer.WriteStringValue(Describe(value));
+
+    internal static string Describe(DriverPackage p) =>
+        p.Inbox
+            ? $"Windows' generic driver ({p.Inf})"
+            : $"{p.Version} from {p.Provider}{(p.Date is { } d ? $", {d:yyyy-MM-dd}" : "")} ({p.Inf})";
+}
+
 /// <summary>
 /// A device and its drivers. Instance IDs aren't included: they can contain hardware serial numbers.
-/// Older lists packages in the driver store that Windows would fall back to; FallbackIfRemoved is the one
+/// Older lists previous versions from a maker still in the driver store; FallbackIfRemoved is the one
 /// it would pick if the installed package were removed (what rolling back does).
 /// </summary>
 public sealed record DeviceDrivers(
@@ -49,6 +65,12 @@ public sealed record DevicesReport
 /// <summary>Reads devices, their drivers and the alternatives in the driver store. Read-only.</summary>
 public static class DevicesCollector
 {
+    /// <summary>Software-only components (audio effects, vendor helper services): never the cause of a device problem.</summary>
+    private static readonly HashSet<string> SoftwareOnly = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SoftwareComponent", "AudioProcessingObject", "SoftwareDevice", "Extension",
+    };
+
     private static readonly HashSet<string> KeyClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Display", "Net", "Media", "Bluetooth", "SCSIAdapter", "HDC", "Camera", "Image", "USB",
@@ -75,8 +97,9 @@ public static class DevicesCollector
 
         var key = devices
             .Where(d => d.Status != "Stopped" || d.ProblemCode is not null)
+            .Where(d => !SoftwareOnly.Contains(d.Class))
             .Where(d => KeyClasses.Contains(d.Class) && (d.Installed is null || !d.Installed.Inbox || d.Class == "Display")
-                || d.Installed is { Inbox: false })
+                || d.Installed is { Inbox: false } && (d.Older.Count > 0 || d.NewerInStore is not null))
             .GroupBy(d => (d.Name, d.Installed?.Inf))
             .Select(g => g.First())
             .OrderBy(d => d.Class, StringComparer.OrdinalIgnoreCase)
@@ -139,7 +162,9 @@ public static class DevicesCollector
             var installedInf = (string?)device.Element("DriverName");
             var installed = packages.FirstOrDefault(p => string.Equals(p.Inf, installedInf, StringComparison.OrdinalIgnoreCase));
             var others = packages.Where(p => p != installed).ToList();
-            var older = installed is null ? [] : others.Where(p => Compare(p, installed) < 0).OrderByDescending(p => p.Date).ToList();
+            // Previous versions from a maker. Windows' generic built-in drivers would only repeat on every device;
+            // where a removal would land, generic or not, is FallbackIfRemoved.
+            var older = installed is null ? [] : others.Where(p => !p.Inbox && Compare(p, installed) < 0).OrderByDescending(p => p.Date).ToList();
             var newer = installed is null ? null : others.Where(p => Compare(p, installed) > 0 && !p.Inbox).OrderByDescending(p => p.Date).FirstOrDefault();
 
             // Lower rank values win; Windows would pick the best-ranked package that remains.
@@ -165,8 +190,9 @@ public static class DevicesCollector
     internal static (DateOnly? Date, string Version) SplitVersion(string? text)
     {
         var parts = (text ?? "").Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        // Intel's chipset INFs carry 07/18/1968 on purpose, so that any real driver outranks them: no real date.
         if (parts.Length == 2 && DateOnly.TryParseExact(parts[0], "MM/dd/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-            return (date, parts[1]);
+            return (date.Year < 1990 ? null : date, parts[1]);
         return (null, text ?? "");
     }
 
