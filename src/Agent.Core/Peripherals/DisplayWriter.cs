@@ -26,6 +26,16 @@ public static class DisplayWriter
         };
     }
 
+    /// <summary>
+    /// Refuses to change a display while a full-screen app or game holds a temporary mode: a change now would be
+    /// made on top of the game's mode, and saving it would make the game's resolution the display's setting.
+    /// </summary>
+    private static void EnsureNotTemporary(DisplayCollector.PathInfo path)
+    {
+        if (DisplayCollector.IsTemporary(DisplayCollector.Modes(path.Source).Current, DisplayCollector.SavedMode(path.Source), out var saved))
+            throw new InvalidOperationException($"A full-screen app or game is using a temporary mode on {DisplayName(path)} (its own setting is {saved!.Width}x{saved.Height}). Close it, then try again.");
+    }
+
     internal static string DisplayName(DisplayCollector.PathInfo path) =>
         string.IsNullOrWhiteSpace(path.Name) ? (path.Internal ? "Built-in display" : "Display") : path.Name;
 
@@ -61,6 +71,7 @@ public static class DisplayWriter
     public static void SetRefreshRate(string display, int hz)
     {
         var path = Find(display);
+        EnsureNotTemporary(path);
         var (current, all) = DisplayCollector.Modes(path.Source);
         if (current is null)
             throw new InvalidOperationException($"The current mode of {DisplayName(path)} can't be read.");
@@ -102,6 +113,7 @@ public static class DisplayWriter
     public static void SetHdr(string display, bool on)
     {
         var path = Find(display);
+        EnsureNotTemporary(path);
         if (path.HdrSupported != true)
             throw new InvalidOperationException($"{DisplayName(path)} doesn't support HDR.");
 

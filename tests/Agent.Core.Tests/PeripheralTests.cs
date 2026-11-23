@@ -27,6 +27,26 @@ public class PeripheralTests
     public void SaysNothingAboutAWellSetUpDisplay() =>
         Assert.Empty(DisplayCollector.Findings([Display(hz: 165, hdrSupported: true, hdrOn: true)]));
 
+    [Fact]
+    public void AGamesTemporaryModeIsntJudgedAsTheDisplaysSetting()
+    {
+        var gaming = Display(hz: 120, width: 1280) with { SavedMode = "2560x1440 at 165 Hz", TemporaryMode = true };
+
+        var finding = Assert.Single(DisplayCollector.Findings([gaming]));
+
+        Assert.StartsWith("A full-screen app or game is using 1280x720", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("blurry", finding, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ComparesTheLiveModeWithTheSavedOne()
+    {
+        Assert.True(DisplayCollector.IsTemporary(new(1280, 800, 120), new(1920, 1080, 120), out _));
+        Assert.True(DisplayCollector.IsTemporary(new(1920, 1080, 60), new(1920, 1080, 144), out _));
+        Assert.False(DisplayCollector.IsTemporary(new(1920, 1080, 144), new(1920, 1080, 144), out _));
+        Assert.False(DisplayCollector.IsTemporary(new(1920, 1080, 144), null, out _));
+    }
+
     [Theory]
     [InlineData(unchecked((int)0x80000000), "built-in")]
     [InlineData(10, "DisplayPort")]

@@ -132,9 +132,10 @@ public sealed class DisplayChangeTests : IDisposable
         Assert.Equal(display.RefreshHz, state["refreshHz"]!.GetValue<int>());
         Assert.False(DisplayWriter.State("No Such Display")["exists"]!.GetValue<bool>());
 
-        // A rate the display doesn't offer is refused before anything changes.
+        // A rate the display doesn't offer is refused before anything changes (or, while a game holds a
+        // temporary mode, every change is).
         var error = Assert.Throws<InvalidOperationException>(() => DisplayWriter.SetRefreshRate(display.Source, 7));
-        Assert.Contains("doesn't offer 7 Hz", error.Message, StringComparison.Ordinal);
+        Assert.True(error.Message.Contains("doesn't offer 7 Hz", StringComparison.Ordinal) || (display.TemporaryMode && error.Message.Contains("full-screen app", StringComparison.Ordinal)), error.Message);
         Assert.Equal(display.RefreshHz, DisplayCollector.Collect().Displays.First(d => d.Source == display.Source).RefreshHz);
     }
 

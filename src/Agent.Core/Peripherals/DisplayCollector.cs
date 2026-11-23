@@ -15,7 +15,14 @@ public sealed record DisplayInfo(
     List<int> RefreshRatesAtCurrentResolution,
     bool? HdrSupported,
     bool? HdrOn,
-    int? BitsPerColor);
+    int? BitsPerColor)
+{
+    /// <summary>Windows' own saved setting, when a full-screen app or game is using a different mode right now.</summary>
+    public string? SavedMode { get; init; }
+
+    /// <summary>True while a full-screen app or game holds a mode that isn't the display's saved setting.</summary>
+    public bool TemporaryMode { get; init; }
+}
 
 public sealed record DisplaysReport
 {
@@ -60,7 +67,11 @@ public static class DisplayCollector
                     rates,
                     path.HdrSupported,
                     path.HdrOn,
-                    path.BitsPerColor));
+                    path.BitsPerColor)
+                {
+                    SavedMode = IsTemporary(current, SavedMode(path.Source), out var saved) ? $"{saved!.Width}x{saved.Height} at {saved.Hz} Hz" : null,
+                    TemporaryMode = IsTemporary(current, SavedMode(path.Source), out _),
+                });
             }
         }
         catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
@@ -76,6 +87,15 @@ public static class DisplayCollector
         var findings = new List<string>();
         foreach (var d in displays)
         {
+            if (d.TemporaryMode)
+            {
+                // A game or full-screen app chose this mode; judging it as the display's setting would be wrong.
+                findings.Add($"A full-screen app or game is using {d.Width}x{d.Height} at {d.RefreshHz} Hz on {d.Name} right now; the display's own setting is {d.SavedMode}. It switches back when the app closes. Close it before changing display settings.");
+                if (d.HdrSupported == true && d.HdrOn == false)
+                    findings.Add($"{d.Name} supports HDR, and it's off. Turn it on in Settings, System, Display, HDR for HDR video and games (desktop colours can look washed out on some displays).");
+                continue;
+            }
+
             var best = d.RefreshRatesAtCurrentResolution.DefaultIfEmpty(d.RefreshHz).Max();
             if (best >= d.RefreshHz + 10)
                 findings.Add($"{d.Name} runs at {d.RefreshHz} Hz but supports {best} Hz at this resolution. Motion looks smoother at {best} Hz: Settings, System, Display, Advanced display, Choose a refresh rate.");
@@ -201,6 +221,20 @@ public static class DisplayCollector
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern bool EnumDisplaySettings(string device, int mode, ref DevMode devMode);
+
+    /// <summary>The mode Windows has saved for the display (ENUM_REGISTRY_SETTINGS), which apps can't change temporarily.</summary>
+    internal static Mode? SavedMode(string source)
+    {
+        var dev = new DevMode { Size = (short)Marshal.SizeOf<DevMode>() };
+        return EnumDisplaySettings(source, -2, ref dev) && dev.PelsWidth > 0 ? new Mode(dev.PelsWidth, dev.PelsHeight, dev.DisplayFrequency) : null;
+    }
+
+    internal static bool IsTemporary(Mode? current, Mode? saved, out Mode? savedMode)
+    {
+        savedMode = saved;
+        return current is not null && saved is not null
+            && (current.Width != saved.Width || current.Height != saved.Height || (saved.Hz > 1 && current.Hz != saved.Hz));
+    }
 
     internal static (Mode? Current, List<Mode> All) Modes(string source)
     {
