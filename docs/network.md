@@ -29,6 +29,7 @@ Each failed layer carries suggested fixes as network-pack actions, with the exac
 | --- | --- | --- |
 | `diagnose_network` | `agent network diagnose [--deep] [--text]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks (as JSON, or readable text with `--text`) |
 | none | `agent network fix` | Diagnose, explain and fix step by step, asking before each change; works offline |
+| `benchmark_network` | `agent network benchmark [--speed] [--text] [--save N] [--compare N]` | Wi-Fi link and channel width, jitter and loss over 30 pings, route, DNS timing, adapter errors, optional speed and bufferbloat; ranked bottlenecks; before/after |
 | `get_wifi_details` | `agent network wifi [--no-scan] [--days N]` | The Wi-Fi link, access points per channel, congestion on yours, the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects with their reasons |
 | `get_network_connections` | `agent network connections [--top N]` | Connections and listening ports grouped by process (with the services inside svchost), busiest remote addresses, and traffic per adapter |
 | none | `agent network capture --consent [--seconds N]` | Packets and drops per network component, from Packet Monitor |
@@ -36,6 +37,23 @@ Each failed layer carries suggested fixes as network-pack actions, with the exac
 The tools send test traffic (pings, DNS queries, one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses) and change nothing. A diagnosis takes about a second when the network works and up to six seconds when it doesn't.
 
 Windows doesn't count bytes per process without tracing, so traffic is reported per adapter. Nearby Wi-Fi networks need Windows' location setting for desktop apps; without it the report says so and still shows your own connection.
+
+### When it works but is slow: the benchmark
+
+`benchmark_network` and `agent network benchmark` measure instead of diagnose, one step at a time so idle latency isn't measured under load:
+
+| Step | Measures |
+| --- | --- |
+| Wi-Fi | Standard, band, channel, channel width (read from the access point's beacon), signal, link rates; access points per channel, the least crowded 2.4 GHz channel (1, 6, 11) and 5 GHz block (36-48 or 149-161) |
+| Latency | 30 pings, 200 ms apart, to the router and to 1.1.1.1 (and over IPv6): average, range, jitter (mean difference between consecutive pings), loss |
+| Route | The first 5 hops to 1.1.1.1, marking which are on your side; two home-network routers in a row is double NAT |
+| DNS | Median lookup time over five popular names for the servers in use, the router, Cloudflare, Google and Quad9, and missed lookups |
+| Adapter | Error and discard counters |
+| Speed (opt-in) | Download and upload against Cloudflare for about 8 seconds each with 4 connections, pinging throughout: speed, latency under load, and the bufferbloat grade (latency rise: under 5 ms A+, 30 A, 60 B, 200 C, 400 D, else F). Uses up to a few hundred MB |
+
+The result ends with bottlenecks ranked by impact, each saying whether this PC, the router or the provider can fix it, and how. `--save NAME` keeps a result in `%LOCALAPPDATA%\Agent\benchmarks`, and `--compare NAME` prints a before/after table in which changes within run-to-run noise (10%, or 1 ms, 2% or 1 Mbps) count as the same.
+
+Windows doesn't report Wi-Fi noise, so signal-to-noise ratio can't be measured; signal strength and link rate stand in for it.
 
 ### When the internet is down: `agent network fix`
 

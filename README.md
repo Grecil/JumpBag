@@ -13,6 +13,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - A diagnosis ladder in plain code: adapter, Wi-Fi link, IP address, router, DNS, internet, then proxy, VPN and firewall. It stops at the first broken layer and suggests the fix as an action.
 - Read-only MCP tools: `diagnose_network`, `get_wifi_details` (signal, channel congestion, disconnect history) and `get_network_connections` (connections and listening ports by process), plus `agent network` commands.
 - **network** pack: clear the DNS cache, set or reset DNS servers, turn off a broken proxy, switch an adapter back to DHCP, reconnect an adapter, and turn off a firewall block rule. Changes that could cut the connection have a dead-man's switch.
+- `benchmark_network` and `agent network benchmark`: Wi-Fi channel width and congestion, jitter and loss to the router and the internet, double NAT, DNS speed, and optionally speed and bufferbloat, with bottlenecks ranked by who can fix them and a before/after comparison.
 - `agent network fix`: when the internet is down and the coding agent can't be reached, the same diagnosis and fixes work offline, asking before each change.
 - `agent network capture --consent`: Packet Monitor's packet and drop counters, with no packet contents kept.
 

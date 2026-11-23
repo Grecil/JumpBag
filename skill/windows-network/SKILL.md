@@ -33,10 +33,27 @@ Changes made through this skill already protect the user: if one breaks the conn
 | Question | Tool | Command line |
 | --- | --- | --- |
 | The internet is down and the agent can't be reached | none | `agent network fix` |
-| Why doesn't the internet (or a site) work? Why is it slow? | `diagnose_network` (`deep: true` adds MTU and a longer router test) | `agent network diagnose [--deep]` |
+| Why doesn't the internet (or a site) work? | `diagnose_network` (`deep: true` adds MTU and a longer router test) | `agent network diagnose [--deep]` |
+| It works but is slow, laggy or unstable; how good is it? | `benchmark_network` (`speed_test: true` with consent) | `agent network benchmark [--speed] [--save N] [--compare N]` |
 | Why is Wi-Fi slow or dropping? Which channel? | `get_wifi_details` | `agent network wifi` |
 | What is using the network? What listens for connections? | `get_network_connections` | `agent network connections` |
 | Where are packets dropped? (with consent) | none | `agent network capture --consent` |
+
+## Slow or unstable, but working: benchmark
+
+When the network works but feels slow, laggy or unstable, `diagnose_network` finds nothing broken. Use `benchmark_network` instead. It measures step by step, never in parallel, so idle latency isn't polluted by load: the Wi-Fi link (band, channel, channel width, signal, link rate) and channel congestion; 30 pings each to the router and to 1.1.1.1 with jitter and loss; a 5-hop route; DNS times for the servers in use, the router, Cloudflare, Google and Quad9; and adapter error counters. It returns bottlenecks ranked by impact, each marked as fixable on this PC, on the router, or by the provider.
+
+- **Speed test:** `speed_test: true` adds download and upload speed and latency under load (bufferbloat, graded A+ to F), the usual cause of "speed tests are fine but calls and games lag". It uses up to a few hundred MB, so ask first.
+- **Report:** a short baseline with the exact numbers, then the ranked bottlenecks. Skip placebo tweaks (TCP auto-tuning, "network throttling" registry values, QoS reservations): none of them fix a measured bottleneck.
+- **Fixes on this PC** go through the network pack, for example the DNS order the benchmark suggests (`network.dns.servers.set`).
+- **Router fixes:** ask for the router model, or a screenshot or paste of its wireless settings page, before giving click-by-click steps. The usual ones, only where a measurement supports them:
+  - 5 GHz channel width 80 MHz (160 MHz only with few neighbours); 6 GHz 160 MHz.
+  - The least crowded channels from the scan: 2.4 GHz only 1, 6 or 11; 5 GHz the quieter of the 36-48 and 149-161 blocks.
+  - Wi-Fi 6 features (OFDMA, WMM) on; band steering or "Smart Connect" off if the PC keeps landing on 2.4 GHz or roaming drops.
+  - SQM or Smart Queue for bufferbloat, at about 90% of measured speeds.
+  - Unused guest networks off; for double NAT, the provider's modem-router in bridge mode or your router in access-point mode.
+  - For loss past the router: the modem's signal page (power levels, SNR, uncorrectable errors), then the provider.
+- **Before and after:** from the command line, `agent network benchmark --speed --save before`, change the settings, then `agent network benchmark --speed --compare before` prints a before/after table that ignores run-to-run noise. Through the tool, run it again with the same options and compare the two results in a table.
 
 ## Reading a diagnosis
 
