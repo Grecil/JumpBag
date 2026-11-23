@@ -10,7 +10,14 @@ description: Find the cause of blue screens (BSOD) - locate crash dumps, analyze
 - Analysis is read-only: reading dump files changes nothing. Dumps need administrator rights to read.
 - Installing WinDbg is an app install (Confirm tier; see the windows-apps skill): `winget install --id Microsoft.WinDbg --exact`.
 - Symbol downloads go to Microsoft's public symbol server. They contain no personal data.
-- Fixes (driver updates, rollbacks, BIOS updates) are changes; propose them. Driver actions arrive with the drivers pack (phase 5).
+- Fixes (driver updates, rollbacks, BIOS updates) are changes; propose them. Driver rollbacks go through the drivers pack (windows-drivers skill).
+
+## 0. Start with `get_crash_history`
+
+It lists blue screens and unexpected shutdowns from the event log, telling a real blue screen from power loss, a shutdown while asleep or hibernating, and a held power button. It also lists the dump files with the bug check read from each header (code, name, usual cause, parameters), and the live kernel reports Windows writes when a driver misbehaves without crashing, named after that driver. Often that's enough to explain the pattern; open a dump in WinDbg only when you need the exact driver behind a blue screen.
+
+- **Unexpected shutdowns with no bug check** aren't blue screens: power loss, a hard freeze, overheating, or a failing power supply. When they happen while asleep or hibernating, look at Fast Startup and hibernation (windows-power skill) and the drivers that fail to wake (often Wi-Fi, graphics or USB).
+- **Live kernel reports** (for example `UcmUcsiCx.sys`, the USB-C connector manager) mean Windows recovered; repeated ones point at that driver's or the firmware's update.
 
 ## 1. Find the dumps
 

@@ -4,9 +4,16 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 4 (network) done.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), and diagnose network problems and fix the common causes (phase 4). Phase 5 (repair and drivers) is next.
+> **Status: phase 5 (repair and drivers) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), and now repair Windows, explain crashes and roll drivers back (phase 5).
 
 ## What works today
+
+**Phase 5: repair and drivers** (in progress, [guide](docs/repair-and-drivers.md))
+
+- Read-only tools: `get_repair_status` (component store, SFC results, pending restarts, failed updates with codes explained), `get_crash_history` (blue screens told apart from power loss and sleep failures, dumps and live kernel reports decoded), `get_devices` (problem devices explained, driver ages, older and newer versions on the PC).
+- **repair** pack: DISM RestoreHealth, SFC, and a Windows Update cache reset with undo.
+- **drivers** pack: back up all drivers, and roll a device back to its previous driver with undo; network and graphics rollbacks have a dead-man's switch.
+- The **windows-drivers** skill, and the repair and blue-screen skills updated to use the new tools.
 
 **Phase 4: network** (done: four planted faults found and fixed in Windows Sandbox, [guide](docs/network.md))
 
@@ -72,6 +79,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-sysinternals](skill/windows-sysinternals/SKILL.md) | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck |
 | [windows-group-policy](skill/windows-group-policy/SKILL.md) | Why settings are managed or keep reverting |
 | [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
+| [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
 | [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
 | [windows-sandbox](skill/windows-sandbox/SKILL.md) | Testing files and tweaks in a disposable Windows |
 
@@ -119,6 +127,7 @@ Invoke-Pester -Path packs
 ## Documentation
 
 - [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
+- [Repair and drivers](docs/repair-and-drivers.md): repair status, crash history, devices, and the repair and drivers packs.
 - [Network](docs/network.md): the diagnosis ladder, the network tools and commands, the network pack, and packet capture with consent.
 - [Safety policy](docs/SAFETY.md): design principles, autonomy tiers, the Never list, the CI checklist.
 - [Pack authoring guide](docs/pack-authoring.md): how to write an action pack.

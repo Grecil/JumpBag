@@ -1,0 +1,34 @@
+---
+name: windows-drivers
+description: Find problem devices and outdated, broken or mismatched drivers on Windows, roll a device back to its previous driver with undo, back up drivers, and point to official updates. Use when a device shows a yellow mark or error code in Device Manager, something broke after a driver or Windows update (Wi-Fi drops, no sound, graphics glitches, Bluetooth gone), the user asks to update or roll back a driver, or before a clean install.
+---
+
+# Drivers
+
+## Rules
+
+- **Start with `get_devices`.** It lists problem devices with Device Manager's code explained, and for graphics, network, audio, Bluetooth, storage, camera and USB devices plus anything with a non-Microsoft driver: the installed driver and its age, older versions still on the PC (and which one a rollback would return to), and newer versions on disk but not in use. `windows_update: true` also searches Windows Update for driver updates (online, up to a minute).
+- **Official sources only** (Safety principle 7): Windows Update (Settings, Windows Update, Advanced options, Optional updates) or the PC or device maker's site. Never driver-updater tools or driver-download sites.
+- **Rollbacks go through the drivers pack**, which exports the current driver first so undo can reinstall it:
+  - `drivers.rollback`: audio, camera, Bluetooth, scanner, fingerprint and printer devices.
+  - `drivers.rollback-network`: Wi-Fi and Ethernet. The connection drops for a while, including this session's; if the router doesn't answer within 90 seconds afterwards, it reverts on its own.
+  - `drivers.rollback-display`: graphics. The screen goes black briefly; if no display works within 60 seconds afterwards, it reverts on its own. Refused when the only fallback is Windows' basic display driver.
+  All are Confirm tier: show `agent plan <action> device="<name>"`, get a yes, run with `--yes`. Use the device name exactly as `get_devices` shows it.
+- **Refused on purpose:** storage controllers, USB controllers and input devices. A bad driver there can stop Windows from booting or leave no keyboard; those need Device Manager and a restore point, by the user.
+- **Before risky driver work or a clean install:** `drivers.backup` exports every non-Microsoft driver to `%ProgramData%\Agent\driver-backups\all-<date>`.
+
+## Playbooks
+
+**"It broke after an update."** `get_devices`: find the device, check whether `older` has a version from the same maker and what `fallbackIfRemoved` is. If the problem began when the current driver arrived, propose the matching rollback action. After it, check the problem is gone; if not, `agent undo <id>`.
+
+**Yellow mark or error code.** Read the explained code. Code 28 (no driver): Windows Update's optional updates, or the maker's site. Code 43 or 10 (device reported a problem or won't start): a rollback if an older version exists, otherwise a newer driver from the maker, otherwise the hardware. Code 22 (disabled): ask whether it was disabled on purpose.
+
+**Old drivers.** `get_devices` flags graphics, network, audio and Bluetooth drivers three or more years old. Newer ones from Windows Update or the maker often fix drops, crashes and sleep problems. Laptops: prefer the PC maker's support page (it matches the exact model).
+
+**"A newer driver is on disk but not in use."** A restart usually switches to it. If not, Device Manager, the device, Update driver, Browse my computer, Let me pick, shows every version on the PC.
+
+**Blue screens naming a driver.** See the windows-bsod skill; a rollback of that driver is often the quickest test.
+
+## What rollback does
+
+Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\Agent\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
