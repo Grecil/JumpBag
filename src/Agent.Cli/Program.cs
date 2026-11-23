@@ -199,6 +199,8 @@ internal static class Cli
         writer.WriteLine("                                    Works offline; asks before every change.");
         writer.WriteLine("  agent network diagnose [--deep]   Check the network layer by layer and suggest fixes");
         writer.WriteLine("      [--text]                      (JSON, or readable text with --text).");
+        writer.WriteLine("  agent network benchmark [--speed] Measure Wi-Fi, latency, jitter, DNS and (with --speed)");
+        writer.WriteLine("      [--text] [--save N] [--compare N]  bufferbloat; rank bottlenecks; compare before/after.");
         writer.WriteLine("  agent network wifi [--no-scan]    Wi-Fi signal, channel congestion and disconnect history.");
         writer.WriteLine("      [--days N]");
         writer.WriteLine("  agent network connections         Connections and listening ports by process.");

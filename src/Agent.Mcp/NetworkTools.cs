@@ -15,6 +15,12 @@ public static class NetworkTools
         [Description("Also measure the largest unfragmented packet (MTU) and ping the router 10 times. Default false.")] bool deep = false) =>
         InsightJson.Serialize(NetworkDiagnoser.Run(deep));
 
+    [McpServerTool(Name = "benchmark_network", Title = "Benchmark the network", ReadOnly = true, Destructive = false, Idempotent = false, OpenWorld = true)]
+    [Description("Measures the network step by step, never in parallel: Wi-Fi link (band, channel, channel width, signal, link rate) and channel congestion with the least crowded 2.4 GHz channel and 5 GHz block, 30 pings each to the router and to 1.1.1.1 (and IPv6) with jitter and loss, a 5-hop route, DNS lookup times for the servers in use, the router, Cloudflare, Google and Quad9, and adapter error counters. With speed_test it also measures download and upload speed against Cloudflare and latency under load (bufferbloat, graded A+ to F); that uses up to a few hundred MB, so ask the user first. Returns the measurements and bottlenecks ranked by impact, each saying whether this PC, the router or the provider can fix it. Takes about 30 seconds, or a minute with the speed test. To compare before and after a change, run it again and compare the two results, or use 'agent network benchmark --save before' then '--compare before'.")]
+    public static string BenchmarkNetwork(
+        [Description("Also measure speed and latency under load (bufferbloat). Uses data; ask the user first. Default false.")] bool speed_test = false) =>
+        InsightJson.Serialize(NetworkBenchmarker.Run(speed_test));
+
     [McpServerTool(Name = "get_wifi_details", Title = "Wi-Fi details", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The Wi-Fi connection (signal, band, channel, standard, link rates, security), nearby access points per channel with congestion on yours and the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects and failed connections from the Wi-Fi event log with their reasons. Network names and hardware addresses are never collected. Scanning takes about 4 seconds; nearby networks need Windows' location setting for desktop apps.")]
     public static string GetWifiDetails(

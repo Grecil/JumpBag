@@ -10,7 +10,7 @@ internal static class NetworkCommands
     {
         if (args.Length == 0)
         {
-            stderr.WriteLine("Usage: agent network diagnose [--deep] [--text] | fix | wifi [--no-scan] [--days N] | connections [--top N] | capture [--seconds N] --consent");
+            stderr.WriteLine("Usage: agent network diagnose [--deep] [--text] | fix | benchmark [--speed] [--text] [--save N] [--compare N] | wifi [--no-scan] [--days N] | connections [--top N] | capture [--seconds N] --consent");
             return 2;
         }
 
@@ -34,6 +34,81 @@ internal static class NetworkCommands
                 else
                 {
                     stdout.WriteLine(InsightJson.Serialize(diagnosis, redact));
+                }
+
+                return 0;
+            }
+
+            case "benchmark":
+            {
+                var speed = false;
+                var text = false;
+                string? save = null;
+                string? compare = null;
+                for (var i = 0; i < options.Length; i++)
+                {
+                    if (options[i] == "--speed")
+                        speed = true;
+                    else if (options[i] == "--text")
+                        text = true;
+                    else if (options[i] == "--save" && i + 1 < options.Length)
+                        save = options[++i];
+                    else if (options[i] == "--compare" && i + 1 < options.Length)
+                        compare = options[++i];
+                    else
+                        return Unknown(options[i], stderr);
+                }
+
+                foreach (var name in new[] { save, compare }.OfType<string>())
+                {
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9_-]{1,40}$"))
+                    {
+                        stderr.WriteLine($"Benchmark names use letters, digits, - and _ only: {name}");
+                        return 2;
+                    }
+                }
+
+                NetworkBenchmark? before = null;
+                if (compare is not null)
+                {
+                    var path = BenchmarkPath(compare);
+                    if (!File.Exists(path))
+                    {
+                        stderr.WriteLine($"No saved benchmark named '{compare}'. Save one first with --save {compare}.");
+                        return 2;
+                    }
+
+                    before = System.Text.Json.JsonSerializer.Deserialize<NetworkBenchmark>(File.ReadAllText(path), InsightJson.Options);
+                }
+
+                stderr.WriteLine(speed
+                    ? "Measuring step by step (about a minute), including a download and upload test with Cloudflare."
+                    : "Measuring step by step (about 30 seconds). Add --speed to also test speed and latency under load.");
+                var result = NetworkBenchmarker.Run(speed);
+                var json = InsightJson.Serialize(result, redact);
+                if (save is not null)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(BenchmarkPath(save))!);
+                    File.WriteAllText(BenchmarkPath(save), json);
+                    stderr.WriteLine($"Saved as '{save}'. After changing something, run: agent network benchmark{(speed ? " --speed" : "")} --compare {save}");
+                }
+
+                if (text || before is not null)
+                {
+                    var writer = new StringWriter();
+                    NetworkBenchmarker.WriteText(result, writer);
+                    if (before is not null)
+                    {
+                        writer.WriteLine();
+                        writer.WriteLine($"Compared with '{compare}' ({before.CollectedAt:yyyy-MM-dd HH:mm}):");
+                        NetworkBenchmarker.WriteComparison(NetworkBenchmarker.Compare(before, result), writer);
+                    }
+
+                    stdout.Write(redact ? Redactor.ForCurrentUser.Apply(writer.ToString()) : writer.ToString());
+                }
+                else
+                {
+                    stdout.WriteLine(json);
                 }
 
                 return 0;
@@ -143,6 +218,9 @@ internal static class NetworkCommands
                 return Unknown(args[0], stderr);
         }
     }
+
+    private static string BenchmarkPath(string name) =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Agent", "benchmarks", $"{name}.json");
 
     private static int Unknown(string option, TextWriter stderr)
     {

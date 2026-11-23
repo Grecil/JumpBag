@@ -16,7 +16,11 @@ public sealed record WifiLink(
     string Standard,
     double ReceiveMbps,
     double TransmitMbps,
-    string Security);
+    string Security)
+{
+    /// <summary>The access point's channel width (20, 40, 80, 160 MHz), read from its beacon.</summary>
+    public int? ChannelWidthMhz { get; init; }
+}
 
 /// <summary>Networks heard on one channel. Counted by access point; names are not collected.</summary>
 public sealed record ChannelLoad(string Band, int Channel, int AccessPoints, int StrongestRssiDbm, bool Yours);
@@ -48,7 +52,7 @@ public sealed record WifiReport
 /// <summary>Reads Wi-Fi state through the Native Wifi API and the WLAN event log. Read-only, apart from asking the adapter to scan.</summary>
 public static class WifiCollector
 {
-    private sealed record Bss(string SsidKey, string BssidKey, int RssiDbm, int FrequencyMhz);
+    private sealed record Bss(string SsidKey, string BssidKey, int RssiDbm, int FrequencyMhz, int? WidthMhz);
 
     /// <summary>The current connection only: fast, no scan. Null when no Wi-Fi adapter is connected.</summary>
     public static WifiLink? CurrentLink(List<string>? notes = null)
@@ -117,7 +121,7 @@ public static class WifiCollector
 
         // The connected access point's frequency gives the band exactly; channel numbers repeat across bands.
         if (link is not null && networks.FirstOrDefault(n => n.BssidKey == ownBssid) is { } own)
-            link = link with { Band = Band(own.FrequencyMhz), Channel = Channel(own.FrequencyMhz) };
+            link = link with { Band = Band(own.FrequencyMhz), Channel = Channel(own.FrequencyMhz), ChannelWidthMhz = own.WidthMhz };
 
         var channels = nearby ? ChannelLoads(networks, ownSsid) : [];
         var competing = link is { Band: { } band, Channel: { } channel } && nearby && networks.Count > 0
@@ -248,11 +252,15 @@ public static class WifiCollector
                 var entry = list + 8 + (i * WlanNative.BssEntrySize);
                 var ssidLength = Math.Clamp(Marshal.ReadInt32(entry, 0), 0, 32);
                 var frequencyKhz = (uint)Marshal.ReadInt32(entry, 92);
+                var ieOffset = Marshal.ReadInt32(entry, 352);
+                var ieSize = Marshal.ReadInt32(entry, 356);
+                var elements = ieOffset > 0 && ieSize is > 0 and < 4096 ? WlanNative.ReadBytes(entry, ieOffset, ieSize) : [];
                 result.Add(new Bss(
                     Convert.ToHexString(WlanNative.ReadBytes(entry, 4, ssidLength)),
                     Convert.ToHexString(WlanNative.ReadBytes(entry, 40, 6)),
                     Marshal.ReadInt32(entry, 56),
-                    (int)(frequencyKhz / 1000)));
+                    (int)(frequencyKhz / 1000),
+                    ChannelWidth(elements)));
             }
         }
         finally
@@ -264,6 +272,41 @@ public static class WifiCollector
     }
 
     // ----- channels -----
+
+    /// <summary>
+    /// The channel width an access point announces in its beacon: HT Operation (2.4 and 5 GHz, 20 or 40 MHz),
+    /// VHT Operation (5 GHz, 80 or 160), and HE Operation's 6 GHz information. Null when none is present.
+    /// </summary>
+    internal static int? ChannelWidth(ReadOnlySpan<byte> elements)
+    {
+        int? ht = null, vht = null, sixGhz = null;
+        for (var i = 0; i + 2 <= elements.Length;)
+        {
+            int id = elements[i], length = elements[i + 1];
+            if (i + 2 + length > elements.Length)
+                break;
+            var body = elements.Slice(i + 2, length);
+            i += 2 + length;
+
+            switch (id)
+            {
+                case 61 when body.Length >= 2: // HT Operation: secondary channel offset and STA channel width
+                    ht = (body[1] & 0x03) != 0 && (body[1] & 0x04) != 0 ? 40 : 20;
+                    break;
+                case 192 when body.Length >= 3: // VHT Operation: 0 = use HT, 1 = 80 (160 when segment 1 is set), 2 and 3 = 160
+                    vht = body[0] switch { 0 => null, 1 => body[2] != 0 ? 160 : 80, _ => 160 };
+                    break;
+                case 255 when body.Length >= 7 && body[0] == 36: // HE Operation
+                    var parameters = body[1] | (body[2] << 8) | (body[3] << 16);
+                    var offset = 7 + ((parameters & (1 << 14)) != 0 ? 3 : 0) + ((parameters & (1 << 15)) != 0 ? 1 : 0);
+                    if ((parameters & (1 << 17)) != 0 && body.Length >= offset + 2)
+                        sixGhz = (body[offset + 1] & 0x03) switch { 0 => 20, 1 => 40, 2 => 80, _ => 160 };
+                    break;
+            }
+        }
+
+        return sixGhz ?? vht ?? ht;
+    }
 
     internal static string? Band(int frequencyMhz) => frequencyMhz switch
     {
