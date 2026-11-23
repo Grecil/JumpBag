@@ -37,6 +37,38 @@ internal static class Cli
             case ["network", .. var rest]:
                 return NetworkCommands.Run(rest, stdout, stderr);
 
+            case ["crashes", .. var rest]:
+            {
+                var crashDays = 90;
+                for (var i = 0; i < rest.Length; i++)
+                {
+                    if (rest[i] == "--days" && i + 1 < rest.Length && int.TryParse(rest[i + 1], out var d))
+                        (crashDays, i) = (Math.Clamp(d, 1, 365), i + 1);
+                    else if (rest[i] != "--no-redact")
+                    {
+                        stderr.WriteLine($"Unknown crashes option: {rest[i]}");
+                        return 2;
+                    }
+                }
+
+                stdout.WriteLine(InsightJson.Serialize(CrashCollector.Collect(crashDays), !rest.Contains("--no-redact")));
+                return 0;
+            }
+
+            case ["repair-status", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
+            case ["devices", .. var rest]:
+                if (rest.FirstOrDefault(o => o is not ("--windows-update" or "--no-redact")) is { } unknownDevicesOption)
+                {
+                    stderr.WriteLine($"Unknown devices option: {unknownDevicesOption}");
+                    return 2;
+                }
+
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Devices.DevicesCollector.Collect(rest.Contains("--windows-update")), !rest.Contains("--no-redact")));
+                return 0;
+
             default:
                 stderr.WriteLine($"Unknown command: {string.Join(' ', args)}");
                 stderr.WriteLine();
@@ -207,6 +239,10 @@ internal static class Cli
         writer.WriteLine("      [--top N]                     Network commands send test traffic but change nothing.");
         writer.WriteLine("  agent network capture --consent   Count packets and drops per network component with");
         writer.WriteLine("      [--seconds N]                 Packet Monitor (admin). No packet contents are kept.");
+        writer.WriteLine("  agent crashes [--days N]          Blue screens, unexpected shutdowns and crash dumps. Read-only.");
+        writer.WriteLine("  agent repair-status               Component store, SFC results, pending restarts, update failures.");
+        writer.WriteLine("  agent devices [--windows-update]  Problem devices and drivers, with older and newer versions");
+        writer.WriteLine("                                    in the driver store. Read-only.");
         writer.WriteLine("  agent actions                     List the actions in valid packs.");
         writer.WriteLine("  agent plan <action> [name=value]  Show what an action would do. Changes nothing.");
         writer.WriteLine("  agent run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");

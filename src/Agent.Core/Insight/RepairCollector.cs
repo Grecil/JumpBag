@@ -1,0 +1,288 @@
+using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Xml.Linq;
+using Microsoft.Win32;
+
+namespace Agent.Core.Insight;
+
+public sealed record UpdateFailure(DateTimeOffset Time, string Update, string Code, string? Meaning);
+
+public sealed record SystemFileScan(int RepairedFiles, int UnrepairableFiles, DateTimeOffset? LastProblem, List<string> UnrepairableExamples);
+
+public sealed record RepairReport
+{
+    /// <summary>healthy, repairable or not repairable (DISM /CheckHealth); null without administrator rights.</summary>
+    public string? ComponentStore { get; init; }
+
+    public SystemFileScan? SystemFiles { get; init; }
+    public bool RestartPending { get; init; }
+    public List<string> RestartReasons { get; init; } = [];
+    public Dictionary<string, string> UpdateServices { get; init; } = [];
+    public List<UpdateFailure> UpdateFailures { get; init; } = [];
+    public double? UpdateCacheGb { get; init; }
+    public List<string> Findings { get; init; } = [];
+    public List<string> Notes { get; init; } = [];
+}
+
+/// <summary>
+/// Whether Windows needs repair: component store health, system files SFC couldn't repair, pending restarts,
+/// Windows Update failures with their codes explained, and the update services. Read-only.
+/// </summary>
+public static class RepairCollector
+{
+    private static readonly string[] UpdateServiceNames = ["wuauserv", "BITS", "CryptSvc", "TrustedInstaller", "UsoSvc"];
+
+    public static RepairReport Collect(int days = 60)
+    {
+        var notes = new List<string>();
+        var store = Elevation.IsElevated() ? ComponentStoreHealth(notes) : null;
+        if (store is null && !Elevation.IsElevated())
+            notes.Add("Component store health needs administrator rights.");
+
+        var reasons = RestartReasons();
+        var services = Wmi.Query(Wmi.Cimv2, $"SELECT Name, StartMode, State FROM Win32_Service WHERE {string.Join(" OR ", UpdateServiceNames.Select(n => $"Name = '{n}'"))}", notes, "Update services")
+            .ToDictionary(s => Wmi.Str(s, "Name") ?? "", s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}", StringComparer.OrdinalIgnoreCase);
+        var failures = UpdateFailures(days, notes);
+        var files = SystemFiles(notes);
+        var cache = FolderGb(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download"));
+
+        return new RepairReport
+        {
+            ComponentStore = store,
+            SystemFiles = files,
+            RestartPending = reasons.Count > 0,
+            RestartReasons = reasons,
+            UpdateServices = services,
+            UpdateFailures = failures,
+            UpdateCacheGb = cache,
+            Findings = Findings(store, files, reasons, services, failures, cache),
+            Notes = notes,
+        };
+    }
+
+    // ----- DISM API (locale-independent, unlike dism.exe's output) -----
+
+    private const string OnlineImage = "DISM_{53BFAE52-B167-4E2F-A258-0A37B57FF845}";
+    private static readonly Lock DismLock = new();
+
+    [DllImport("dismapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int DismInitialize(int logLevel, string? logFilePath, string? scratchDirectory);
+
+    [DllImport("dismapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int DismOpenSession(string imagePath, string? windowsDirectory, string? systemDrive, out uint session);
+
+    [DllImport("dismapi.dll")]
+    private static extern int DismCheckImageHealth(uint session, [MarshalAs(UnmanagedType.Bool)] bool scanImage, IntPtr cancelEvent, IntPtr progress, IntPtr userData, out int health);
+
+    [DllImport("dismapi.dll")]
+    private static extern int DismCloseSession(uint session);
+
+    [DllImport("dismapi.dll")]
+    private static extern int DismShutdown();
+
+    /// <summary>The quick check (DISM /CheckHealth): reads the corruption flags servicing has recorded. It doesn't scan.</summary>
+    private static string? ComponentStoreHealth(List<string> notes)
+    {
+        lock (DismLock)
+        {
+            try
+            {
+                if (DismInitialize(0, null, null) < 0)
+                    return null;
+                try
+                {
+                    if (DismOpenSession(OnlineImage, null, null, out var session) < 0)
+                        return null;
+                    try
+                    {
+                        return DismCheckImageHealth(session, false, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out var health) < 0
+                            ? null
+                            : health switch { 0 => "healthy", 1 => "repairable", _ => "not repairable" };
+                    }
+                    finally
+                    {
+                        DismCloseSession(session);
+                    }
+                }
+                finally
+                {
+                    DismShutdown();
+                }
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+            {
+                notes.Add("The DISM API isn't available on this Windows.");
+                return null;
+            }
+        }
+    }
+
+    // ----- restarts, services, updates -----
+
+    internal static List<string> RestartReasons()
+    {
+        var reasons = new List<string>();
+        if (Reg.Open(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending") is { } cbs)
+        {
+            cbs.Dispose();
+            reasons.Add("Windows servicing (an update or feature change) is waiting for a restart");
+        }
+
+        if (Reg.Open(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired") is { } wu)
+        {
+            wu.Dispose();
+            reasons.Add("Windows Update installed updates that need a restart");
+        }
+
+        if (Reg.Get(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") is string[] { Length: > 0 })
+            reasons.Add("files are waiting to be replaced at the next restart");
+        return reasons;
+    }
+
+    private static List<UpdateFailure> UpdateFailures(int days, List<string> notes)
+    {
+        var result = new List<UpdateFailure>();
+        var ms = ((long)TimeSpan.FromDays(days).TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+        try
+        {
+            using var reader = new EventLogReader(new EventLogQuery("Microsoft-Windows-WindowsUpdateClient/Operational", PathType.LogName,
+                $"*[System[EventID=20 and TimeCreated[timediff(@SystemTime) <= {ms}]]]"));
+            for (var record = reader.ReadEvent(); record is not null; record = reader.ReadEvent())
+            {
+                using (record)
+                {
+                    var data = XDocument.Parse(record.ToXml()).Descendants().Where(e => e.Name.LocalName == "Data")
+                        .ToDictionary(e => (string?)e.Attribute("Name") ?? "", e => e.Value, StringComparer.OrdinalIgnoreCase);
+                    var code = data.GetValueOrDefault("errorCode") ?? "";
+                    result.Add(new UpdateFailure(record.TimeCreated is { } t ? new DateTimeOffset(t) : DateTimeOffset.MinValue,
+                        data.GetValueOrDefault("updateTitle") ?? "an update", code, UpdateErrorMeaning(code)));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException)
+        {
+            notes.Add("The Windows Update event log could not be read.");
+        }
+
+        return result.OrderByDescending(f => f.Time).ToList();
+    }
+
+    /// <summary>Common Windows Update error codes, and what fixes them.</summary>
+    internal static string? UpdateErrorMeaning(string code) => code.Trim().ToUpperInvariant() switch
+    {
+        "0X80070002" or "0X80070003" => "files the update needs are missing: reset the Windows Update cache",
+        "0X8007000D" or "0X8024200D" or "0X80246007" => "the download is damaged or incomplete: reset the Windows Update cache",
+        "0X80073712" or "0X80073701" or "0X800F0831" or "0X800F081F" => "the component store is damaged or missing files: run DISM RestoreHealth, then SFC",
+        "0X800F0922" => "it couldn't finish: often a VPN or proxy, or the System Reserved partition is too small",
+        "0X80070643" => "the installer failed; for some security updates the recovery partition is too small",
+        "0X80070070" or "0X80070008" => "not enough disk space",
+        "0X80070005" => "access was denied: security software may be blocking it",
+        "0X80070020" => "a file was in use, often by security software",
+        "0X8024402C" or "0X80072EE2" or "0X80072EFD" or "0X8024401C" or "0X80244022" or "0X80072F8F" => "Windows Update couldn't reach Microsoft's servers: the network, a proxy, a VPN, or the clock",
+        "0X800705B4" => "it timed out",
+        "0XC1900101" => "a driver blocked the upgrade: update drivers (especially storage, graphics and Wi-Fi) and unplug extra devices",
+        "0X80240FFF" => "the update doesn't apply or is blocked by a policy",
+        _ => null,
+    };
+
+    private static SystemFileScan? SystemFiles(List<string> notes)
+    {
+        var log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Logs", "CBS", "CBS.log");
+        try
+        {
+            using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            return ParseCbs(ReadLines(reader));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            notes.Add("The CBS log (system file checks) could not be read.");
+            return null;
+        }
+
+        static IEnumerable<string> ReadLines(StreamReader reader)
+        {
+            for (var line = reader.ReadLine(); line is not null; line = reader.ReadLine())
+                yield return line;
+        }
+    }
+
+    /// <summary>SFC and servicing write "[SR]" lines to CBS.log; it is written in English whatever the display language.</summary>
+    internal static SystemFileScan ParseCbs(IEnumerable<string> lines)
+    {
+        int repaired = 0, unrepaired = 0;
+        DateTimeOffset? last = null;
+        var examples = new List<string>();
+        foreach (var line in lines.Where(l => l.Contains("[SR]", StringComparison.Ordinal)))
+        {
+            var cannot = line.Contains("Cannot repair member file", StringComparison.Ordinal);
+            var fixedFile = line.Contains("Repaired file", StringComparison.Ordinal) || line.Contains("Repairing corrupted file", StringComparison.Ordinal);
+            if (!cannot && !fixedFile)
+                continue;
+
+            if (cannot)
+            {
+                unrepaired++;
+                if (examples.Count < 5 && line.IndexOf("[l:", StringComparison.Ordinal) is var at and >= 0)
+                    examples.Add(line[at..Math.Min(line.Length, at + 120)]);
+            }
+            else
+            {
+                repaired++;
+            }
+
+            if (line.Length >= 19 && DateTime.TryParseExact(line[..19], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var time))
+                last = new DateTimeOffset(time);
+        }
+
+        return new SystemFileScan(repaired, unrepaired, last, examples);
+    }
+
+    private static double? FolderGb(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder))
+                return null;
+            long total = 0;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+                total += new FileInfo(file).Length;
+            return Math.Round(total / 1e9, 2);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static List<string> Findings(string? store, SystemFileScan? files, List<string> restart, Dictionary<string, string> services, List<UpdateFailure> failures, double? cacheGb)
+    {
+        var findings = new List<string>();
+        if (store is "repairable")
+            findings.Add("The component store (the source Windows repairs itself from) is damaged but repairable: run repair.dism-restorehealth, then repair.sfc.");
+        else if (store is "not repairable")
+            findings.Add("The component store is damaged beyond DISM's repair: an in-place upgrade (reinstall keeping files and apps) is the fix.");
+
+        if (files is { UnrepairableFiles: > 0 })
+            findings.Add($"SFC found {files.UnrepairableFiles} system file(s) it couldn't repair (last on {files.LastProblem:yyyy-MM-dd}): run DISM RestoreHealth first, then SFC again.");
+        else if (files is { RepairedFiles: > 0 })
+            findings.Add($"SFC repaired {files.RepairedFiles} system file(s) (last on {files.LastProblem:yyyy-MM-dd}).");
+
+        if (restart.Count > 0)
+            findings.Add($"A restart is pending: {string.Join("; ", restart)}. Restart before repairing or updating anything else.");
+
+        foreach (var (name, state) in services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
+            findings.Add($"The {name} service is disabled, so Windows Update can't work. \"Debloat\" or \"privacy\" tools often do this.");
+
+        foreach (var group in failures.GroupBy(f => f.Code).OrderByDescending(g => g.Count()))
+        {
+            var f = group.First();
+            findings.Add($"{group.Count()} update installation(s) failed with {f.Code} (last: {f.Update}, {f.Time:yyyy-MM-dd}){(f.Meaning is null ? "." : $": {f.Meaning}.")}");
+        }
+
+        if (cacheGb > 5)
+            findings.Add($"The Windows Update download cache holds {cacheGb:0.#} GB.");
+        return findings;
+    }
+}
