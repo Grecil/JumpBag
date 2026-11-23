@@ -1,0 +1,27 @@
+id: printers.queue.clear
+version: 1.0.0
+title: Clear a stuck print queue
+description: >-
+  Removes every job from one printer's queue, or from all printers when none is named, and
+  restarts the print spooler if a job won't go. Use it when a stuck job blocks everything behind
+  it. The removed documents have to be printed again.
+
+tier: confirm
+irreversible: true
+irreversible_reason: Removed print jobs can't be put back; the documents have to be printed again.
+elevation: required
+reboot: none
+applies: immediately
+touches: [services]
+commands: [Get-Printer, Get-PrintJob, Remove-PrintJob, Restart-Service, Start-Sleep, ForEach-Object]
+
+params:
+  printer:
+    type: string
+    required: false
+    max_length: 256
+
+apply: printers.ps1#ClearQueue
+
+verify:
+  - script: printers.ps1#TestQueueEmpty

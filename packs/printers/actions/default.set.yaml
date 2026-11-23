@@ -1,0 +1,32 @@
+id: printers.default.set
+version: 1.0.0
+title: Set the default printer
+description: >-
+  Makes a printer the default for this user, and turns off "Let Windows manage my default
+  printer" so it stays that way. Undo restores the previous default and that setting.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry, shell]
+commands: [Get-Printer, Get-CimInstance, Invoke-CimMethod, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty]
+
+params:
+  printer:
+    type: string
+    required: true
+    max_length: 256
+
+preconditions:
+  - script: printers.ps1#CanSetDefault
+
+capture:
+  - script: printers.ps1#GetDefaultPrinter
+
+apply: printers.ps1#SetDefault
+
+verify:
+  - script: printers.ps1#TestDefault
+
+rollback: printers.ps1#RestoreDefault

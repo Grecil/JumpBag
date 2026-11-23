@@ -16,4 +16,8 @@ public static class PeripheralTools
     [McpServerTool(Name = "get_audio_devices", Title = "Audio devices", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Playback and recording devices with their state (active, disabled, unplugged), the default device most apps use, and the default for calls (communications). Flags no usable device, and calls going to a different device than other apps.")]
     public static string GetAudioDevices() => InsightJson.Serialize(AudioCollector.Collect());
+
+    [McpServerTool(Name = "get_printers", Title = "Printers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Printers with status, the default, whether Windows manages the default itself, queued and stuck jobs per printer (document names aren't collected), and the print spooler's state. Flags stuck jobs, printers set to work offline, a stopped spooler and no default printer.")]
+    public static string GetPrinters() => InsightJson.Serialize(PrinterCollector.Collect());
 }
