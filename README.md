@@ -4,9 +4,15 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 5 (repair and drivers) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), and now repair Windows, explain crashes and roll drivers back (phase 5).
+> **Status: phase 6 (WSL, VMs and developer) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), and now fix WSL and virtualization problems (phase 6).
 
 ## What works today
+
+**Phase 6: WSL, VMs and developer** (in progress, [guide](docs/wsl.md))
+
+- `get_wsl_status` and `agent wsl [--error <text>]`, read-only and without starting WSL: firmware virtualization, the hypervisor and what keeps it on, the features WSL needs, each distro (version, disk size, a missing or compressed disk), `.wslconfig` mistakes WSL ignores silently, Docker's data disk, and VirtualBox, VMware and Android emulators that clash with Hyper-V. Pass an error code or message to get its meaning, causes and fixes, checked against this PC.
+- **wsl** pack: change or reset `.wslconfig` settings with exact undo, set the default distro, move a distro to another drive and back, turn virtualization features on or off, stop or update WSL, and remove a distro whose disk is already gone. Packs reach `wsl.exe` only through a cmdlet that runs fixed management operations, never Linux commands.
+- The **windows-wsl** skill.
 
 **Phase 5: repair and drivers** (in progress, [guide](docs/repair-and-drivers.md))
 
@@ -82,6 +88,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
 | [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
 | [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
+| [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
 | [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
 | [windows-sandbox](skill/windows-sandbox/SKILL.md) | Testing files and tweaks in a disposable Windows |
 
@@ -131,6 +138,7 @@ Invoke-Pester -Path packs
 - [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
 - [Repair and drivers](docs/repair-and-drivers.md): repair status, crash history, devices, and the repair and drivers packs.
 - [Network](docs/network.md): the diagnosis ladder, the network tools and commands, the network pack, and packet capture with consent.
+- [WSL and virtualization](docs/wsl.md): `get_wsl_status`, the wsl pack, and why packs can't run `wsl.exe` directly.
 - [Displays, audio and printers](docs/peripherals.md): the peripheral tools, and the display, audio and printers packs.
 - [Demand](docs/demand.md): what people ask most about Windows, and how it set the order of the phases.
 - [Safety policy](docs/SAFETY.md): design principles, autonomy tiers, the Never list, the CI checklist.

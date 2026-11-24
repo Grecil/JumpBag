@@ -59,12 +59,16 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | List | Built-in names |
 | --- | --- |
 | `preconditions` | `adapter_exists`, `os_build_at_least`, `registry_key_exists`, `service_exists`, `wsl_distro_exists` |
-| `capture` | `adapter_settings`, `appx_package`, `dns_servers`, `driver_package`, `file`, `registry_key`, `registry_value`, `scheduled_task`, `service_state`, `wsl_config`, `wsl_distro` |
-| `verify` | `appx_package_absent`, `dns_answers`, `dns_servers_equal`, `driver_version_is`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is` |
+| `capture` | `adapter_settings`, `appx_package`, `dns_servers`, `driver_package`, `file`, `registry_key`, `registry_value`, `scheduled_task`, `service_state`, `windows_feature`, `wsl_config`, `wsl_distro` |
+| `verify` | `appx_package_absent`, `dns_answers`, `dns_servers_equal`, `driver_version_is`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is`, `windows_feature_is`, `wsl_config_is` |
 
 The names are reserved in phase 0 and implemented as phases need them; `agent pack validate` reports any that a pack uses before they exist. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
 
 For network changes: `dns_servers` captures the DNS servers fixed on an adapter (`adapter: $adapter`; an empty list means automatic), `dns_servers_equal` checks them (`servers: []` for automatic), and `dns_answers` passes when a DNS server in use answers a query sent to it directly, so Windows' cache can't hide a broken server.
+
+For WSL: `wsl_distro_exists` and `wsl_distro` take `name`; `windows_feature` (`name`) captures an optional feature's state through the DISM API and `windows_feature_is` (`name`, `state: on|off`) counts a change waiting for a restart as done. `.wslconfig` changes use the declarative `set_wsl_config` block (`key`, and `value` or nothing to remove the setting) with `applies: wsl-restart`; the core saves the file and restores it exactly.
+
+`wsl.exe` can't be listed in `commands`: like a shell, it can run anything (inside Linux). Scripts call the engine's `Invoke-WslManagement -Operation Shutdown|Terminate|SetDefault|Move|Unregister|Update [-Distro <name>] [-Location <folder>]` instead, listed in `commands` like any cmdlet.
 
 Scripts can call the cmdlets of Windows' DnsClient, NetTCPIP, NetAdapter and NetSecurity modules (for example `Set-DnsClientServerAddress` or `Get-NetFirewallRule`) when the action lists them in `commands`. Those modules can't load in ConstrainedLanguage, so the engine imports them from System32 by full path before running the pack script, which stays constrained.
 
