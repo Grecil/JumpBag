@@ -70,6 +70,8 @@ For WSL: `wsl_distro_exists` and `wsl_distro` take `name`; `windows_feature` (`n
 
 `wsl.exe` can't be listed in `commands`: like a shell, it can run anything (inside Linux). Scripts call the engine's `Invoke-WslManagement -Operation Shutdown|Terminate|SetDefault|Move|Unregister|Update [-Distro <name>] [-Location <folder>]` instead, listed in `commands` like any cmdlet.
 
+PATH is edited with the engine's `Edit-PathVariable -Scope user|machine -Operation Dedupe|Remove|Add|Restore [-Entry <folder>] [-Position start|end] [-Test]`. Registry cmdlets would expand `%variables%` into the stored value; the cmdlet keeps them, never removes Windows' own folders, and `-Test` answers whether there's anything left to do (for verify steps). Capture the value with `registry_value` and restore it with `-Operation Restore -Value $Captured.value -Existed:$Captured.valueExists`.
+
 Scripts can call the cmdlets of Windows' DnsClient, NetTCPIP, NetAdapter and NetSecurity modules (for example `Set-DnsClientServerAddress` or `Get-NetFirewallRule`) when the action lists them in `commands`. Those modules can't load in ConstrainedLanguage, so the engine imports them from System32 by full path before running the pack script, which stays constrained.
 
 Use `$name` to refer to a parameter, for example `value: $value`. Inside a longer string, use `${name}`, for example `path: 'HKCU:\...\StartupApproved\${list}'`.

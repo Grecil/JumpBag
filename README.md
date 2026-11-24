@@ -13,6 +13,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - `get_wsl_status` and `agent wsl [--error <text>]`, read-only and without starting WSL: firmware virtualization, the hypervisor and what keeps it on, the features WSL needs, each distro (version, disk size, a missing or compressed disk), `.wslconfig` mistakes WSL ignores silently, Docker's data disk, and VirtualBox, VMware and Android emulators that clash with Hyper-V. Pass an error code or message to get its meaning, causes and fixes, checked against this PC.
 - **wsl** pack: change or reset `.wslconfig` settings with exact undo, set the default distro, move a distro to another drive and back, turn virtualization features on or off, stop or update WSL, and remove a distro whose disk is already gone. Packs reach `wsl.exe` only through a cmdlet that runs fixed management operations, never Linux commands.
 - The **windows-wsl** skill.
+- Developer setup ([guide](docs/dev.md)): `get_dev_environment` and `agent dev` show every PATH entry, which copy of python, node, java, git and other tools runs and what it hides, Store placeholders, package managers, the NVIDIA GPU with its CUDA support (on Windows and for WSL), long paths, Developer Mode and Dev Drives. The **dev** pack removes PATH repeats and dead entries or puts a folder first, with exact undo, and turns on long paths and Developer Mode. The **windows-dev** skill covers PATH, CUDA for PyTorch, and Dev Drive.
 
 **Phase 5: repair and drivers** (in progress, [guide](docs/repair-and-drivers.md))
 
@@ -88,6 +89,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
 | [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
 | [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
+| [windows-dev](skill/windows-dev/SKILL.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
 | [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
 | [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
 | [windows-sandbox](skill/windows-sandbox/SKILL.md) | Testing files and tweaks in a disposable Windows |
@@ -138,6 +140,7 @@ Invoke-Pester -Path packs
 - [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
 - [Repair and drivers](docs/repair-and-drivers.md): repair status, crash history, devices, and the repair and drivers packs.
 - [Network](docs/network.md): the diagnosis ladder, the network tools and commands, the network pack, and packet capture with consent.
+- [Developer setup](docs/dev.md): `get_dev_environment`, the dev pack, and why PATH edits use an engine cmdlet.
 - [WSL and virtualization](docs/wsl.md): `get_wsl_status`, the wsl pack, and why packs can't run `wsl.exe` directly.
 - [Displays, audio and printers](docs/peripherals.md): the peripheral tools, and the display, audio and printers packs.
 - [Demand](docs/demand.md): what people ask most about Windows, and how it set the order of the phases.
