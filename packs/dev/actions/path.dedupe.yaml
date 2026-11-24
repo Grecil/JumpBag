@@ -1,0 +1,26 @@
+id: dev.path.dedupe
+version: 1.0.0
+title: Remove repeated folders from your PATH
+description: >-
+  Removes folders your user PATH lists more than once, or that the machine PATH already has, keeping
+  the first of each. What runs doesn't change: Windows already used the first copy. Undo puts the
+  exact previous value back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Edit-PathVariable]
+
+capture:
+  - registry_value:
+      path: 'HKCU:\Environment'
+      name: Path
+
+apply: dev.ps1#DedupeUser
+
+verify:
+  - script: dev.ps1#TestUserDeduped
+
+rollback: dev.ps1#RestoreUserPath

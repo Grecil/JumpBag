@@ -1,0 +1,26 @@
+id: dev.path.dedupe-machine
+version: 1.0.0
+title: Remove repeated folders from the system PATH
+description: >-
+  Removes folders the machine (all users) PATH lists more than once, such as C:\Windows\system32 next
+  to C:\WINDOWS\system32, keeping the first of each. What runs doesn't change. Undo puts the exact
+  previous value back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Edit-PathVariable]
+
+capture:
+  - registry_value:
+      path: 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+      name: Path
+
+apply: dev.ps1#DedupeMachine
+
+verify:
+  - script: dev.ps1#TestMachineDeduped
+
+rollback: dev.ps1#RestoreMachinePath

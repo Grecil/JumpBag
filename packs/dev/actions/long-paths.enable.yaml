@@ -1,0 +1,18 @@
+id: dev.long-paths.enable
+version: 1.0.0
+title: Turn on long paths
+description: >-
+  Lets programs that support it use paths longer than 260 characters, which deep node_modules folders
+  and some Python packages need. Programs pick it up when they next start. Undo turns it back off.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+    name: 'LongPathsEnabled'
+    type: DWord
+    value: '1'

@@ -26,6 +26,7 @@ public sealed class ScriptSession : IDisposable
 
         // Engine-provided cmdlets; a script still has to list them in its manifest's commands to call them.
         state.Commands.Add(new SessionStateCmdletEntry("Invoke-WslManagement", typeof(WslManagementCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Edit-PathVariable", typeof(PathVariableCommand), null));
         runspace = RunspaceFactory.CreateRunspace(state);
         runspace.Open();
         runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;

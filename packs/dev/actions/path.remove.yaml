@@ -1,0 +1,31 @@
+id: dev.path.remove
+version: 1.0.0
+title: Remove a folder from your PATH
+description: >-
+  Removes one folder from your user PATH, for example one an uninstalled program left behind, or a
+  tool copy you don't want found. Undo puts the exact previous value back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Edit-PathVariable]
+
+params:
+  entry:
+    type: string
+    required: true
+    max_length: 260
+
+capture:
+  - registry_value:
+      path: 'HKCU:\Environment'
+      name: Path
+
+apply: dev.ps1#RemoveUser
+
+verify:
+  - script: dev.ps1#TestUserRemoved
+
+rollback: dev.ps1#RestoreUserPath

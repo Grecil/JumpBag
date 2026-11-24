@@ -1,0 +1,10 @@
+name: dev
+version: 0.1.0
+title: Developer setup
+description: >-
+  Tidy PATH (remove repeats, remove one folder, put a folder first) with exact undo, and turn on long
+  paths and Developer Mode. PATH is edited as stored, so %variables% stay variables, and Windows' own
+  folders are never removed, only their repeats.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

@@ -1,0 +1,36 @@
+id: dev.path.add
+version: 1.0.0
+title: Add a folder to your PATH, or move it first
+description: >-
+  Adds an existing folder to your user PATH, at the end or at the start. At the start, its programs
+  win over other copies in your user PATH, for example to pick one Python or Node over another (the
+  machine PATH still comes first). A folder already listed is moved. Undo puts the exact previous
+  value back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Edit-PathVariable]
+
+params:
+  entry:
+    type: path
+    required: true
+  position:
+    type: string
+    required: false
+    values: [start, end]
+
+capture:
+  - registry_value:
+      path: 'HKCU:\Environment'
+      name: Path
+
+apply: dev.ps1#AddUser
+
+verify:
+  - script: dev.ps1#TestUserAdded
+
+rollback: dev.ps1#RestoreUserPath

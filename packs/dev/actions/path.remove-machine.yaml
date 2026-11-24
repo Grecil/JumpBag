@@ -1,0 +1,31 @@
+id: dev.path.remove-machine
+version: 1.0.0
+title: Remove a folder from the system PATH
+description: >-
+  Removes one folder from the machine (all users) PATH. Windows' own folders are refused, except a
+  repeat of one, where the first copy stays. Undo puts the exact previous value back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Edit-PathVariable]
+
+params:
+  entry:
+    type: string
+    required: true
+    max_length: 260
+
+capture:
+  - registry_value:
+      path: 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+      name: Path
+
+apply: dev.ps1#RemoveMachine
+
+verify:
+  - script: dev.ps1#TestMachineRemoved
+
+rollback: dev.ps1#RestoreMachinePath

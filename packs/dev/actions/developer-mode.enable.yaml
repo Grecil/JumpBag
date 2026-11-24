@@ -1,0 +1,19 @@
+id: dev.developer-mode.enable
+version: 1.0.0
+title: Turn on Developer Mode
+description: >-
+  Turns on Developer Mode, which lets you create symbolic links without administrator rights (git,
+  npm and pnpm use them) and install apps from outside the Store, such as your own MSIX builds. It
+  loosens app installation, so it's Confirm tier. Undo turns it back off.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+    name: 'AllowDevelopmentWithoutDevLicense'
+    type: DWord
+    value: '1'
