@@ -180,6 +180,9 @@ public static class SharingCollector
         if (r.Smb.ClientRequiresSigning && !r.Smb.GuestLogonsAllowed)
             findings.Add("This PC requires SMB signing and refuses guest (no-password) logons, the Windows 11 24H2 defaults. NAS boxes and routers that share without a user name fail with \"You can't access this shared folder because your organization's security policies block unauthenticated guest access\" or 0x80070035. Best fix: give the share a user name and password on the NAS.");
 
+        foreach (var g in r.Firewall.Where(g => g.Name is "File and Printer Sharing" or "Network Discovery" && g.EnabledFor.Contains("Public")))
+            findings.Add($"{g.Name} is open on Public networks too, such as café or hotel Wi-Fi. {(g.Name == "Network Discovery" ? "sharing.discovery.enable" : "sharing.file-sharing.enable")} limits it to Private networks.");
+
         var rdp = r.RemoteDesktop;
         if (rdp.Enabled)
         {

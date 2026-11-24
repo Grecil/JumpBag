@@ -56,6 +56,14 @@ public sealed class SharingTests : IDisposable
     }
 
     [Fact]
+    public void FlagsFileSharingOpenOnPublicNetworks()
+    {
+        var report = Healthy(r => r with { Firewall = [new("File and Printer Sharing", 19, 15, ["Private", "Public"]), new("Network Discovery", 27, 10, ["Private"])] });
+
+        Assert.Contains(SharingCollector.Findings(report), f => f.StartsWith("File and Printer Sharing is open on Public networks", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ExplainsWhyANasStoppedWorking()
     {
         var report = Healthy(r => r with { Smb = new SmbSettings { ClientRequiresSigning = true, GuestLogonsAllowed = false, Smb1 = "off" } });

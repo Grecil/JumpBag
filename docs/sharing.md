@@ -30,4 +30,6 @@ SMB1 is never turned on. Guest logons and SMB signing are explained, not changed
 
 - 468 unit tests pass, including the findings and the real capture functions run in the constrained session against this PC's firewall (two reads compare equal, which is what undo relies on).
 - Live on this PC (read-only): Wi-Fi on a Private network, Network Discovery on for Private, File and Printer Sharing off, no user shares, SMB1 off, and Remote Desktop off with NLA on and Pro able to host it. All correct, with no findings.
-- Not yet live: an enable and undo round trip, because it briefly opens the PC to the network.
+- Live on 2026-11-24, with the user's go-ahead:
+  - **Remote Desktop:** `sharing.rdp.enable` turned it on with NLA kept and the two user-mode rules narrowed to Domain and Private. Port 3389 listened, and the router check passed. Undo restored the setting, NLA and all three rules exactly.
+  - **File sharing:** the first run found that this Windows build ships its File and Printer Sharing rules as single "Private, Public" rules, so turning them on would have opened file sharing on Public networks too. The check after the change failed, and the engine rolled back by itself. Enabling now also narrows each rule to Private (discovery too), the check names any rule that is off or open on Public, and `get_sharing_status` flags groups open on Public. The rerun turned on 15 rules for Private only, and undo restored every rule exactly.

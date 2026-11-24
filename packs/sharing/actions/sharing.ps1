@@ -24,10 +24,27 @@ function Restore-RuleStates {
     }
 }
 
-# Rules in a group that apply to Private networks (never the Public-only or Any-profile variants).
+# Rules in a group that apply to Private networks. Some Windows builds ship one rule for
+# "Private, Public" together, so enabling also narrows each rule to Private (undo restores it).
 function Get-PrivateRules {
     param([string] $Group)
     return , @(Get-NetFirewallRule -Group $Group | Where-Object { "$($_.Profile)" -match 'Private' })
+}
+
+function Enable-ForPrivateOnly {
+    param([object[]] $Rules)
+    foreach ($rule in $Rules) { Set-NetFirewallRule -Name $rule.Name -Enabled True -Profile Private }
+}
+
+# True when every Private rule in the group is on and none is open on Public; otherwise says which.
+function Test-PrivateOnly {
+    param([string] $Group)
+    $rules = @(Get-NetFirewallRule -Group $Group | Where-Object { "$($_.Profile)" -match 'Private' })
+    $wrong = @($rules | Where-Object { "$($_.Enabled)" -ne 'True' -or "$($_.Profile)" -match 'Public|Any' })
+    if ($wrong.Count -gt 0) {
+        throw "$($wrong.Count) rule(s) aren't on for Private networks only: $(@($wrong | ForEach-Object { "$($_.Name) ($($_.Enabled), $($_.Profile))" }) -join ', ')."
+    }
+    return $true
 }
 
 # ----- network profile -----
@@ -65,7 +82,7 @@ function GetDiscovery {
 
 function EnableDiscovery {
     $rules = Get-PrivateRules -Group $DiscoveryGroup
-    foreach ($rule in $rules) { Set-NetFirewallRule -Name $rule.Name -Enabled True }
+    Enable-ForPrivateOnly -Rules $rules
     # Lets other PCs list this one in their Network folder.
     Set-Service -Name FDResPub -StartupType Automatic
     Start-Service -Name FDResPub
@@ -73,8 +90,7 @@ function EnableDiscovery {
 }
 
 function TestDiscovery {
-    $off = @(Get-PrivateRules -Group $DiscoveryGroup | Where-Object { "$($_.Enabled)" -ne 'True' })
-    return $off.Count -eq 0
+    return (Test-PrivateOnly -Group $DiscoveryGroup)
 }
 
 function RestoreDiscovery {
@@ -90,13 +106,12 @@ function GetFileSharing {
 
 function EnableFileSharing {
     $rules = Get-PrivateRules -Group $FileSharingGroup
-    foreach ($rule in $rules) { Set-NetFirewallRule -Name $rule.Name -Enabled True }
+    Enable-ForPrivateOnly -Rules $rules
     return @{ rulesEnabled = $rules.Count }
 }
 
 function TestFileSharing {
-    $off = @(Get-PrivateRules -Group $FileSharingGroup | Where-Object { "$($_.Enabled)" -ne 'True' })
-    return $off.Count -eq 0
+    return (Test-PrivateOnly -Group $FileSharingGroup)
 }
 
 function RestoreFileSharing {
