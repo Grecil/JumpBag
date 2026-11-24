@@ -1,0 +1,11 @@
+name: sharing
+version: 0.1.0
+title: File sharing and Remote Desktop
+description: >-
+  Set a network to Private or Public, turn on network discovery and file sharing for Private networks
+  only, and turn Remote Desktop on (Network Level Authentication kept on, firewall open only on Private
+  and Domain networks) or off. Every change saves the previous firewall rules and settings for undo.
+  SMB1 is never turned on.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

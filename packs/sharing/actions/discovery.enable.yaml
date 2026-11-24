@@ -1,0 +1,29 @@
+id: sharing.discovery.enable
+version: 1.0.0
+title: Turn on network discovery (Private networks)
+description: >-
+  Lets this PC see other PCs, NAS boxes and media devices in the Network folder, and be seen by them,
+  on Private networks only: the Network Discovery firewall rules for Private networks are turned on,
+  and the service that announces this PC starts automatically. Public networks stay hidden. Undo
+  restores each rule and the service's start type.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [network, services]
+commands: [Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object, Get-CimInstance, Set-Service, Start-Service]
+
+capture:
+  - script: sharing.ps1#GetDiscovery
+
+apply: sharing.ps1#EnableDiscovery
+
+verify:
+  - script: sharing.ps1#TestDiscovery
+
+rollback: sharing.ps1#RestoreDiscovery
+
+deadman:
+  window_s: 15
+  check: gateway_reachable

@@ -1,0 +1,31 @@
+id: sharing.rdp.disable
+version: 1.0.0
+title: Turn off Remote Desktop
+description: >-
+  Stops other PCs connecting to this one with Remote Desktop and closes its firewall rules. Refused
+  while the agent itself runs inside a Remote Desktop session, which this would cut. Undo restores the
+  previous settings and rules.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [network, registry]
+commands: [Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
+
+preconditions:
+  - script: sharing.ps1#NotInRemoteSession
+
+capture:
+  - script: sharing.ps1#GetRdp
+
+apply: sharing.ps1#DisableRdp
+
+verify:
+  - script: sharing.ps1#TestRdpOff
+
+rollback: sharing.ps1#RestoreRdp
+
+deadman:
+  window_s: 15
+  check: gateway_reachable

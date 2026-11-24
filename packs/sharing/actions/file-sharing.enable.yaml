@@ -1,0 +1,28 @@
+id: sharing.file-sharing.enable
+version: 1.0.0
+title: Turn on file and printer sharing (Private networks)
+description: >-
+  Lets other PCs on Private networks open the folders and printers this PC shares, by turning on the
+  File and Printer Sharing firewall rules for Private networks only. It doesn't share anything by
+  itself: folders are shared from their Properties > Sharing. Undo restores each rule.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [network]
+commands: [Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
+
+capture:
+  - script: sharing.ps1#GetFileSharing
+
+apply: sharing.ps1#EnableFileSharing
+
+verify:
+  - script: sharing.ps1#TestFileSharing
+
+rollback: sharing.ps1#RestoreFileSharing
+
+deadman:
+  window_s: 15
+  check: gateway_reachable

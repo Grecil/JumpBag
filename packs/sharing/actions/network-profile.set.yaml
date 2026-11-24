@@ -1,0 +1,38 @@
+id: sharing.network-profile.set
+version: 1.0.0
+title: Set a network to Private or Public
+description: >-
+  Sets the firewall profile of the network an adapter is connected to. Private lets other PCs on it
+  find this one and use what it shares, for your own home or office network. Public hides this PC,
+  for networks you don't control. Undo sets it back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [network]
+commands: [Get-NetConnectionProfile, Set-NetConnectionProfile]
+
+params:
+  adapter:
+    type: string
+    required: true
+    max_length: 128
+  category:
+    type: string
+    required: true
+    values: [Private, Public]
+
+capture:
+  - script: sharing.ps1#GetCategory
+
+apply: sharing.ps1#SetCategory
+
+verify:
+  - script: sharing.ps1#TestCategory
+
+rollback: sharing.ps1#RestoreCategory
+
+deadman:
+  window_s: 15
+  check: gateway_reachable

@@ -1,0 +1,205 @@
+using Agent.Core.Insight;
+using Microsoft.Win32;
+
+namespace Agent.Core.Sharing;
+
+/// <summary>A connected network's firewall profile. The network's name (often the Wi-Fi name) isn't collected.</summary>
+public sealed record NetworkProfile(string Adapter, string Category, string Internet);
+
+/// <summary>A Windows firewall rule group (inbound) and the profiles its enabled rules cover.</summary>
+public sealed record FirewallGroup(string Name, int Rules, int Enabled, List<string> EnabledFor);
+
+public sealed record ShareInfo(string Name, string? Path, string? Description);
+
+public sealed record SmbSettings
+{
+    public bool ClientRequiresSigning { get; init; }
+    public bool GuestLogonsAllowed { get; init; }
+    public bool ServerRequiresSigning { get; init; }
+    public string Smb1 { get; init; } = "unknown";
+}
+
+public sealed record RemoteDesktopInfo
+{
+    /// <summary>Windows Home can connect to other PCs but can't be connected to.</summary>
+    public bool CanHost { get; init; }
+
+    public string Edition { get; init; } = "";
+    public bool Enabled { get; init; }
+    public bool NetworkLevelAuthentication { get; init; }
+    public int Port { get; init; } = 3389;
+    public string? Service { get; init; }
+    public FirewallGroup? Firewall { get; init; }
+
+    /// <summary>Credential Guard blocks saved passwords for Remote Desktop connections from this PC.</summary>
+    public bool? CredentialGuard { get; init; }
+}
+
+public sealed record SharingReport
+{
+    public List<NetworkProfile> Networks { get; init; } = [];
+    public List<FirewallGroup> Firewall { get; init; } = [];
+    public List<string> Services { get; init; } = [];
+    public List<ShareInfo> Shares { get; init; } = [];
+    public List<string> MappedDrives { get; init; } = [];
+    public SmbSettings Smb { get; init; } = new();
+    public RemoteDesktopInfo RemoteDesktop { get; init; } = new();
+    public List<string> Findings { get; init; } = [];
+    public List<string> Notes { get; init; } = [];
+}
+
+/// <summary>File sharing between PCs and Remote Desktop: what lets other PCs see and reach this one, and what lets it reach them. Read-only.</summary>
+public static class SharingCollector
+{
+    // Firewall rule groups by their resource names, which don't change with the display language.
+    public const string FileSharingGroup = "@FirewallAPI.dll,-28502";
+    public const string DiscoveryGroup = "@FirewallAPI.dll,-32752";
+    public const string RemoteDesktopGroup = "@FirewallAPI.dll,-28752";
+
+    private const string StandardCimv2 = @"root\StandardCimv2";
+
+    public static SharingReport Collect()
+    {
+        var notes = new List<string>();
+
+        var networks = Wmi.Query(StandardCimv2, "SELECT InterfaceAlias, NetworkCategory, IPv4Connectivity FROM MSFT_NetConnectionProfile", notes, "Network profiles")
+            .Select(p => new NetworkProfile(
+                Wmi.Str(p, "InterfaceAlias") ?? "",
+                Wmi.Int(p, "NetworkCategory") switch { 0 => "Public", 1 => "Private", 2 => "Domain", _ => "unknown" },
+                Wmi.Int(p, "IPv4Connectivity") switch { 4 => "internet", 3 => "local network only", 1 => "none", _ => "limited" }))
+            .ToList();
+
+        var groups = new[] { ("File and Printer Sharing", FileSharingGroup), ("Network Discovery", DiscoveryGroup), ("Remote Desktop", RemoteDesktopGroup) }
+            .Select(g => Group(g.Item1, g.Item2, notes))
+            .ToList();
+
+        var services = Wmi.Query(Wmi.Cimv2, "SELECT Name, State, StartMode FROM Win32_Service WHERE Name = 'LanmanServer' OR Name = 'LanmanWorkstation' OR Name = 'FDResPub' OR Name = 'fdPHost' OR Name = 'SSDPSRV' OR Name = 'TermService'", notes, "Sharing services")
+            .Select(s => $"{Wmi.Str(s, "Name")}: {Wmi.Str(s, "State")?.ToLowerInvariant()}, start {Wmi.Str(s, "StartMode")?.ToLowerInvariant()}")
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Type 0 = a folder shared by someone; the administrative shares (C$, ADMIN$, IPC$) are left out.
+        var shares = Wmi.Query(Wmi.Cimv2, "SELECT Name, Path, Description, Type FROM Win32_Share WHERE Type = 0", notes, "Shares")
+            .Select(s => new ShareInfo(Wmi.Str(s, "Name") ?? "", Wmi.Str(s, "Path"), Wmi.Str(s, "Description")))
+            .Where(s => !s.Name.EndsWith('$'))
+            .ToList();
+
+        var mapped = Wmi.Query(Wmi.Cimv2, "SELECT Name, ProviderName FROM Win32_MappedLogicalDisk", notes, "Mapped drives")
+            .Select(d => $"{Wmi.Str(d, "Name")} {Wmi.Str(d, "ProviderName")}")
+            .ToList();
+
+        var smb = new SmbSettings
+        {
+            ClientRequiresSigning = Flag(@"SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters", "RequireSecuritySignature")
+                || Flag(@"SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation", "RequireSecuritySignature"),
+            GuestLogonsAllowed = Policy(@"SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation", "AllowInsecureGuestAuth")
+                ?? Flag(@"SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters", "AllowInsecureGuestAuth"),
+            ServerRequiresSigning = Flag(@"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "RequireSecuritySignature"),
+            Smb1 = Wmi.Query(Wmi.Cimv2, "SELECT InstallState FROM Win32_OptionalFeature WHERE Name = 'SMB1Protocol'", notes, "SMB1")
+                .Select(f => Wmi.Int(f, "InstallState") switch { 1 => "on", 2 => "off", 3 => "not available", _ => "unknown" })
+                .FirstOrDefault() ?? "unknown",
+        };
+
+        var edition = Reg.Str(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID") ?? "";
+        var guard = Wmi.Query(@"root\Microsoft\Windows\DeviceGuard", "SELECT SecurityServicesRunning FROM Win32_DeviceGuard", notes, "Device Guard").FirstOrDefault();
+        var rdp = new RemoteDesktopInfo
+        {
+            Edition = edition,
+            CanHost = !edition.StartsWith("Core", StringComparison.OrdinalIgnoreCase),
+            Enabled = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections") == 0,
+            NetworkLevelAuthentication = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "UserAuthentication") != 0,
+            Port = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "PortNumber") ?? 3389,
+            Service = services.FirstOrDefault(s => s.StartsWith("TermService", StringComparison.OrdinalIgnoreCase)),
+            Firewall = groups.FirstOrDefault(g => g.Name == "Remote Desktop"),
+            CredentialGuard = guard is null ? null : Wmi.Value(guard, "SecurityServicesRunning") is Array a && a.Cast<object>().Select(Convert.ToInt32).Contains(1),
+        };
+
+        var report = new SharingReport
+        {
+            Networks = networks,
+            Firewall = groups,
+            Services = services,
+            Shares = shares,
+            MappedDrives = mapped,
+            Smb = smb,
+            RemoteDesktop = rdp,
+            Notes = notes,
+        };
+        return report with { Findings = Findings(report) };
+    }
+
+    private static bool Flag(string path, string name) => Reg.Int(RegistryHive.LocalMachine, path, name) == 1;
+
+    private static bool? Policy(string path, string name) => Reg.Int(RegistryHive.LocalMachine, path, name) is { } v ? v == 1 : null;
+
+    private static FirewallGroup Group(string name, string group, List<string> notes)
+    {
+        var rules = Wmi.Query(StandardCimv2, $"SELECT Enabled, Profiles, Direction FROM MSFT_NetFirewallRule WHERE RuleGroup = '{group}'", notes, $"{name} firewall rules")
+            .Where(r => Wmi.Int(r, "Direction") == 1) // inbound
+            .ToList();
+        var enabled = rules.Where(r => Wmi.Int(r, "Enabled") == 1).ToList();
+        var profiles = enabled.Select(r => Wmi.Int(r, "Profiles") ?? 0).Aggregate(0, (all, p) => all | (p == 0 ? 7 : p));
+        return new FirewallGroup(name, rules.Count, enabled.Count, ProfileNames(profiles));
+    }
+
+    /// <summary>Firewall profile bits: 1 Domain, 2 Private, 4 Public (0 means all).</summary>
+    internal static List<string> ProfileNames(int bits)
+    {
+        var names = new List<string>();
+        if ((bits & 1) != 0)
+            names.Add("Domain");
+        if ((bits & 2) != 0)
+            names.Add("Private");
+        if ((bits & 4) != 0)
+            names.Add("Public");
+        return names;
+    }
+
+    internal static List<string> Findings(SharingReport r)
+    {
+        var findings = new List<string>();
+        var current = r.Networks.Select(n => n.Category).Distinct().ToList();
+        FirewallGroup? Find(string name) => r.Firewall.FirstOrDefault(g => g.Name == name);
+        bool OnFor(FirewallGroup? g, string profile) => g is not null && g.EnabledFor.Contains(profile);
+
+        foreach (var network in r.Networks.Where(n => n.Category == "Public"))
+            findings.Add($"{network.Adapter} is on a Public network, so this PC hides from other PCs and they can't reach its shares. On your own home or office network, sharing.network-profile.set adapter=\"{network.Adapter}\" category=Private; leave it Public on networks you don't trust.");
+
+        var onPrivate = current.Contains("Private");
+        if (onPrivate && !OnFor(Find("Network Discovery"), "Private"))
+            findings.Add("Network Discovery is off for Private networks, so this PC doesn't appear in other PCs' Network folder and doesn't see theirs: sharing.discovery.enable.");
+        if (onPrivate && r.Shares.Count > 0 && !OnFor(Find("File and Printer Sharing"), "Private"))
+            findings.Add($"This PC shares {string.Join(", ", r.Shares.Select(s => s.Name))}, but File and Printer Sharing is blocked by the firewall on Private networks, so other PCs can't open them: sharing.file-sharing.enable.");
+        if (r.Services.Any(s => s.StartsWith("FDResPub", StringComparison.OrdinalIgnoreCase) && !s.Contains("running", StringComparison.Ordinal)))
+            findings.Add("Function Discovery Resource Publication isn't running, so other PCs don't list this one in Network even though sharing works by \\\\name: sharing.discovery.enable starts it.");
+        if (r.Services.Any(s => s.StartsWith("LanmanServer", StringComparison.OrdinalIgnoreCase) && s.Contains("disabled", StringComparison.Ordinal)))
+            findings.Add("The Server service (LanmanServer) is disabled, so nothing on this PC can be shared, often after a tuning tool: services.start-type.set name=LanmanServer start_type=Automatic.");
+
+        if (r.Smb.Smb1 == "on")
+            findings.Add("SMB1 is on. It's the protocol WannaCry spread through, and Windows turns it off by default. Very old NAS boxes and printers need it; update or replace them and turn SMB1 off. The agent never turns SMB1 on.");
+        if (r.Smb.ClientRequiresSigning && !r.Smb.GuestLogonsAllowed)
+            findings.Add("This PC requires SMB signing and refuses guest (no-password) logons, the Windows 11 24H2 defaults. NAS boxes and routers that share without a user name fail with \"You can't access this shared folder because your organization's security policies block unauthenticated guest access\" or 0x80070035. Best fix: give the share a user name and password on the NAS.");
+
+        var rdp = r.RemoteDesktop;
+        if (rdp.Enabled)
+        {
+            if (!rdp.NetworkLevelAuthentication)
+                findings.Add("Remote Desktop accepts connections without Network Level Authentication, which lets anyone who reaches the port load the sign-in screen and probe it. Turn NLA on (sharing.rdp.enable keeps it on).");
+            if (rdp.Firewall is { } fw && fw.Enabled == 0)
+                findings.Add("Remote Desktop is on but its firewall rules are off, so connections time out: sharing.rdp.enable opens them for Private and Domain networks.");
+            if (rdp.Firewall is { } open && open.EnabledFor.Contains("Public"))
+                findings.Add("Remote Desktop is open on Public networks too, such as café or hotel Wi-Fi. sharing.rdp.enable limits it to Private and Domain networks.");
+            if (rdp.Port != 3389)
+                findings.Add($"Remote Desktop listens on port {rdp.Port}, not 3389; connect with <pc>:{rdp.Port}, and the firewall rules must allow that port.");
+        }
+        else if (!rdp.CanHost)
+        {
+            findings.Add($"This is Windows {rdp.Edition} (Home), which can connect to other PCs but can't be connected to by Remote Desktop. Quick Assist (built in) or another remote-access app works instead, or an upgrade to Pro.");
+        }
+
+        if (rdp.CredentialGuard == true)
+            findings.Add("Credential Guard is on, so Remote Desktop from this PC can't use saved passwords (\"Windows Defender Credential Guard does not allow using saved credentials\"). Type the password when asked, or sign in with Windows Hello or a smart card; turning Credential Guard off to keep saving passwords weakens protection against credential theft.");
+
+        return findings;
+    }
+}

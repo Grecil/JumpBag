@@ -163,6 +163,8 @@ public static class ScriptHost
             return "NetSecurity";
         if (noun.StartsWith("NetAdapter", StringComparison.OrdinalIgnoreCase))
             return "NetAdapter";
+        if (noun.Equals("NetConnectionProfile", StringComparison.OrdinalIgnoreCase))
+            return "NetConnection";
         if (noun is "PrintJob" or "Printer" or "PrinterPort" or "PrinterDriver" or "PrintConfiguration" or "PrinterProperty")
             return "PrintManagement";
         if (noun is "NetIPAddress" or "NetIPInterface" or "NetRoute" or "NetIPConfiguration" or "NetNeighbor" or "NetTCPConnection" or "NetUDPEndpoint"

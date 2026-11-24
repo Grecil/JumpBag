@@ -1,0 +1,33 @@
+id: sharing.rdp.enable
+version: 1.0.0
+title: Turn on Remote Desktop (Private and Domain networks)
+description: >-
+  Lets you connect to this PC with Remote Desktop from other PCs on Private and Domain networks.
+  Network Level Authentication stays on (you sign in before a session starts), and the firewall rules
+  are limited to Private and Domain networks, never Public Wi-Fi. Accounts with a password (or a
+  Microsoft account) can connect. Not available on Windows Home. Undo restores the previous settings
+  and rules.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [network, registry]
+commands: [Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
+
+preconditions:
+  - script: sharing.ps1#CanHostRdp
+
+capture:
+  - script: sharing.ps1#GetRdp
+
+apply: sharing.ps1#EnableRdp
+
+verify:
+  - script: sharing.ps1#TestRdpOn
+
+rollback: sharing.ps1#RestoreRdp
+
+deadman:
+  window_s: 15
+  check: gateway_reachable
