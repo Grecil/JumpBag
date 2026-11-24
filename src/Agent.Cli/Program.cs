@@ -67,6 +67,24 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Peripherals.AudioCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
 
+            case ["wsl", .. var rest]:
+            {
+                string? wslError = null;
+                for (var i = 0; i < rest.Length; i++)
+                {
+                    if (rest[i] == "--error" && i + 1 < rest.Length)
+                        wslError = rest[++i];
+                    else if (rest[i] != "--no-redact")
+                    {
+                        stderr.WriteLine($"Unknown wsl option: {rest[i]}");
+                        return 2;
+                    }
+                }
+
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Virtualization.WslCollector.Collect(wslError), !rest.Contains("--no-redact")));
+                return 0;
+            }
+
             case ["repair-status", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -256,6 +274,8 @@ internal static class Cli
         writer.WriteLine("  agent printers                    Printers, default, stuck jobs, spooler. Read-only.");
         writer.WriteLine("  agent crashes [--days N]          Blue screens, unexpected shutdowns and crash dumps. Read-only.");
         writer.WriteLine("  agent repair-status               Component store, SFC results, pending restarts, update failures.");
+        writer.WriteLine("  agent wsl [--error <text>]        WSL, distros, .wslconfig, virtualization and VM apps; with --error,");
+        writer.WriteLine("                                    what a WSL error means here. Read-only; doesn't start WSL.");
         writer.WriteLine("  agent devices [--windows-update]  Problem devices and drivers, with older and newer versions");
         writer.WriteLine("                                    in the driver store. Read-only.");
         writer.WriteLine("  agent actions                     List the actions in valid packs.");
