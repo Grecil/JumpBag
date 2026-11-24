@@ -85,6 +85,10 @@ internal static class Cli
                 return 0;
             }
 
+            case ["dev", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Developer.DevEnvironmentCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["repair-status", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -276,6 +280,8 @@ internal static class Cli
         writer.WriteLine("  agent repair-status               Component store, SFC results, pending restarts, update failures.");
         writer.WriteLine("  agent wsl [--error <text>]        WSL, distros, .wslconfig, virtualization and VM apps; with --error,");
         writer.WriteLine("                                    what a WSL error means here. Read-only; doesn't start WSL.");
+        writer.WriteLine("  agent dev                         PATH, which copy of each dev tool runs, GPU and CUDA,");
+        writer.WriteLine("                                    long paths, Dev Drive. Read-only.");
         writer.WriteLine("  agent devices [--windows-update]  Problem devices and drivers, with older and newer versions");
         writer.WriteLine("                                    in the driver store. Read-only.");
         writer.WriteLine("  agent actions                     List the actions in valid packs.");
