@@ -39,7 +39,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - A journal entry for every change, written before the change, and a safety stop after any failed rollback.
 - Packs:
   - **startup**: turn startup programs off and on, as Task Manager does.
-  - **storage**: delete old temp files (Auto tier) and empty the Recycle Bin (Confirm tier).
+  - **storage**: delete old temp files (Auto tier) and empty the Recycle Bin (Confirm tier); clear a developer package cache (npm, pip, NuGet, Gradle, Maven, Cargo, Go, Yarn, pnpm); run one of Windows' own Disk Cleanup categories such as Update Cleanup or Windows.old, reporting the space freed (Confirm tier); and turn on Storage Sense with undo.
   - **registry**: set or delete any value, with undo, and with protected keys refused.
   - **recovery**: install Windows File Recovery (winfr), and recover deleted files to a different drive (never onto the drive being recovered).
 

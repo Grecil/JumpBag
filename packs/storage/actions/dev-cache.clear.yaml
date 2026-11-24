@@ -1,0 +1,27 @@
+id: storage.dev-cache.clear
+version: 1.0.0
+title: Clear a developer package cache
+description: >-
+  Deletes the contents of one package manager's download cache under your profile: npm, pip, NuGet,
+  Gradle, Maven, Cargo, Go modules, Yarn or pnpm. Packages are downloaded again the next time a build
+  needs them, which takes time and needs the internet. Files a running tool holds are skipped. Conda
+  is left to conda clean, because its package folder is shared with environments.
+
+tier: auto
+irreversible: true
+irreversible_reason: Cached packages are deleted; each tool downloads them again when a build needs them.
+elevation: none
+reboot: none
+touches: [caches]
+commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Sort-Object, Select-Object]
+
+params:
+  cache:
+    type: string
+    required: true
+    values: [npm, pip, nuget, gradle, maven, cargo, go, yarn, pnpm]
+
+apply: storage.ps1#ClearDevCache
+
+verify:
+  - script: storage.ps1#TestDevCacheFolderKept

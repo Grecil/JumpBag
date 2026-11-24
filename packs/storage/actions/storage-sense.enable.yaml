@@ -1,0 +1,19 @@
+id: storage.storage-sense.enable
+version: 1.0.0
+title: Turn on Storage Sense
+description: >-
+  Turns on Storage Sense, Windows' own automatic cleanup of temporary files and the Recycle Bin, with
+  Windows' default schedule (when free space runs low). Settings > System > Storage > Storage Sense
+  adjusts what it cleans and how often. Undo turns it back off.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
+    name: '01'
+    type: DWord
+    value: '1'

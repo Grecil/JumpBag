@@ -213,18 +213,18 @@ public static class DiskUsageCollector
         var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var temp = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
 
-        const string devHint = "Developer cache. Safe to clear with the tool's own clean command; it is downloaded again when needed.";
+        const string devHint = "Developer cache, downloaded again when needed: storage.dev-cache.clear.";
         var list = new List<Known>
         {
-            new("Temp files (user)", "temp", temp, "Safe to clear (Auto tier, phase 2)."),
-            new("Temp files (Windows)", "temp", Path.Combine(windows, "Temp"), "Safe to clear (Auto tier, phase 2)."),
-            new("Thumbnail cache", "temp", Path.Combine(local, @"Microsoft\Windows\Explorer"), "Rebuilt automatically."),
+            new("Temp files (user)", "temp", temp, "Safe to clear: storage.temp.clear."),
+            new("Temp files (Windows)", "temp", Path.Combine(windows, "Temp"), "Safe to clear: storage.disk-cleanup.run category=\"Temporary Files\"."),
+            new("Thumbnail cache", "temp", Path.Combine(local, @"Microsoft\Windows\Explorer"), "Rebuilt automatically: storage.disk-cleanup.run category=\"Thumbnail Cache\"."),
             new("Crash dumps (apps)", "temp", Path.Combine(local, "CrashDumps"), "Safe to clear once crashes are investigated."),
-            new("Memory dump", "temp", Path.Combine(windows, "MEMORY.DMP"), "Left by a blue screen. Safe to delete once analysed (phase 5)."),
-            new("Minidumps", "temp", Path.Combine(windows, "Minidump"), "Small blue-screen dumps. Useful for BSOD analysis (phase 5)."),
-            new("Windows Update downloads", "windows", Path.Combine(windows, @"SoftwareDistribution\Download"), "Cleared by Disk Cleanup or the storage pack (phase 2)."),
-            new("Delivery Optimization cache", "windows", Path.Combine(windows, @"ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"), "Update sharing cache. Safe to clear."),
-            new("Previous Windows installation", "windows", Path.Combine(systemRoot, "Windows.old"), "Needed only to roll back a Windows upgrade. Removable with Disk Cleanup."),
+            new("Memory dump", "temp", Path.Combine(windows, "MEMORY.DMP"), "Left by a blue screen. Analyse it first (get_crash_history), then storage.disk-cleanup.run category=\"System error memory dump files\"."),
+            new("Minidumps", "temp", Path.Combine(windows, "Minidump"), "Small blue-screen dumps, useful for crash analysis. Once done: storage.disk-cleanup.run category=\"System error minidump files\"."),
+            new("Windows Update downloads", "windows", Path.Combine(windows, @"SoftwareDistribution\Download"), "Downloaded updates: repair.wu-cache.reset clears them (with undo)."),
+            new("Delivery Optimization cache", "windows", Path.Combine(windows, @"ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"), "Update sharing cache. Safe to clear: storage.disk-cleanup.run category=\"Delivery Optimization Files\"."),
+            new("Previous Windows installation", "windows", Path.Combine(systemRoot, "Windows.old"), "Needed only to roll back a Windows upgrade: storage.disk-cleanup.run category=\"Previous Installations\"."),
             new("Windows Installer cache", "windows", Path.Combine(windows, "Installer"), "Never delete by hand: apps need it to update and uninstall."),
             new("Package cache", "windows", Path.Combine(programData, "Package Cache"), "Installer cache. Don't delete by hand."),
             new("Downloads", "user", Path.Combine(profile, "Downloads"), "User files. Review before deleting."),
@@ -242,8 +242,11 @@ public static class DiskUsageCollector
             new("Conda packages (Miniconda)", "developer", Path.Combine(profile, @"miniconda3\pkgs"), devHint),
             new("Hugging Face cache", "developer", Path.Combine(profile, @".cache\huggingface"), "Downloaded AI models. Re-downloadable, but can be slow."),
             new("PyTorch cache", "developer", Path.Combine(profile, @".cache\torch"), "Downloaded models. Re-downloadable."),
-            new("Docker Desktop data", "developer", Path.Combine(local, "Docker"), "Images and containers. Clean with docker system prune."),
         };
+
+        // Docker's data disk wherever its disk image location points (it may have been moved off C:).
+        foreach (var disk in Agent.Core.Virtualization.WslCollector.DockerDataDisks(Agent.Core.Virtualization.WslCollector.Distros(out _, out _)))
+            list.Add(new("Docker Desktop data disk", "wsl", disk, "Images, containers and volumes. docker system df shows what fills it; move it in Docker Desktop (Settings > Resources > Advanced > Disk image location)."));
 
         list.AddRange(BrowserCaches(local));
         list.AddRange(WslDisks());
@@ -292,7 +295,7 @@ public static class DiskUsageCollector
             var name = distro.GetValue("DistributionName") as string ?? id;
             var folder = basePath.StartsWith(@"\\?\", StringComparison.Ordinal) ? basePath[4..] : basePath;
             yield return new Known($"WSL disk: {name}", "wsl", Path.Combine(folder, "ext4.vhdx"),
-                "WSL virtual disk. It grows but never shrinks on its own; it can be compacted (WSL pack, phase 6).");
+                "WSL virtual disk. It grows but never shrinks on its own; wsl.distro.move puts it on another drive.");
         }
     }
 
