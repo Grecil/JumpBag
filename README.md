@@ -4,9 +4,15 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 6 (WSL, VMs and developer) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), and now fix WSL and virtualization problems (phase 6).
+> **Status: phase 7 (sharing and access) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), and now file sharing and Remote Desktop (phase 7).
 
 ## What works today
+
+**Phase 7: sharing and access** (in progress, [guide](docs/sharing.md))
+
+- `get_sharing_status` and `agent sharing`, read-only: each network's firewall profile, whether the file sharing, discovery and Remote Desktop firewall rules are on and for which profiles, shares and mapped drives, SMB signing and guest settings (why a NAS stops working on Windows 11 24H2), SMB1, and Remote Desktop (edition, NLA, port, Credential Guard and saved passwords).
+- **sharing** pack: set a network Private or Public, turn on discovery and file sharing for Private networks only, and turn Remote Desktop on (NLA kept, never open on Public networks) or off, all with undo. SMB1 is never turned on.
+- The **windows-sharing** skill.
 
 **Phase 6: WSL, VMs and developer** (in progress, [guide](docs/wsl.md))
 
@@ -89,6 +95,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
 | [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
 | [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
+| [windows-sharing](skill/windows-sharing/SKILL.md) | Sharing between PCs, NAS access, Remote Desktop |
 | [windows-dev](skill/windows-dev/SKILL.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
 | [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
 | [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
@@ -140,6 +147,7 @@ Invoke-Pester -Path packs
 - [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
 - [Repair and drivers](docs/repair-and-drivers.md): repair status, crash history, devices, and the repair and drivers packs.
 - [Network](docs/network.md): the diagnosis ladder, the network tools and commands, the network pack, and packet capture with consent.
+- [File sharing and Remote Desktop](docs/sharing.md): `get_sharing_status` and the sharing pack.
 - [Developer setup](docs/dev.md): `get_dev_environment`, the dev pack, and why PATH edits use an engine cmdlet.
 - [WSL and virtualization](docs/wsl.md): `get_wsl_status`, the wsl pack, and why packs can't run `wsl.exe` directly.
 - [Displays, audio and printers](docs/peripherals.md): the peripheral tools, and the display, audio and printers packs.
