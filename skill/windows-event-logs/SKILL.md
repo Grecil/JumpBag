@@ -10,9 +10,15 @@ description: Find out what actually happened on a Windows PC from its event logs
 - Reading logs is read-only and always allowed. The Security log needs administrator rights; System and Application usually don't.
 - **Never clear logs** (`wevtutil cl`, `Clear-EventLog`). They are evidence; clearing them is also a typical malware step.
 - Logs contain user names, paths and network names. Summarize; don't paste whole events.
-- `get_hardware_health` and `get_boot_performance` already summarize the common cases. Go to the logs for details or the cases they don't cover.
+- `get_hardware_health` and `get_boot_performance` already summarize the common cases, as do `get_crash_history` (blue screens, unexpected shutdowns) and `get_repair_status` (failed updates). Go to the logs for details or the cases they don't cover.
+- **Use `query_event_log` for everything else** (also `agent events`). It's read-only, groups repeats (source and event ID, with count and first and last time), masks names, and never reads the Security log. Examples:
+  - What's been failing this week: `query_event_log days=7` (System, errors and critical).
+  - One source: `query_event_log provider="Service Control Manager" ids=[7000,7023,7031]`.
+  - Other logs: `log="Application"`, `log="Microsoft-Windows-WLAN-AutoConfig/Operational" level=["all"]`.
+  - A word in the message: `contains="disk"`. `group=false` lists events newest first.
+- Many errors are noise on a healthy PC: DCOM 10010/10016, a service that "failed to start" because its program was uninstalled, and firewall config reads denied at boot. Judge by count, recency and whether they line up with the user's problem in time.
 
-## Query pattern
+## Query pattern (PowerShell, when the user runs it themselves)
 
 ```powershell
 Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 6008; StartTime = (Get-Date).AddDays(-30) } |

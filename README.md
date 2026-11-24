@@ -80,7 +80,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-repair](skill/windows-repair/SKILL.md) | DISM, SFC and chkdsk in the right order |
 | [windows-power](skill/windows-power/SKILL.md) | powercfg: battery, sleep, wake sources, plans |
 | [windows-apps](skill/windows-apps/SKILL.md) | winget: install, upgrade, pin, export and import |
-| [windows-event-logs](skill/windows-event-logs/SKILL.md) | Which log and event ID answers which question |
+| [windows-event-logs](skill/windows-event-logs/SKILL.md) | Which log and event ID answers which question; `query_event_log` reads any log (not Security) with repeats grouped |
 | [windows-bsod](skill/windows-bsod/SKILL.md) | Analyzing blue screens with WinDbg and kd |
 | [windows-robocopy](skill/windows-robocopy/SKILL.md) | Safe copies, backups and mirrors |
 | [windows-disks](skill/windows-disks/SKILL.md) | Disks, partitions, USB sticks, without wiping the wrong disk |

@@ -85,6 +85,52 @@ internal static class Cli
                 return 0;
             }
 
+            case ["events", .. var rest]:
+            {
+                string log = "System";
+                string[]? levels = null;
+                string? provider = null, contains = null;
+                int[]? ids = null;
+                int days = 3, max = 50;
+                var group = true;
+                for (var i = 0; i < rest.Length; i++)
+                {
+                    string Next() => i + 1 < rest.Length ? rest[++i] : throw new ArgumentException($"{rest[i]} needs a value.");
+                    try
+                    {
+                        switch (rest[i])
+                        {
+                            case "--log": log = Next(); break;
+                            case "--level": levels = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); break;
+                            case "--provider": provider = Next(); break;
+                            case "--id": ids = Next().Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => int.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray(); break;
+                            case "--days": days = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
+                            case "--contains": contains = Next(); break;
+                            case "--max": max = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
+                            case "--list": group = false; break;
+                            case "--no-redact": break;
+                            default: stderr.WriteLine($"Unknown events option: {rest[i]}"); return 2;
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or FormatException)
+                    {
+                        stderr.WriteLine(ex.Message);
+                        return 2;
+                    }
+                }
+
+                try
+                {
+                    stdout.WriteLine(InsightJson.Serialize(EventLogCollector.Query(log, levels, provider, ids, days, contains, max, group), !rest.Contains("--no-redact")));
+                    return 0;
+                }
+                catch (ArgumentException ex)
+                {
+                    stderr.WriteLine(ex.Message);
+                    return 2;
+                }
+            }
+
             case ["dev", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Developer.DevEnvironmentCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -280,6 +326,8 @@ internal static class Cli
         writer.WriteLine("  agent repair-status               Component store, SFC results, pending restarts, update failures.");
         writer.WriteLine("  agent wsl [--error <text>]        WSL, distros, .wslconfig, virtualization and VM apps; with --error,");
         writer.WriteLine("                                    what a WSL error means here. Read-only; doesn't start WSL.");
+        writer.WriteLine("  agent events [--log L] [--level a,b] [--provider P] [--id 1,2] [--days N] [--contains T]");
+        writer.WriteLine("      [--max N] [--list]            Read an event log, repeats grouped. Read-only; not Security.");
         writer.WriteLine("  agent dev                         PATH, which copy of each dev tool runs, GPU and CUDA,");
         writer.WriteLine("                                    long paths, Dev Drive. Read-only.");
         writer.WriteLine("  agent devices [--windows-update]  Problem devices and drivers, with older and newer versions");
