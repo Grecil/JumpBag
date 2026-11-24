@@ -52,7 +52,7 @@ public static partial class WslErrors
             ["WSL's service or virtual machine got into a bad state.", "An outdated WSL.", "Damaged Windows files."],
             ["wsl --shutdown (wsl.shutdown) and try again.", "wsl --update (wsl.update).", "Restart the PC.", "Repair Windows: DISM RestoreHealth, then SFC (the repair pack)."]),
 
-        new("MountVhd/ERROR_FILE_NOT_FOUND", new Regex(@"MountVhd.*ERROR_FILE_NOT_FOUND|ERROR_FILE_NOT_FOUND.*MountVhd|ext4\.vhdx.*(cannot find|not found)", Options),
+        new("MountVhd/ERROR_FILE_NOT_FOUND", new Regex(@"Mount(Vhd|Disk)\b.*ERROR_FILE_NOT_FOUND|Failed to attach disk.*cannot find the file|ext4\.vhdx.*(cannot find|not found)", Options),
             "A distro's virtual disk (ext4.vhdx) isn't where WSL expects it.",
             ["The disk file was deleted or moved (by hand, a cleanup tool, or uninstalling the distro's app).", "Docker Desktop was removed or reset and left its distros registered."],
             ["If the file was moved, move it back, or register it in its new place: wsl --import-in-place <name> <path to ext4.vhdx>.", "If it's gone, remove the broken registration: wsl.distro.forget name=<distro> (undo puts it back).", "For Docker Desktop's distros, restart or reset Docker Desktop and it recreates them."]),

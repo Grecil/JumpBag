@@ -82,6 +82,7 @@ public class WslTests
 
     [Theory]
     [InlineData("Error code: Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND", "MountVhd/ERROR_FILE_NOT_FOUND")]
+    [InlineData("Failed to attach disk 'C:\\wsl\\ext4.vhdx' to WSL2: The system cannot find the file specified.\nError code: Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_FILE_NOT_FOUND", "MountVhd/ERROR_FILE_NOT_FOUND")]
     [InlineData("Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_SHARING_VIOLATION", "MountVhd/ERROR_SHARING_VIOLATION")]
     [InlineData("Catastrophic failure Error code: Wsl/Service/E_UNEXPECTED", "0x8000ffff")]
     [InlineData("WslRegisterDistribution failed with error: 0x8007019e", "0x8007019e")]
@@ -151,7 +152,8 @@ public class WslTests
         var report = Report(wsl: new WslInfo { Kind = "store", Distros = [gone] });
 
         var finding = Assert.Single(WslCollector.Findings(report));
-        Assert.Contains("MountVhd ERROR_FILE_NOT_FOUND", finding, StringComparison.Ordinal);
+        Assert.Contains("ERROR_FILE_NOT_FOUND", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("undo puts it back", finding, StringComparison.Ordinal);
         Assert.Contains("wsl.distro.forget name=Ubuntu-22.04", finding, StringComparison.Ordinal);
     }
 
@@ -162,6 +164,16 @@ public class WslTests
         var report = Report(wsl: new WslInfo { Kind = "store", Distros = [docker], DefaultDistro = "docker-desktop" });
 
         Assert.Contains(WslCollector.Findings(report), f => f.StartsWith("The only distro is Docker Desktop's internal one", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NamesTheDistroToMakeTheDefault()
+    {
+        var docker = new WslDistro("docker-desktop", 2, true, "installed", @"C:\docker", 0.1, false);
+        var ubuntu = new WslDistro("Ubuntu", 2, false, "installed", @"C:\u", 4, false);
+        var report = Report(wsl: new WslInfo { Kind = "store", Distros = [docker, ubuntu], DefaultDistro = "docker-desktop" });
+
+        Assert.Contains(WslCollector.Findings(report), f => f.EndsWith("wsl.default.set name=Ubuntu.", StringComparison.Ordinal));
     }
 
     [Fact]

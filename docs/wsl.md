@@ -21,7 +21,7 @@ It answers without starting WSL. It reads the registry, WMI, file attributes and
 | `error` | With `error="<code or message>"`: the known meaning, causes and fixes, plus `onThisPc`, the facts on this PC that confirm or rule out each cause |
 | `findings` | Plain-language problems with the action that fixes each one |
 
-Known errors: `0x80370102`, `0x80370114`, `0x8007019e`, `0x80040154`, `0x800701bc`, `0x80070422`, `0x8000ffff` (catastrophic failure), `MountVhd/ERROR_FILE_NOT_FOUND`, `ERROR_SHARING_VIOLATION`, "virtual disk system limitation", `0x80070003`, `0x80040306`, and "no installed distributions". Most come from Microsoft's WSL troubleshooting page. The `vmcompute.exe` exploit-protection cause of `0x80370114` comes from community reports, so the tool shows whether this PC has such an override rather than assuming it.
+Known errors: `0x80370102`, `0x80370114`, `0x8007019e`, `0x80040154`, `0x800701bc`, `0x80070422`, `0x8000ffff` (catastrophic failure), `MountVhd/ERROR_FILE_NOT_FOUND` (and `MountDisk/HCS/ERROR_FILE_NOT_FOUND` on newer WSL), `ERROR_SHARING_VIOLATION`, "virtual disk system limitation", `0x80070003`, `0x80040306`, and "no installed distributions". Most come from Microsoft's WSL troubleshooting page. The `vmcompute.exe` exploit-protection cause of `0x80370114` comes from community reports, so the tool shows whether this PC has such an override rather than assuming it.
 
 ```powershell
 agent wsl
@@ -67,4 +67,6 @@ New built-in steps: the `wsl_distro_exists` precondition; the `wsl_config`, `wsl
 
 - 403 unit tests pass, including `.wslconfig` editing (line endings, duplicates, sections), the error table, the findings, the argument guard in `Invoke-WslManagement`, and a real `wsl.config.set` run and undo against a scratch file.
 - Live on this PC (read-only): WSL 2.7.11, Docker Desktop's distro as the default, its 11.8 GB data disk, Memory Integrity keeping the hypervisor on, and `hypervisorlaunchtype Auto`, all reported correctly.
-- Not yet live: the planted-fault test (a throwaway distro with its disk removed, found and forgotten), the feature toggle, and a distro move. They need the user's go-ahead, because `wsl --shutdown` stops Docker.
+- Live on this PC, `wsl.config.set memory=8GB` and its undo: the file came back byte for byte.
+- Planted fault, live on 2026-11-24 (WSL 2.7.11): a throwaway distro was imported, and while its disk was there, `wsl.distro.forget` refused at its precondition and changed nothing. WSL was stopped and the disk deleted. Starting the distro then failed with `Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_FILE_NOT_FOUND`; newer WSL says MountDisk where older WSL said MountVhd, and the error table now matches both. `get_wsl_status` flagged the missing disk and matched the error to the one distro it affected. `wsl.distro.forget` removed the entry and its empty folder, and Docker Desktop's distro and both of its disks were untouched.
+- Not yet live: the feature toggle and a distro move.

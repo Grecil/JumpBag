@@ -1,6 +1,6 @@
 ---
 name: windows-wsl
-description: Fix and tune WSL (Windows Subsystem for Linux) and virtualization on Windows - WSL install and startup errors (0x80370102, 0x80370114, 0x8007019e, 0x800701bc, catastrophic failure, MountVhd ERROR_FILE_NOT_FOUND), virtualization off in the BIOS, .wslconfig memory, CPU, swap and networking settings, distros filling the C: drive, Docker Desktop's WSL disks, and VirtualBox or VMware running slowly or refusing to start beside Hyper-V. Use when WSL, a Linux distro, Docker Desktop, Hyper-V, VirtualBox, VMware, vmmem, .wslconfig or an Android emulator comes up.
+description: Fix and tune WSL (Windows Subsystem for Linux) and virtualization on Windows - WSL install and startup errors (0x80370102, 0x80370114, 0x8007019e, 0x800701bc, catastrophic failure, MountVhd or MountDisk ERROR_FILE_NOT_FOUND), virtualization off in the BIOS, .wslconfig memory, CPU, swap and networking settings, distros filling the C: drive, Docker Desktop's WSL disks, and VirtualBox or VMware running slowly or refusing to start beside Hyper-V. Use when WSL, a Linux distro, Docker Desktop, Hyper-V, VirtualBox, VMware, vmmem, .wslconfig or an Android emulator comes up.
 ---
 
 # WSL and virtualization
@@ -30,7 +30,7 @@ description: Fix and tune WSL (Windows Subsystem for Linux) and virtualization o
 | `0x800701bc`, "requires an update to its kernel component" | Old WSL without its kernel | `wsl.update` |
 | `0x80070422` | WSL service disabled | `services.start-type.set name=WSLService start_type=Automatic` |
 | `0x8000ffff`, "catastrophic failure" | WSL in a bad state | `wsl.shutdown`, then `wsl.update`, then restart; if it persists, windows-repair skill (DISM, then SFC) |
-| `MountVhd/ERROR_FILE_NOT_FOUND` | The distro's `ext4.vhdx` was deleted or moved | Moved: put it back, or `wsl --import-in-place <name> <vhdx>`. Gone: `wsl.distro.forget`. Docker's distros: restart or reset Docker Desktop |
+| `MountVhd/ERROR_FILE_NOT_FOUND`, or `MountDisk/HCS/ERROR_FILE_NOT_FOUND` on newer WSL | The distro's `ext4.vhdx` was deleted or moved | Moved: put it back, or `wsl --import-in-place <name> <vhdx>`. Gone: `wsl.distro.forget`. Docker's distros: restart or reset Docker Desktop |
 | `ERROR_SHARING_VIOLATION`, "vhdx is in use" | The disk is attached elsewhere or held by backup/sync software | `wsl.shutdown`, detach it, keep distros out of OneDrive |
 | "virtual disk system limitation" | The distro folder is compressed or encrypted | Untick Compress and Encrypt in the folder's Properties, Advanced |
 | "has no installed distributions" | Nothing installed yet | `wsl --install -d Ubuntu` (the user runs it; it downloads) |

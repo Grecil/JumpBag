@@ -475,7 +475,7 @@ public static class WslCollector
         foreach (var d in w.Distros)
         {
             if (d.DiskMissing)
-                findings.Add($"{d.Name}'s virtual disk is missing ({d.DiskPath}), so starting it fails with MountVhd ERROR_FILE_NOT_FOUND. If the file was moved, put it back or run wsl --import-in-place; if it's gone, wsl.distro.forget name={d.Name} removes the broken entry (undo puts it back).");
+                findings.Add($"{d.Name}'s virtual disk is missing ({d.DiskPath}), so starting it fails with ERROR_FILE_NOT_FOUND (MountVhd, or MountDisk on newer WSL). If the file was moved, put it back or run wsl --import-in-place; if it's gone, wsl.distro.forget name={d.Name} removes the broken entry (that can't be undone, but nothing is left to lose).");
             if (d.State is not ("installed" or "unknown"))
                 findings.Add($"{d.Name} is stuck {d.State}; a restart usually clears it, otherwise reinstall it.");
             if (d.CompressedOrEncrypted == true)
@@ -486,7 +486,7 @@ public static class WslCollector
         {
             findings.Add(w.Distros.All(d => d.Name.StartsWith("docker-desktop", StringComparison.OrdinalIgnoreCase))
                 ? "The only distro is Docker Desktop's internal one, and it's the default, so typing wsl opens Docker's VM rather than a Linux shell. Install a distro (wsl --install -d Ubuntu); it becomes the default."
-                : $"The default distro is Docker Desktop's internal one, so typing wsl opens Docker's VM: wsl.default.set name=<your distro>.");
+                : $"The default distro is Docker Desktop's internal one, so typing wsl opens Docker's VM: wsl.default.set name={w.Distros.First(d => !d.Name.StartsWith("docker-desktop", StringComparison.OrdinalIgnoreCase)).Name}.");
         }
 
         var wslDisks = w.Distros.Sum(d => d.DiskGb ?? 0) + (w.DockerDataDiskGb ?? 0);
@@ -498,7 +498,7 @@ public static class WslCollector
             if (movable.Count > 0)
                 ways.Add($"move {string.Join(" or ", movable.Select(d => $"{d.Name} ({d.DiskGb:0.#} GB)"))} to another drive with wsl.distro.move");
             if (w.DockerDataDiskGb >= 1)
-                ways.Add($"move Docker's {w.DockerDataDiskGb:0.#} GB data disk in Docker Desktop (Settings > Resources > Advanced > Disk image location) (docker system df shows what fills it)");
+                ways.Add($"move Docker's {w.DockerDataDiskGb:0.#} GB data disk in Docker Desktop under Settings > Resources > Advanced > Disk image location, and docker system df shows what fills it");
             if (ways.Count > 0)
                 findings.Add($"WSL disks take {wslDisks:0.#} GB and the system drive has {free:0.#} GB free. They grow but don't shrink on their own: {string.Join("; ", ways)}.");
         }

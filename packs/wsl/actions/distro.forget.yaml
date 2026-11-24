@@ -3,7 +3,7 @@ version: 1.0.0
 title: Remove a distro whose disk is gone
 description: >-
   Unregisters a WSL 2 distro whose virtual disk (ext4.vhdx) no longer exists, which is what makes
-  WSL fail with Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND. It refuses while the disk
+  WSL fail with Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND (MountDisk/HCS on newer WSL). It refuses while the disk
   still exists (unregistering would delete it) and while the distro's folder still holds other
   files (wsl --unregister deletes that folder).
 
