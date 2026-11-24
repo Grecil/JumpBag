@@ -72,3 +72,4 @@ While anything uses Windows' hypervisor (Virtual Machine Platform for WSL 2 and 
 - Firmware virtualization, `bcdedit`: user steps (above).
 - Installing a distro, `wsl --export` / `--import` / `--unregister`: the user runs them; explain each first.
 - Problems inside Linux (apt, systemd, permissions): that's Linux administration, not this pack. Help with the commands, but they run in the distro, not through the agent's tools.
+- Running Linux commands from Windows: Windows PowerShell mangles nested quotes in `wsl -- bash -c "..."`. For anything with quotes, write a script (LF line endings) and run `wsl -d <distro> -- bash /mnt/c/path/to/script.sh`.

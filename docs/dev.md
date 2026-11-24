@@ -36,3 +36,14 @@ PATH edits go through `Edit-PathVariable`, an engine cmdlet, rather than registr
 - tells running programs the environment changed.
 
 The engine captures the exact previous value with `registry_value`, and undo writes it back and confirms the match. Installing tools, CUDA toolkits and Dev Drives stay with the user. The skill gives the steps.
+
+## Phase 6's closing test: CUDA for PyTorch in WSL
+
+Run on 2026-11-24 on an RTX 3050 Laptop GPU with Windows driver 610.88 (CUDA 13.3 supported):
+
+1. `wsl --install -d Ubuntu-24.04 --no-launch`.
+2. Inside the distro, `nvidia-smi` saw the GPU through the Windows driver (`/usr/lib/wsl/lib/libcuda.so`). No Linux driver or CUDA toolkit was installed.
+3. `python3 -m venv /opt/torch`, then `pip install torch --index-url https://download.pytorch.org/whl/cu128`.
+4. Result: torch 2.11.0+cu128 (CUDA 12.8), `torch.cuda.is_available()` True, and 20 4096x4096 matrix multiplies on the GPU in 1.6 s with finite results.
+
+Cost: the distro's disk grew to 11.5 GB, almost all of it PyTorch's CUDA libraries. That's worth telling users with a small C: drive before they start. Install the distro elsewhere (`wsl --install --location`), or move it afterwards with `wsl.distro.move`.
