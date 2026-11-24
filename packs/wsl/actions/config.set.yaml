@@ -1,0 +1,28 @@
+id: wsl.config.set
+version: 1.0.0
+title: Change a WSL setting in .wslconfig
+description: >-
+  Sets one WSL 2 setting in %UserProfile%\.wslconfig, such as memory=8GB, processors=4, swap=0,
+  networkingMode=mirrored or autoMemoryReclaim=gradual, keeping the rest of the file as it is. The
+  file is created if it doesn't exist. WSL reads it when it next starts. Undo puts the file back
+  exactly as it was.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: wsl-restart
+touches: [wsl]
+
+params:
+  key:
+    type: string
+    required: true
+    values: [memory, processors, swap, swapFile, localhostForwarding, nestedVirtualization, networkingMode, dnsTunneling, dnsProxy, firewall, autoProxy, guiApplications, gpuSupport, vmIdleTimeout, defaultVhdSize, autoMemoryReclaim, bestEffortDnsParsing, initialAutoProxyTimeout, ignoredPorts, hostAddressLoopback, instanceIdleTimeout]
+  value:
+    type: string
+    required: true
+    max_length: 260
+
+set_wsl_config:
+  key: $key
+  value: $value

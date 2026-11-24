@@ -1,0 +1,11 @@
+name: wsl
+version: 0.1.0
+title: WSL and virtualization
+description: >-
+  Change .wslconfig settings with undo, pick the default distro, move a distro to another drive and
+  back, remove a distro whose disk is already gone, stop or update WSL, and turn the Windows features
+  WSL, Docker and other virtual machines need on or off. A distro that still has its disk is never
+  unregistered: that would delete it.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

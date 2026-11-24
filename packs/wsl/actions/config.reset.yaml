@@ -1,0 +1,21 @@
+id: wsl.config.reset
+version: 1.0.0
+title: Reset a WSL setting to its default
+description: >-
+  Removes one setting from %UserProfile%\.wslconfig so WSL uses its default again, keeping the rest
+  of the file. WSL reads it when it next starts. Undo puts the file back exactly as it was.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: wsl-restart
+touches: [wsl]
+
+params:
+  key:
+    type: string
+    required: true
+    values: [memory, processors, swap, swapFile, localhostForwarding, nestedVirtualization, networkingMode, dnsTunneling, dnsProxy, firewall, autoProxy, guiApplications, gpuSupport, vmIdleTimeout, defaultVhdSize, autoMemoryReclaim, bestEffortDnsParsing, initialAutoProxyTimeout, ignoredPorts, hostAddressLoopback, instanceIdleTimeout]
+
+set_wsl_config:
+  key: $key

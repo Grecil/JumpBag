@@ -1,0 +1,33 @@
+id: wsl.distro.forget
+version: 1.0.0
+title: Remove a distro whose disk is gone
+description: >-
+  Unregisters a WSL 2 distro whose virtual disk (ext4.vhdx) no longer exists, which is what makes
+  WSL fail with Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND. It refuses while the disk
+  still exists (unregistering would delete it) and while the distro's folder still holds other
+  files (wsl --unregister deletes that folder).
+
+tier: confirm
+irreversible: true
+irreversible_reason: wsl --unregister can't be reversed, but the distro's disk was already gone, so only the broken entry is removed.
+elevation: none
+reboot: none
+applies: immediately
+touches: [wsl]
+commands: [Invoke-WslManagement, Get-ChildItem, Get-ItemProperty, Test-Path, Join-Path]
+
+params:
+  name:
+    type: string
+    required: true
+    max_length: 128
+
+preconditions:
+  - wsl_distro_exists:
+      name: $name
+  - script: wsl.ps1#CanForget
+
+apply: wsl.ps1#Forget
+
+verify:
+  - script: wsl.ps1#TestForgotten

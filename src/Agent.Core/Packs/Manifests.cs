@@ -81,6 +81,20 @@ public sealed class ActionManifest
     /// <summary>Declarative default audio device change: the core saves both defaults, switches, verifies and restores.</summary>
     public AudioDefaultChange? SetAudioDefault { get; set; }
 
+    /// <summary>Declarative .wslconfig change: the core saves the file, sets or removes one setting, verifies and restores.</summary>
+    public WslConfigChange? SetWslConfig { get; set; }
+
+    /// <summary>True when the core does capture, apply, verify and rollback itself (set_registry, set_display, ...).</summary>
+    public bool IsDeclarative => SetRegistry.Count > 0 || SetDisplay is not null || SetAudioDefault is not null || SetWslConfig is not null;
+
+    /// <summary>The declarative block's name, or null for a scripted action.</summary>
+    public string? DeclarativeName =>
+        SetWslConfig is not null ? "set_wsl_config"
+        : SetAudioDefault is not null ? "set_audio_default"
+        : SetDisplay is not null ? "set_display"
+        : SetRegistry.Count > 0 ? "set_registry"
+        : null;
+
     /// <summary>When the change takes effect: immediately, explorer-restart, sign-out or reboot.</summary>
     public string? Applies { get; set; }
 
@@ -137,6 +151,16 @@ public sealed class AudioDefaultChange
 
     /// <summary>all (apps and calls), apps, or calls.</summary>
     public string Role { get; set; } = "all";
+}
+
+/// <summary>One .wslconfig setting to set, or (with no value) remove. Values may name parameters, such as "$key".</summary>
+public sealed class WslConfigChange
+{
+    /// <summary>The setting's key, such as memory or networkingMode; its section comes from the list of known settings.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>The new value; absent to remove the setting so WSL uses its default.</summary>
+    public string? Value { get; set; }
 }
 
 public sealed class ParamSpec

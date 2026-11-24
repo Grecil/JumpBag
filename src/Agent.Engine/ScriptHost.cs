@@ -23,6 +23,9 @@ public sealed class ScriptSession : IDisposable
     {
         var state = InitialSessionState.CreateDefault();
         state.Variables.Add(new SessionStateVariableEntry("ErrorActionPreference", ActionPreference.Stop, "Stop on the first error so the engine can roll back."));
+
+        // Engine-provided cmdlets; a script still has to list them in its manifest's commands to call them.
+        state.Commands.Add(new SessionStateCmdletEntry("Invoke-WslManagement", typeof(WslManagementCommand), null));
         runspace = RunspaceFactory.CreateRunspace(state);
         runspace.Open();
         runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;

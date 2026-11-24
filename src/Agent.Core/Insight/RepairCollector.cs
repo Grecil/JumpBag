@@ -63,8 +63,8 @@ public static class RepairCollector
 
     // ----- DISM API (locale-independent, unlike dism.exe's output) -----
 
-    private const string OnlineImage = "DISM_{53BFAE52-B167-4E2F-A258-0A37B57FF845}";
-    private static readonly Lock DismLock = new();
+    internal const string OnlineImage = "DISM_{53BFAE52-B167-4E2F-A258-0A37B57FF845}";
+    internal static readonly Lock DismLock = new();
 
     [DllImport("dismapi.dll", CharSet = CharSet.Unicode)]
     private static extern int DismInitialize(int logLevel, string? logFilePath, string? scratchDirectory);

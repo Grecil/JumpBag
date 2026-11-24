@@ -1,0 +1,37 @@
+id: wsl.feature.set
+version: 1.0.0
+title: Turn a virtualization feature on or off
+description: >-
+  Turns one Windows feature on or off: Virtual Machine Platform (WSL 2 and Docker need it), Windows
+  Subsystem for Linux, Windows Hypervisor Platform (lets VirtualBox and VMware run beside Hyper-V),
+  Hyper-V, or Windows Sandbox. Takes effect after a restart. Undo sets it back, also after a restart.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [wsl, apps]
+commands: [dism.exe, Out-String]
+
+params:
+  feature:
+    type: string
+    required: true
+    values: [VirtualMachinePlatform, Microsoft-Windows-Subsystem-Linux, HypervisorPlatform, Microsoft-Hyper-V-All, Containers-DisposableClientVM]
+  state:
+    type: string
+    required: true
+    values: ['on', 'off']
+
+capture:
+  - windows_feature:
+      name: $feature
+
+apply: wsl.ps1#SetFeature
+
+verify:
+  - windows_feature_is:
+      name: $feature
+      state: $state
+
+rollback: wsl.ps1#RestoreFeature

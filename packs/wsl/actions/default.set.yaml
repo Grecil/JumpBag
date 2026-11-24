@@ -1,0 +1,33 @@
+id: wsl.default.set
+version: 1.0.0
+title: Set the default WSL distro
+description: >-
+  Makes a distro the one that opens when you type wsl (wsl --set-default). Undo makes the previous
+  default the default again.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [wsl]
+commands: [Invoke-WslManagement, Get-ChildItem, Get-ItemProperty]
+
+params:
+  name:
+    type: string
+    required: true
+    max_length: 128
+
+preconditions:
+  - wsl_distro_exists:
+      name: $name
+
+capture:
+  - script: wsl.ps1#GetDefault
+
+apply: wsl.ps1#SetDefault
+
+verify:
+  - script: wsl.ps1#TestDefault
+
+rollback: wsl.ps1#RestoreDefault

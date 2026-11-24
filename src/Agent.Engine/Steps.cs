@@ -20,13 +20,13 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public void Dispose() => session?.Dispose();
 
-    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "script");
+    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "script");
 
-    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "audio_defaults", "script");
+    public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "audio_defaults", "windows_feature", "wsl_config", "wsl_distro", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
         "registry_value_equals", "registry_value_absent", "file_exists", "file_absent", "service_state_is",
-        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "audio_default_is", "script");
+        "internet_reachable", "resolve", "gateway_reachable", "recycle_bin_empty", "dns_servers_equal", "dns_answers", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "audio_default_is", "windows_feature_is", "wsl_config_is", "script");
 
     // ----- capture -----
 
@@ -37,6 +37,9 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         "dns_servers" => DnsServersState(Arg(args, "adapter")),
         "display_mode" => Agent.Core.Peripherals.DisplayWriter.State(Arg(args, "display")),
         "audio_defaults" => Agent.Core.Peripherals.AudioWriter.State(Arg(args, "direction")),
+        "windows_feature" => Agent.Core.Virtualization.WindowsFeatures.State(Arg(args, "name")),
+        "wsl_config" => Agent.Core.Virtualization.WslConfigWriter.State(),
+        "wsl_distro" => WslDistroState(Arg(args, "name")),
         "script" => ScriptHost.ToJson(Single(RunScript(ScalarArg(args), new Dictionary<string, object?>()))) ?? new JsonObject(),
         _ => throw new EngineException($"Capture provider '{provider}' is not implemented yet."),
     };
@@ -52,6 +55,10 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 && Same(current["startMode"], captured["startMode"])
                 && Same(current["delayedAutoStart"], captured["delayedAutoStart"]);
         }
+
+        // A feature turned back on or off reports "after restart" until the PC restarts; on or off is what counts.
+        if (provider == "windows_feature")
+            return Same(current["enabled"], captured["enabled"]);
 
         return JsonNode.DeepEquals(current, captured);
     }
@@ -88,6 +95,9 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "display_confirmed" => DisplayConfirmed(OptionalInt(args, "seconds") ?? 15),
                 "display_mode_is" => DisplayModeIs(Arg(args, "display"), OptionalInt(args, "refresh_hz"), OptionalArg(args, "hdr")),
                 "audio_default_is" => AudioDefaultIs(Arg(args, "device"), Arg(args, "direction"), OptionalArg(args, "role") ?? "all"),
+                "windows_feature_is" => WindowsFeatureIs(Arg(args, "name"), Arg(args, "state")),
+                "wsl_config_is" => WslConfigIs(Arg(args, "key"), OptionalArg(args, "value")),
+                "wsl_distro_exists" => WslDistroExists(Arg(args, "name")),
                 "script" => ScriptCheck(ScalarArg(args)),
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
@@ -475,6 +485,33 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
             problems.Add($"HDR is {state["hdr"] ?? "unknown"}, expected {wantedHdr}");
         return problems.Count == 0 ? new CheckResult(true, $"{display} is as expected") : new CheckResult(false, $"{display}: {string.Join("; ", problems)}");
     }
+
+    private static CheckResult WindowsFeatureIs(string name, string state)
+    {
+        var raw = Agent.Core.Virtualization.WindowsFeatures.RawState(name);
+        var on = Agent.Core.Virtualization.WindowsFeatures.IsOn(raw);
+        var wanted = state.Equals("on", StringComparison.OrdinalIgnoreCase);
+        return new CheckResult(on == wanted, $"{name} is {Agent.Core.Virtualization.WindowsFeatures.StateName(raw)}");
+    }
+
+    private static CheckResult WslConfigIs(string key, string? value)
+    {
+        var ok = Agent.Core.Virtualization.WslConfigWriter.Holds(key, string.IsNullOrEmpty(value) ? null : value, out var actual);
+        return new CheckResult(ok, $".wslconfig {key} is {actual}");
+    }
+
+    private static Agent.Core.Virtualization.WslDistro? FindDistro(string name) =>
+        Agent.Core.Virtualization.WslCollector.Distros(out _, out _).FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    private static CheckResult WslDistroExists(string name) =>
+        FindDistro(name) is { } distro
+            ? new CheckResult(true, $"{distro.Name} is registered")
+            : new CheckResult(false, $"No WSL distro is named '{name}'. wsl --list shows the names.");
+
+    /// <summary>{exists, name, location, default, diskExists}: what a distro move or removal changes.</summary>
+    internal static JsonObject WslDistroState(string name) => FindDistro(name) is { } d
+        ? new JsonObject { ["exists"] = true, ["name"] = d.Name, ["location"] = d.Location, ["default"] = d.Default, ["diskExists"] = !d.DiskMissing }
+        : new JsonObject { ["exists"] = false };
 
     private static CheckResult AudioDefaultIs(string device, string direction, string role)
     {

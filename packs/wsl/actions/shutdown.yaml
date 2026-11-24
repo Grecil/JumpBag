@@ -1,0 +1,21 @@
+id: wsl.shutdown
+version: 1.0.0
+title: Stop WSL
+description: >-
+  Stops every running distro and WSL 2's virtual machine (wsl --shutdown), so .wslconfig changes
+  take effect and a stuck WSL starts fresh. Anything running in Linux stops, including Docker
+  Desktop's containers until Docker restarts them.
+
+tier: confirm
+irreversible: true
+irreversible_reason: Stopped Linux programs can't be resumed; distros start again the next time they're used.
+elevation: none
+reboot: none
+applies: immediately
+touches: [wsl]
+commands: [Invoke-WslManagement, Get-Process, Get-Date, Where-Object]
+
+apply: wsl.ps1#Shutdown
+
+verify:
+  - script: wsl.ps1#TestStopped

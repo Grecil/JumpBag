@@ -1,0 +1,21 @@
+id: wsl.update
+version: 1.0.0
+title: Update WSL
+description: >-
+  Installs the current WSL from Microsoft (wsl --update), replacing the old WSL built into Windows
+  or an outdated version. Fixes "WSL 2 requires an update to its kernel component" (0x800701bc).
+  Needs the internet. Running distros keep running until WSL next restarts.
+
+tier: confirm
+irreversible: true
+irreversible_reason: wsl --update installs the latest WSL; there's no supported way back to the older version.
+elevation: required
+reboot: none
+applies: wsl-restart
+touches: [wsl, apps]
+commands: [Invoke-WslManagement, Test-Path, Join-Path]
+
+apply: wsl.ps1#UpdateWsl
+
+verify:
+  - script: wsl.ps1#TestUpdated

@@ -70,7 +70,7 @@ public static partial class PackValidator
                 continue;
 
             action.Normalize();
-            usesScripts |= action.SetRegistry.Count == 0 && action.SetDisplay is null && action.SetAudioDefault is null;
+            usesScripts |= !action.IsDeclarative;
             ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
         }
 
@@ -153,7 +153,7 @@ public static partial class PackValidator
         foreach (var area in action.Touches.Where(area => !Vocabulary.Areas.Contains(area)))
             issues.Add(Error("action.touches", file, $"Unknown area '{area}'. Known areas: {Join(Vocabulary.Areas)}."));
 
-        if (action.Commands.Count == 0 && action.SetRegistry.Count == 0 && action.SetDisplay is null && action.SetAudioDefault is null)
+        if (action.Commands.Count == 0 && !action.IsDeclarative)
             issues.Add(Error("action.commands", file, "List the commands the action's scripts may run in commands. The engine allows only these."));
 
         if (action.Applies is { } applies && !Vocabulary.Applies.Contains(applies))
@@ -183,7 +183,11 @@ public static partial class PackValidator
         ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
         ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
 
-        if (action.SetAudioDefault is not null)
+        if (action.SetWslConfig is not null)
+        {
+            ValidateDeclarativeWslConfig(action, file, issues);
+        }
+        else if (action.SetAudioDefault is not null)
         {
             ValidateDeclarativeAudio(action, file, issues);
         }
@@ -210,7 +214,7 @@ public static partial class PackValidator
     private static void ValidateDeclarativeDisplay(ActionManifest action, string file, List<ValidationIssue> issues)
     {
         var change = action.SetDisplay!;
-        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0)
+        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0 || action.SetWslConfig is not null)
             issues.Add(Error("action.set-display", file, "set_display does its own capture, apply, verify and rollback; don't combine it with those keys or set_registry."));
         if (action.Irreversible)
             issues.Add(Error("action.set-display", file, "set_display changes are always reversible; remove irreversible."));
@@ -226,10 +230,27 @@ public static partial class PackValidator
             issues.Add(Error("action.deadman-check", file, "Display changes need deadman.check: display_confirmed. A display can go black while Windows still counts it as attached; only the person in front of it can tell."));
     }
 
+    private static void ValidateDeclarativeWslConfig(ActionManifest action, string file, List<ValidationIssue> issues)
+    {
+        var change = action.SetWslConfig!;
+        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0 || action.SetDisplay is not null || action.SetAudioDefault is not null)
+            issues.Add(Error("action.set-wsl-config", file, "set_wsl_config does its own capture, apply, verify and rollback; don't combine it with those keys."));
+        if (action.Irreversible)
+            issues.Add(Error("action.set-wsl-config", file, "set_wsl_config changes are always reversible; remove irreversible."));
+        if (!action.Touches.Contains("wsl"))
+            issues.Add(Error("action.touches", file, "Actions with set_wsl_config must list wsl in touches."));
+        if (string.IsNullOrWhiteSpace(change.Key))
+            issues.Add(Error("action.set-wsl-config", file, "set_wsl_config.key is required (usually $key)."));
+        else if (!change.Key.StartsWith('$') && Agent.Core.Virtualization.WslConfigFile.Known.FirstOrDefault(s => s.Key.Equals(change.Key, StringComparison.OrdinalIgnoreCase)) is not { Writable: true })
+            issues.Add(Error("action.set-wsl-config", file, $"set_wsl_config.key '{change.Key}' isn't a setting packs may write."));
+        if (action.Applies is not "wsl-restart")
+            issues.Add(Error("action.applies", file, "WSL reads .wslconfig when it starts: set applies: wsl-restart."));
+    }
+
     private static void ValidateDeclarativeAudio(ActionManifest action, string file, List<ValidationIssue> issues)
     {
         var change = action.SetAudioDefault!;
-        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0 || action.SetDisplay is not null)
+        if (action.Apply is not null || action.Rollback is not null || action.Capture.Count > 0 || action.Verify.Count > 0 || action.SetRegistry.Count > 0 || action.SetDisplay is not null || action.SetWslConfig is not null)
             issues.Add(Error("action.set-audio-default", file, "set_audio_default does its own capture, apply, verify and rollback; don't combine it with those keys."));
         if (action.Irreversible)
             issues.Add(Error("action.set-audio-default", file, "set_audio_default changes are always reversible; remove irreversible."));

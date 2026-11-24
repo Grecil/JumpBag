@@ -65,8 +65,16 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         try
         {
             steps = Describe(manifest, parameters);
+            if (manifest.SetWslConfig is { } wslConfig)
+            {
+                // A value WSL would ignore is refused before anything changes.
+                var (key, value) = WslConfigTarget(wslConfig, parameters);
+                var setting = Agent.Core.Virtualization.WslConfigWriter.Writable(key);
+                if (value is not null && Agent.Core.Virtualization.WslConfigFile.Problem(setting, value) is { } bad)
+                    problems.Add(bad);
+            }
         }
-        catch (EngineException ex)
+        catch (Exception ex) when (ex is EngineException or InvalidOperationException)
         {
             problems.Add(ex.Message);
         }
@@ -188,10 +196,16 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
-        var applyName = manifest.SetAudioDefault is not null ? "set_audio_default" : manifest.SetDisplay is not null ? "set_display" : manifest.SetRegistry.Count > 0 ? "set_registry" : manifest.Apply!;
+        var applyName = manifest.DeclarativeName ?? manifest.Apply!;
         try
         {
-            if (manifest.SetAudioDefault is { } audio)
+            if (manifest.SetWslConfig is { } wslConfig)
+            {
+                var (key, value) = WslConfigTarget(wslConfig, plan.Parameters);
+                Agent.Core.Virtualization.WslConfigWriter.Set(key, value);
+                entry.Record("apply", applyName, true, value is null ? $"{key} removed from .wslconfig" : $".wslconfig {key}={value}");
+            }
+            else if (manifest.SetAudioDefault is { } audio)
             {
                 var (device, direction, role) = AudioTarget(audio, plan.Parameters);
                 Agent.Core.Peripherals.AudioWriter.SetDefault(device, direction, role);
@@ -327,7 +341,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
     {
-        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && action.Manifest.SetRegistry.Count == 0 && action.Manifest.SetDisplay is null && action.Manifest.SetAudioDefault is null))
+        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && !action.Manifest.IsDeclarative))
             return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
 
         var restored = Restore(entry, entry.Captured, action, runner, "rollback");
@@ -340,10 +354,15 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
     {
         var declarative = action.Manifest.SetRegistry.Count > 0;
-        var rollback = action.Manifest.SetAudioDefault is not null ? "set_audio_default" : action.Manifest.SetDisplay is not null ? "set_display" : declarative ? "set_registry" : action.Manifest.Rollback!;
+        var rollback = action.Manifest.DeclarativeName ?? action.Manifest.Rollback!;
         try
         {
-            if (action.Manifest.SetAudioDefault is not null)
+            if (action.Manifest.SetWslConfig is not null)
+            {
+                foreach (var state in captured)
+                    Agent.Core.Virtualization.WslConfigWriter.Restore(state.State);
+            }
+            else if (action.Manifest.SetAudioDefault is not null)
             {
                 foreach (var state in captured)
                     Agent.Core.Peripherals.AudioWriter.Restore(state.State);
@@ -422,6 +441,14 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return (Text(change.Display)!, hz is null ? null : int.Parse(hz, CultureInfo.InvariantCulture), Text(change.Hdr)?.ToLowerInvariant());
     }
 
+    /// <summary>The .wslconfig key and value a set_wsl_config names, with parameters filled in (null value: remove).</summary>
+    private static (string Key, string? Value) WslConfigTarget(WslConfigChange change, IReadOnlyDictionary<string, object> parameters)
+    {
+        string? Text(string? value) => value is null ? null : Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture);
+        var value = Text(change.Value);
+        return (Text(change.Key)!, string.IsNullOrEmpty(value) ? null : value);
+    }
+
     private static (string Device, string Direction, string Role) AudioTarget(AudioDefaultChange change, IReadOnlyDictionary<string, object> parameters)
     {
         string Text(string value) => Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture) ?? "";
@@ -431,6 +458,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     /// <summary>Declarative tweaks capture every value they will write; scripted actions declare their own.</summary>
     private static IEnumerable<(string Name, JsonNode? Args)> CaptureSteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
     {
+        if (manifest.SetWslConfig is not null)
+            return [("wsl_config", null)];
         if (manifest.SetAudioDefault is { } audio)
             return [("audio_defaults", new JsonObject { ["direction"] = AudioTarget(audio, parameters).Direction })];
         if (manifest.SetDisplay is { } display)
@@ -443,6 +472,12 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     /// <summary>Declarative tweaks verify that every value reads back as written.</summary>
     private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
     {
+        if (manifest.SetWslConfig is { } wslConfig)
+        {
+            var (key, value) = WslConfigTarget(wslConfig, parameters);
+            return [("wsl_config_is", new JsonObject { ["key"] = key, ["value"] = value })];
+        }
+
         if (manifest.SetAudioDefault is { } audio)
         {
             var (device, direction, role) = AudioTarget(audio, parameters);
@@ -468,7 +503,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var lines = new List<string> { $"Tier: {manifest.Tier}{(manifest.Irreversible ? " (irreversible)" : "")}" };
         lines.AddRange(Steps(manifest.Preconditions, parameters).Select(s => $"Check first: {Line(s)}"));
 
-        if (manifest.SetAudioDefault is { } audio)
+        if (manifest.SetWslConfig is { } wslConfig)
+        {
+            var (key, value) = WslConfigTarget(wslConfig, parameters);
+            lines.Add(value is null ? $"Set: remove {key} from .wslconfig so WSL uses its default, saving the file first" : $"Set: {key}={value} in .wslconfig, saving the file first");
+            lines.Add("Verify: the file holds the new setting");
+        }
+        else if (manifest.SetAudioDefault is { } audio)
         {
             var (device, direction, role) = AudioTarget(audio, parameters);
             lines.Add($"Set: {device} as the {direction} default for {(role == "all" ? "apps and calls" : role)}, saving the current defaults first");
@@ -497,11 +538,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             lines.Add($"Dead-man's switch: you are asked to keep the change; without a Yes within {asks.WindowSeconds} s it is reverted");
         else if (manifest.Deadman is { } deadman)
             lines.Add($"Dead-man's switch: {deadman.Check} must pass {deadman.WindowSeconds} s after the change, or it is reverted");
-        if (manifest.Applies is { } applies)
+        if (manifest.Applies is "wsl-restart")
+            lines.Add("Takes effect: when WSL next starts (after wsl --shutdown, or about 8 seconds after every distro closes)");
+        else if (manifest.Applies is { } applies)
             lines.Add($"Takes effect: {applies.Replace('-', ' ')}");
         lines.Add(manifest.Irreversible
             ? "If anything fails: stop (this action cannot be rolled back)"
-            : manifest.SetRegistry.Count > 0 || manifest.SetDisplay is not null || manifest.SetAudioDefault is not null
+            : manifest.IsDeclarative
                 ? "If anything fails: put every saved value back, then confirm they match"
                 : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
         return lines;
