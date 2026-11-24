@@ -12,7 +12,7 @@ packs/<name>/
   actions/
     <area>.<verb>.yaml      one manifest per action
     <script>.ps1            the action's functions
-  rules/                    watcher rules (phase 8)
+  rules/                    watcher rules (phase 9)
   playbooks/                markdown guidance the model reads (phase 1)
   tests/
     <script>.Tests.ps1      Pester 5 tests

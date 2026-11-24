@@ -41,7 +41,7 @@ Key: `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`
 | same | `EnableTransparency` | DWord | 0 turns transparency off | Immediately |
 | `HKCU\Software\Microsoft\Windows\DWM` | `ColorPrevalence` | DWord | 1 uses the accent color on title bars | Immediately |
 
-Theme and accent changes are also part of ricing (phase 7). Prefer that pack once it exists.
+Theme and accent changes are also part of ricing (phase 8). Prefer that pack once it exists.
 
 ## Mouse, keyboard and menus
 
