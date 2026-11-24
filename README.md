@@ -107,7 +107,7 @@ tests/              unit tests
 docs/               insight guide, safety policy, pack authoring guide
 ```
 
-The tray app (`Agent.Tray`) arrives in phase 8.
+The tray app (`Agent.Tray`) arrives in phase 9.
 
 ## Build and test
 
@@ -131,6 +131,8 @@ Invoke-Pester -Path packs
 - [Read-only insight](docs/insight.md): the phase 1 tools, administrator rights, privacy, installing for Claude Code.
 - [Repair and drivers](docs/repair-and-drivers.md): repair status, crash history, devices, and the repair and drivers packs.
 - [Network](docs/network.md): the diagnosis ladder, the network tools and commands, the network pack, and packet capture with consent.
+- [Displays, audio and printers](docs/peripherals.md): the peripheral tools, and the display, audio and printers packs.
+- [Demand](docs/demand.md): what people ask most about Windows, and how it set the order of the phases.
 - [Safety policy](docs/SAFETY.md): design principles, autonomy tiers, the Never list, the CI checklist.
 - [Pack authoring guide](docs/pack-authoring.md): how to write an action pack.
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
@@ -145,12 +147,15 @@ Invoke-Pester -Path packs
 | 3 | System tuning | Debloat, privacy, registry, services, power, gaming |
 | 4 | Network | Diagnosis ladder, Wi-Fi, DNS and proxy fixes |
 | 5 | Repair and drivers | SFC/DISM, Windows Update repair, BSOD analysis, drivers, devices |
-| 6 | WSL and developer | WSL, CUDA, dev environment, Dev Drive |
-| 7 | Ricing | Rainmeter skin generation, themes |
-| 8 | Watcher | Event collectors, rules engine, tray app |
-| 9 | Declarative state | Desired state, drift detection, migration |
-| 10 | Community | Pack registry, signing, rice sharing |
-| 11 | Fleet | Managing many PCs |
+| 6 | WSL, VMs and developer | WSL install and startup repair, the WSL pack, VirtualBox and VMware beside Hyper-V, CUDA, dev environment, Dev Drive |
+| 7 | Sharing and access | File sharing between PCs, Remote Desktop, sign-in and accounts, administrator rights, ownership and permissions |
+| 8 | Ricing | Rainmeter skin generation, themes |
+| 9 | Watcher | Event collectors, rules engine, tray app |
+| 10 | Declarative state | Desired state, drift detection, migration |
+| 11 | Community | Pack registry, signing, rice sharing |
+| 12 | Fleet | Managing many PCs |
+
+Phases 6 and 7 were chosen from what people ask most about Windows on Super User ([demand](docs/demand.md)). Small packs for single settings people often ask about (automatic restarts after updates, the Print Screen key, the time zone, keyboard layouts) ship beside whichever phase is in progress.
 
 ## License
 
