@@ -15,7 +15,7 @@ params:
   key:
     type: string
     required: true
-    values: [memory, processors, swap, swapFile, localhostForwarding, nestedVirtualization, networkingMode, dnsTunneling, dnsProxy, firewall, autoProxy, guiApplications, gpuSupport, vmIdleTimeout, defaultVhdSize, autoMemoryReclaim, bestEffortDnsParsing, initialAutoProxyTimeout, ignoredPorts, hostAddressLoopback, instanceIdleTimeout]
+    values: [memory, processors, swap, swapFile, localhostForwarding, nestedVirtualization, networkingMode, dnsTunneling, dnsProxy, firewall, autoProxy, guiApplications, gpuSupport, vmIdleTimeout, defaultVhdSize, autoMemoryReclaim, bestEffortDnsParsing, initialAutoProxyTimeout, ignoredPorts, hostAddressLoopback, instanceIdleTimeout, distributionInstallPath]
 
 set_wsl_config:
   key: $key

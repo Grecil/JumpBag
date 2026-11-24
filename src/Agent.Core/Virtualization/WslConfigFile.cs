@@ -63,7 +63,7 @@ public static partial class WslConfigFile
         new("experimental", "ignoredPorts", "string", true),
         new("experimental", "hostAddressLoopback", "bool", true),
         new("general", "instanceIdleTimeout", "int", true),
-        new("general", "distributionInstallPath", "path", false),
+        new("general", "distributionInstallPath", "path", true),
     ];
 
     public static WslSetting? Find(string section, string key) =>
@@ -211,6 +211,8 @@ public static partial class WslConfigFile
                 return $"{setting.Key} takes a size such as 8GB or 512MB, not '{value}'.";
             case "choice" when !setting.Choices!.Contains(v, StringComparer.OrdinalIgnoreCase):
                 return $"{setting.Key} takes {string.Join(", ", setting.Choices!)}, not '{value}'.";
+            case "path" when !Regex.IsMatch(v, @"^([A-Za-z]:\\|%[A-Za-z_]+%)[^""<>|?*\r\n]*$"):
+                return $"{setting.Key} takes a full folder path such as D:\\WSL, not '{value}'.";
             default:
                 return v.Contains('\n', StringComparison.Ordinal) || v.Contains('\r', StringComparison.Ordinal) ? $"{setting.Key} can't span lines." : null;
         }

@@ -59,6 +59,26 @@ WSL disks grow and never shrink by themselves. The tool reports each distro's di
 - Docker: move its data in Docker Desktop (Settings, Resources, Advanced, Disk image location). `docker system df` shows what fills it. Pruning deletes images and volumes, so it's the user's call.
 - Clean inside the distro (caches, old builds) first. A sparse disk gives freed space back to Windows on its own (`wsl --manage <distro> --set-sparse true`), but the pack doesn't switch it yet. If the user wants it, they run it themselves after a backup (`wsl --export`).
 
+## Putting WSL and Docker on another drive
+
+The target must be a **fixed NTFS drive** with room for the whole disk plus some spare. FAT32 and exFAT can't hold files over 4 GB, removable drives come and go, and synced folders (OneDrive) lock the disk. Never compress or encrypt the folder.
+
+| Goal | How |
+| --- | --- |
+| Every new distro on D: | `wsl.config.set key=distributionInstallPath value=D:\WSL` (Auto + undo; written as `D:\\WSL`, as Microsoft's docs ask). Applies to distros installed afterwards |
+| One new distro on D: | `wsl --install -d Ubuntu-24.04 --location D:\WSL\Ubuntu` (the user runs it; it downloads) |
+| An existing distro | `wsl.distro.move name=<distro> location=D:\WSL\<distro>` (Confirm + undo). Its users, files and default user stay as they were |
+| Docker Desktop's data | Docker Desktop, Settings, Resources, Advanced, **Disk image location**, Browse to an empty folder such as `D:\Docker`, then Apply & restart. Docker moves its disk itself and can take several minutes. Afterwards `get_wsl_status` shows `wsl.dockerDataDisk` in the new place |
+
+Why the usual methods fail:
+
+- **Outdated Docker guides** export and re-import `docker-desktop-data`. Current Docker Desktop has no such distro; its data is `docker_data.vhdx`. Following them leaves Docker on C: or gives it a new empty disk. Use the Disk image location setting.
+- **Moving `ext4.vhdx` by hand**: WSL still looks in the old place, giving `MountDisk`/`MountVhd` `ERROR_FILE_NOT_FOUND`. Move it back, or use `wsl.distro.move`.
+- **`wsl --export` / `--import`** works, but the imported distro logs in as root until the default user is set again (`wsl --manage <distro> --set-default-user <name>`). `wsl.distro.move` avoids the round trip and keeps the user.
+- **Not enough room during a move**: the copy needs the full disk size free on the target first.
+
+The old copy's space on C: comes back once the move finishes. If `get_disk_usage` still shows the old file, the move didn't complete. Check `get_wsl_status` for where WSL and Docker point now.
+
 ## VirtualBox, VMware and Android emulators beside Hyper-V
 
 While anything uses Windows' hypervisor (Virtual Machine Platform for WSL 2 and Docker, Hyper-V, Sandbox, Memory Integrity, Credential Guard), other VM apps either run on top of it or not at all:

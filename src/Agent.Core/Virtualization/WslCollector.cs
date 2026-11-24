@@ -70,6 +70,11 @@ public sealed record WslInfo
 
     /// <summary>Docker Desktop's data disk, which holds images and volumes and isn't a distro of its own.</summary>
     public double? DockerDataDiskGb { get; init; }
+
+    public string? DockerDataDisk { get; init; }
+
+    /// <summary>Where new distros are installed when .wslconfig sets it ([general] distributionInstallPath).</summary>
+    public string? DefaultInstallPath { get; init; }
 }
 
 public sealed record VmApp(string Name, string? Version);
@@ -259,9 +264,7 @@ public static class WslCollector
                 config.Problems.Add($"There's a file named {misnamed} in your user folder; WSL only reads one named exactly .wslconfig (Notepad adds .txt unless the name is quoted when saving).");
         }
 
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dockerDisks = new[] { Path.Combine(localAppData, "Docker", "wsl", "disk", "docker_data.vhdx"), Path.Combine(localAppData, "Docker", "wsl", "data", "ext4.vhdx") }
-            .Where(File.Exists).ToList();
+        var dockerDisks = DockerDataDisks(distros);
 
         return new WslInfo
         {
@@ -275,7 +278,26 @@ public static class WslCollector
             VmMemoryGb = vmMemory,
             Config = config,
             DockerDataDiskGb = dockerDisks.Count == 0 ? null : Bytes.Gb(dockerDisks.Sum(AllocatedBytes)),
+            DockerDataDisk = dockerDisks.FirstOrDefault(),
+            DefaultInstallPath = configText is null ? null : WslConfigFile.Get(configText, "general", "distributionInstallPath"),
         };
+    }
+
+    /// <summary>
+    /// Docker Desktop's data disk. It sits next to Docker's own distro: when its disk image location is moved
+    /// in Docker Desktop, both move, so the distro's registered folder says where the data disk is now.
+    /// </summary>
+    internal static List<string> DockerDataDisks(List<WslDistro> distros)
+    {
+        var roots = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Docker", "wsl") };
+        if (distros.FirstOrDefault(d => d.Name.Equals("docker-desktop", StringComparison.OrdinalIgnoreCase))?.Location is { } main && Path.GetDirectoryName(main.TrimEnd('\\')) is { } parent)
+            roots.Insert(0, parent);
+
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(root => new[] { Path.Combine(root, "disk", "docker_data.vhdx"), Path.Combine(root, "data", "ext4.vhdx"), Path.Combine(root, "docker_data.vhdx") })
+            .Where(File.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     /// <summary>Registered distros from HKCU\...\Lxss, without starting WSL.</summary>

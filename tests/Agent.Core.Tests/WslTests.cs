@@ -302,6 +302,39 @@ public sealed class WslPackTests : IDisposable
     }
 
     [Fact]
+    public void TheDefaultInstallFolderIsWrittenWithEscapedBackslashes()
+    {
+        var run = Engine().Run("wsl.config.set", new Dictionary<string, string> { ["key"] = "distributionInstallPath", ["value"] = @"C:\WSL\Distros" }, new RunRequest());
+
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        Assert.Contains(@"[general]", File.ReadAllText(WslConfigWriter.PathOverride!), StringComparison.Ordinal);
+        Assert.Contains(@"distributionInstallPath=C:\\WSL\\Distros", File.ReadAllText(WslConfigWriter.PathOverride!), StringComparison.Ordinal);
+        Assert.Equal(Outcomes.Undone, Engine().Undo(run.Id, new RunRequest()).Outcome);
+    }
+
+    [Fact]
+    public void AnInstallFolderMustBeAFullPath()
+    {
+        var plan = Engine().Plan("wsl.config.set", new Dictionary<string, string> { ["key"] = "distributionInstallPath", ["value"] = @"WSL\here" });
+
+        Assert.False(plan.CanRun);
+        Assert.Contains(plan.Problems, p => p.Contains("full folder path", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FindsDockersDataDiskNextToItsMovedDistro()
+    {
+        var root = Path.Combine(scratch, "DockerMoved");
+        Directory.CreateDirectory(Path.Combine(root, "main"));
+        Directory.CreateDirectory(Path.Combine(root, "disk"));
+        File.WriteAllText(Path.Combine(root, "disk", "docker_data.vhdx"), "x");
+
+        var disks = WslCollector.DockerDataDisks([new("docker-desktop", 2, true, "installed", Path.Combine(root, "main"), 0.1, false)]);
+
+        Assert.Equal(Path.Combine(root, "disk", "docker_data.vhdx"), disks[0]);
+    }
+
+    [Fact]
     public void KernelSettingsAreNeverWritten()
     {
         var plan = Engine().Plan("wsl.config.set", new Dictionary<string, string> { ["key"] = "kernel", ["value"] = @"C:\evil\kernel" });
