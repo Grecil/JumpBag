@@ -16,7 +16,12 @@ public static class NeverCheck
     {
         ["ri"] = "Remove-Item", ["rm"] = "Remove-Item", ["del"] = "Remove-Item", ["erase"] = "Remove-Item",
         ["rd"] = "Remove-Item", ["rmdir"] = "Remove-Item",
-        ["sp"] = "Set-ItemProperty", ["iex"] = "Invoke-Expression",
+        ["mi"] = "Move-Item", ["move"] = "Move-Item", ["mv"] = "Move-Item",
+        ["rni"] = "Rename-Item", ["ren"] = "Rename-Item",
+        ["clc"] = "Clear-Content", ["ac"] = "Add-Content",
+        ["si"] = "Set-Item", ["ni"] = "New-Item",
+        ["sp"] = "Set-ItemProperty", ["rp"] = "Remove-ItemProperty",
+        ["iex"] = "Invoke-Expression", ["icm"] = "Invoke-Command",
     };
 
     /// <summary>
@@ -30,7 +35,7 @@ public static class NeverCheck
         ["tamper-protection"] = ["Set-ItemProperty", "New-ItemProperty", "reg"],
         ["uac-disable"] = ["Set-ItemProperty", "New-ItemProperty", "reg"],
         ["firewall-disable"] = ["netsh", "Set-NetFirewallProfile"],
-        ["system-files-delete"] = ["Remove-Item", "cmd"],
+        ["system-files-delete"] = ["Remove-Item", "Move-Item", "Rename-Item", "Set-Content", "Add-Content", "Clear-Content", "Out-File", "cmd"],
         ["remote-code"] = ["Invoke-Expression"],
         ["execution-policy"] = ["Set-ExecutionPolicy"],
     };
@@ -68,7 +73,7 @@ public static class NeverCheck
     }
 
     /// <summary>"Canonical-Name arg arg ..." on one line; null when the command name is computed.</summary>
-    internal static string? Normalize(CommandAst command, IReadOnlyDictionary<string, HashtableAst> splats)
+    internal static string? Normalize(CommandAst command, IReadOnlyDictionary<(Ast Scope, string Name), HashtableAst> splats)
     {
         var name = command.GetCommandName();
         if (name is null)
@@ -78,7 +83,7 @@ public static class NeverCheck
         var parts = new List<string> { name };
         foreach (var element in command.CommandElements.Skip(1))
         {
-            if (element is VariableExpressionAst { Splatted: true } splat && splats.TryGetValue(splat.VariablePath.UserPath, out var table))
+            if (element is VariableExpressionAst { Splatted: true } splat && Visible(splat, splats) is { } table)
             {
                 foreach (var pair in table.KeyValuePairs)
                 {
@@ -95,14 +100,40 @@ public static class NeverCheck
         return string.Join(' ', parts);
     }
 
-    /// <summary>Hashtables assigned to a variable anywhere in the script ($p = @{ ... }), by variable name.</summary>
-    private static Dictionary<string, HashtableAst> SplattedTables(Ast ast)
+    /// <summary>
+    /// The hashtable a splat refers to: assigned in the splat's own script block (a function's body), or
+    /// in one enclosing it, nearest first, as PowerShell's scopes resolve it. Another function's $p is not it.
+    /// </summary>
+    private static HashtableAst? Visible(VariableExpressionAst splat, IReadOnlyDictionary<(Ast Scope, string Name), HashtableAst> splats)
     {
-        var tables = new Dictionary<string, HashtableAst>(StringComparer.OrdinalIgnoreCase);
+        for (var scope = Scope(splat); scope is not null; scope = Scope(scope))
+        {
+            if (splats.TryGetValue((scope, splat.VariablePath.UserPath.ToUpperInvariant()), out var table))
+                return table;
+        }
+
+        return null;
+    }
+
+    private static ScriptBlockAst? Scope(Ast node)
+    {
+        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is ScriptBlockAst block)
+                return block;
+        }
+
+        return null;
+    }
+
+    /// <summary>Hashtables assigned to a variable ($p = @{ ... }), by the script block they're assigned in and the variable name.</summary>
+    private static Dictionary<(Ast Scope, string Name), HashtableAst> SplattedTables(Ast ast)
+    {
+        var tables = new Dictionary<(Ast Scope, string Name), HashtableAst>();
         foreach (AssignmentStatementAst assignment in ast.FindAll(node => node is AssignmentStatementAst, searchNestedScriptBlocks: true))
         {
-            if (assignment.Left is VariableExpressionAst variable && assignment.Right is CommandExpressionAst { Expression: HashtableAst table })
-                tables[variable.VariablePath.UserPath] = table;
+            if (assignment.Left is VariableExpressionAst variable && assignment.Right is CommandExpressionAst { Expression: HashtableAst table } && Scope(assignment) is { } scope)
+                tables[(scope, variable.VariablePath.UserPath.ToUpperInvariant())] = table;
         }
 
         return tables;

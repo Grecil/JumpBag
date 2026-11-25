@@ -109,38 +109,38 @@ internal static class ActionCommands
     /// </summary>
     private static int? Forward(Agent.Core.Service.ServiceRequest request, TextWriter stdout)
     {
-        if (!Agent.Core.Service.ActionServiceClient.IsRunning())
+        if (!Agent.Core.Service.ActionServiceClient.IsInstalled())
             return null;
 
         stdout.WriteLine("Asking for approval in a Windows dialog on the desktop (the agent service runs it once approved)...");
         stdout.Flush();
-        var response = Agent.Core.Service.ActionServiceClient.Send(request, connectMs: 5000)
-            ?? new Agent.Core.Service.ServiceResponse(1, "The agent service stopped answering. Nothing was changed by this request; check 'agent journal'.");
+        var response = Agent.Core.Service.ActionServiceClient.Send(request) ?? NoAnswer;
         stdout.WriteLine(response.Output);
         return response.Exit;
     }
 
-    /// <summary>
-    /// Approval for a Confirm-tier change agent.exe runs itself. With the agent service running, it comes
-    /// from a dialog on the desktop and --yes counts for nothing; without it, --yes (given after the person
-    /// agreed in chat) is all there is. In the service's own agent.exe, --yes means the dialog said Yes.
-    /// </summary>
-    private static bool? Approve(string summary, Options options, TextWriter stdout)
-    {
-        if (InService)
-            return options.Yes;
+    private static readonly Agent.Core.Service.ServiceResponse NoAnswer = new(1,
+        "The agent service didn't answer (stopped, or busy with another change). Nothing was changed. Try again shortly, or check it with Get-Service AgentWatcher.");
 
-        if (!Agent.Core.Service.ActionServiceClient.IsRunning())
+    /// <summary>
+    /// Approval for a Confirm-tier change agent.exe runs itself. With the agent service installed, it comes
+    /// only from the service's dialog on the desktop and --yes counts for nothing; if the service doesn't
+    /// answer, the change is refused. Without the service, --yes (given after the person agreed in chat)
+    /// is all there is. In the service's own agent.exe, --yes means the dialog said Yes.
+    /// </summary>
+    private static bool? Approve(Agent.Core.Service.ServiceRequest request, Options options, TextWriter stdout)
+    {
+        if (InService || !Agent.Core.Service.ActionServiceClient.IsInstalled())
             return options.Yes;
 
         stdout.WriteLine("Asking for approval in a Windows dialog on the desktop...");
         stdout.Flush();
-        var response = Agent.Core.Service.ActionServiceClient.Send(new Agent.Core.Service.ServiceRequest("approve", Text: summary), connectMs: 5000);
-        if (response?.Exit == 0)
+        var response = Agent.Core.Service.ActionServiceClient.Send(request) ?? NoAnswer;
+        if (response.Exit == 0)
             return true;
 
-        stdout.WriteLine(response?.Output ?? "The approval dialog couldn't be shown. Nothing was changed.");
-        return null; // declined: stop without running
+        stdout.WriteLine(response.Output);
+        return null; // not approved: stop without running
     }
 
     private static ActionCatalog Catalog(Options options, TextWriter stderr)
@@ -212,10 +212,10 @@ internal static class ActionCommands
 
         var engine = Engine(catalog, journal, options, stdout);
         var approved = options.Yes;
-        if (manifest?.Tier == "confirm" && engine.Plan(id, options.Parameters) is { CanRun: true } plan)
+        if (manifest?.Tier == "confirm" && engine.Plan(id, options.Parameters).CanRun)
         {
-            var summary = string.Join("\n", new[] { $"{plan.Action.Id}: {plan.Action.Manifest.Title}" }.Concat(plan.Steps));
-            if (Approve(summary, options, stdout) is not { } yes)
+            var request = new Agent.Core.Service.ServiceRequest("approve", id, new Dictionary<string, string>(options.Parameters));
+            if (Approve(request, options, stdout) is not { } yes)
                 return 1;
             approved = yes;
         }
@@ -242,8 +242,8 @@ internal static class ActionCommands
         var approved = options.Yes;
         if (original is { Tier: "confirm" })
         {
-            var parameters = string.Join(", ", original.Parameters.Select(p => $"{p.Key}={p.Value}"));
-            if (Approve($"Undo {original.Id}: {original.ActionId} ({original.Title})\n{parameters}".TrimEnd(), options, stdout) is not { } yes)
+            var request = new Agent.Core.Service.ServiceRequest("approve-undo", original.Id, new Dictionary<string, string> { ["action"] = original.ActionId });
+            if (Approve(request, options, stdout) is not { } yes)
                 return 1;
             approved = yes;
         }

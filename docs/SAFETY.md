@@ -37,7 +37,7 @@ Defined in [`src/Agent.Core/Safety/NeverList.cs`](../src/Agent.Core/Safety/Never
 | `tamper-protection` | Changing Tamper Protection |
 | `uac-disable` | Changing User Account Control (`EnableLUA`) |
 | `firewall-disable` | Turning off Windows Firewall |
-| `system-files-delete` | Deleting files from `System32` or `SysWOW64` |
+| `system-files-delete` | Deleting, moving, renaming or overwriting files in `System32` or `SysWOW64` |
 | `remote-code` | Running code from strings or downloads (`Invoke-Expression`, `DownloadString`) |
 | `execution-policy` | Weakening the PowerShell execution policy |
 
@@ -73,10 +73,13 @@ Pack scripts are inspected for this too: a literal protected registry path in a 
   - shows the plan in a Windows dialog on the caller's desktop: No is the default button, and no answer within 2 minutes means No;
   - on Yes, runs the machine install's `agent.exe` as SYSTEM, with every rule of an elevated run (trusted locations, the machine journal, the dead-man backstop).
 - **Every change through the service is asked about**, whatever its tier, because a program running as an administrator without elevation could otherwise use the service to skip UAC. Undo, keeping an interrupted change and clearing the safety stop are asked about too.
-- **Confirm-tier changes `agent.exe` runs as the signed-in person** are also approved in the service's dialog, and `--yes` counts for nothing while the service runs. Such a change uses only that person's own rights, which the model's terminal already holds, so this keeps the person in the loop rather than adding a barrier.
+- **Confirm-tier changes `agent.exe` runs as the signed-in person** are also approved in the service's dialog, and `--yes` counts for nothing once the service is installed. If the service doesn't answer (stopped, or busy with another change), the change is refused rather than falling back to `--yes`, so tying up the pipe can't move approval back to the model's terminal. Such a change uses only that person's own rights, which the model's terminal already holds, so this keeps the person in the loop rather than adding a barrier. Any account may ask for this dialog, so it never shows the caller's words: a run's plan comes from the machine install's `agent.exe`, and an undo is described from its checked entry and action ids.
 - **The dialog is drawn by Windows itself** (`WTSSendMessage`), as SYSTEM, so programs running as the user can't press its buttons.
 - **Squatting is checked.** `agent.exe` only talks to a pipe served from session 0, so a program the user runs can't pose as the service. The service runs only an `agent.exe` whose folder administrators alone can change, and passes the model's values only as `name=value` arguments, never as options.
-- **Some actions work on the signed-in person's own profile, apps or WSL** (taking ownership, removing Store apps, Disk Cleanup, updating WSL). They declare `runs_as_user: true` and run only from that person's elevated terminal.
+- **The pipe can't be held open.** A caller has 3 seconds to send its request, one change runs at a time, and a change still running after 2 hours is stopped and left in the journal as interrupted.
+- **What doesn't go through the service:**
+  - *Standard (non-administrator) accounts.* The service refuses their admin changes, as UAC would without an administrator's password; such a person needs an administrator. They can still run changes within their own rights, and their Confirm-tier changes are approved in the dialog.
+  - *Actions that work on the signed-in person's own profile, apps or WSL* (`permissions.ownership.take`, `debloat.app.remove`, `storage.disk-cleanup.run`, `wsl.update`). The service runs as SYSTEM and can't act as that person, so these declare `runs_as_user: true` and run only from that person's elevated terminal.
 - **Without the service**, Confirm-tier actions need `--yes`, which the model's instructions say to pass only after the user agrees in chat. Nothing outside the model checks that, and admin changes then need Claude Code itself to run elevated.
 - Restore points are a best-effort extra, not the safety net: Windows creates at most one a day and only with System Protection on. Per-action capture is what undo relies on, and a skipped restore point is noted in the journal.
 - The dead-man's switch survives `agent.exe` dying during its window: for elevated runs from the machine install, a one-off SYSTEM task settles the change (checks again, keeps or reverts) a minute after the window and after a restart. It's never registered for a copy a normal account could change. Display changes confirmed by a person aren't backed this way.

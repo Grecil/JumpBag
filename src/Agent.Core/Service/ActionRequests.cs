@@ -8,8 +8,7 @@ public sealed record ServiceRequest(
     string Verb,
     string? Target = null,
     Dictionary<string, string>? Parameters = null,
-    string? Reason = null,
-    string? Text = null);
+    string? Reason = null);
 
 /// <summary>The service's answer: agent.exe's exit code and what it printed.</summary>
 public sealed record ServiceResponse(int Exit, string Output);
@@ -57,7 +56,7 @@ public sealed class ActionDispatcher(
         if (request.Verb == "ping")
             return new ServiceResponse(0, "ready");
 
-        if (request.Verb == "approve")
+        if (request.Verb is "approve" or "approve-undo")
             return Approve(request, caller);
 
         if (!caller.IsAdministrator)
@@ -92,15 +91,36 @@ public sealed class ActionDispatcher(
 
     /// <summary>
     /// A Confirm-tier change agent.exe runs as the signed-in user: it asks here so the approval still
-    /// comes from the desktop. The text comes from the caller, so the dialog says so.
+    /// comes from the desktop. Any account may ask, so the dialog never shows text the caller wrote:
+    /// a run's plan is worked out by the machine install's agent.exe, and an undo is described from
+    /// checked ids only.
     /// </summary>
     private ServiceResponse Approve(ServiceRequest request, ServiceCaller caller)
     {
-        if (string.IsNullOrWhiteSpace(request.Text))
-            return Refused("Nothing to approve.");
+        string shown;
+        try
+        {
+            if (request.Verb == "approve-undo")
+            {
+                var id = Require(request.Target, EntryId, "journal entry");
+                var action = Require(request.Parameters?.GetValueOrDefault("action"), ActionId, "action");
+                shown = $"Undo {id}, made by {action}: put back the state saved before that change.";
+            }
+            else
+            {
+                var plan = runCli(ChangeFor(request with { Verb = "run", Reason = null }).Show);
+                if (plan.Exit != 0)
+                    return plan;
+                shown = plan.Output;
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            return Refused(ex.Message);
+        }
 
-        var text = "agent.exe, running as you, asks to make this Confirm-tier change:\n\n" + Clip(request.Text) +
-            "\n\nChoose Yes only if you asked for this change. No, or no answer within 2 minutes, cancels it.";
+        var text = "agent.exe, running as you, asks to make this Confirm-tier change:\n\n" + Clip(shown) +
+            "\n\nThe assistant chose these values. Choose Yes only if you asked for this change. No, or no answer within 2 minutes, cancels it.";
         return ask(caller.SessionId, "Windows agent: approve a change", text) == Approval.Yes
             ? new ServiceResponse(0, "approved")
             : Refused("Not approved at the desktop. Nothing was changed.");

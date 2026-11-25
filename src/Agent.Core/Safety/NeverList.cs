@@ -38,8 +38,8 @@ public static class NeverList
             new Regex(@"advfirewall\s+set\s+\S+\s+state\s+off\b|Set-NetFirewallProfile\b.*-Enabled\s+(\$false|false|0)\b", Options)),
 
         new("system-files-delete",
-            "deleting files from System32 or SysWOW64",
-            new Regex(@"\b(Remove-Item|del|rm|rmdir|rd|erase)\b.*\\(System32|SysWOW64)\b", Options)),
+            "deleting, moving, renaming or overwriting files in System32 or SysWOW64",
+            new Regex(@"\b(Remove-Item|del|rm|rmdir|rd|erase|Move-Item|move|mv|mi|Rename-Item|ren|rni|Set-Content|Add-Content|ac|Clear-Content|clc|Out-File)\b.*\\(System32|SysWOW64)\b", Options)),
 
         new("remote-code",
             "running code from strings or downloads (Invoke-Expression, DownloadString)",

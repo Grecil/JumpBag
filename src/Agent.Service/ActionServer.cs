@@ -17,6 +17,10 @@ namespace Agent.Service;
 public sealed class ActionServer(ILogger<ActionServer> logger) : BackgroundService
 {
     private const int Instances = 4;
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>The longest one change may run (DISM can take most of an hour); after it, it is stopped.</summary>
+    private static readonly TimeSpan RunTimeout = TimeSpan.FromHours(2);
     private readonly SemaphoreSlim oneAtATime = new(1, 1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -51,11 +55,26 @@ public sealed class ActionServer(ILogger<ActionServer> logger) : BackgroundServi
 
     private async Task Serve(NamedPipeServerStream pipe, ActionDispatcher dispatcher, CancellationToken stoppingToken)
     {
-        var caller = ServiceNative.Caller(pipe);
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
 
-        var line = await ReadLimited(reader, stoppingToken);
+        // A caller gets a few seconds to send its request, so connecting and staying silent can't tie up
+        // the pipe. Windows lets the service check who is asking only after it has read from the pipe.
+        string? line;
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken))
+        {
+            deadline.CancelAfter(ReadTimeout);
+            try
+            {
+                line = await ReadLimited(reader, deadline.Token);
+            }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+
+        var caller = ServiceNative.Caller(pipe);
         ServiceResponse response;
         if (line is null || JsonSerializer.Deserialize<ServiceRequest>(line, ActionDispatcher.Json) is not { } request)
         {
@@ -135,9 +154,18 @@ public sealed class ActionServer(ILogger<ActionServer> logger) : BackgroundServi
         }
 
         var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        var text = (output + error.Result).TrimEnd();
+        var output = process.StandardOutput.ReadToEndAsync();
+        if (!process.WaitForExit(RunTimeout))
+        {
+            // A hung tool (dism, pnputil) mustn't hold the service forever. The journal keeps the change
+            // open, so the next 'agent journal' reports it as interrupted, to undo or keep.
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            return new ServiceResponse(1, $"{(output.Result + error.Result).TrimEnd()}\nStopped after {RunTimeout.TotalHours:0} hours without finishing. Check 'agent journal' for an interrupted change.");
+        }
+
+        process.WaitForExit(); // let the output readers finish
+        var text = (output.Result + error.Result).TrimEnd();
         return new ServiceResponse(process.ExitCode, text);
     }
 

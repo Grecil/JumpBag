@@ -24,6 +24,11 @@ public sealed class NeverCheckTests : IDisposable
     [InlineData("function F { ri C:\\Windows\\System32\\drivers\\x.sys }", "System32")] // alias
     [InlineData("function F { $w = $null; $w.DownloadString('https://example.com/x.ps1') }", "running code from strings")] // a method call
     [InlineData("function F { bcdedit.exe /set '{current}' safeboot minimal }", "boot configuration")]
+    [InlineData(@"function F { mi C:\Windows\System32\drivers\x.sys C:\x.sys }", "System32")] // moving it away deletes it
+    [InlineData(@"function F { rni -Path C:\Windows\System32\x.dll -NewName x.old }", "System32")]
+    [InlineData(@"function F { Set-Content -Path C:\Windows\SysWOW64\x.dll -Value 0 }", "System32")] // overwriting
+    [InlineData(@"function F { clc C:\Windows\System32\drivers\etc\hosts }", "System32")]
+    [InlineData("function F { icm { Set-MpPreference -DisableRealtimeMonitoring $true } }", "turning off Microsoft Defender")] // inside Invoke-Command
     public void CatchesWhatTextMatchingMissed(string script, string expected)
     {
         Assert.Contains(Check(script), p => p.Contains(expected, StringComparison.Ordinal));
@@ -46,5 +51,17 @@ public sealed class NeverCheckTests : IDisposable
             dir = dir.Parent;
         foreach (var script in Directory.GetFiles(Path.Combine(dir!.FullName, "packs"), "*.ps1", SearchOption.AllDirectories).Where(f => !f.Contains(@"\tests\", StringComparison.Ordinal)))
             Assert.Empty(NeverCheck.Problems(script));
+    }
+
+    [Fact]
+    public void ASplatMeansTheTableInItsOwnFunction()
+    {
+        // G's $p is harmless; F's $p is the one F splats. Resolving names across the whole script mixed them up.
+        var script = "function G {\n    $p = @{ Path = 'HKCU:\\Software\\Demo'; Name = 'Flag'; Value = 1 }\n    Set-ItemProperty @p\n}\n" +
+            "function F {\n    $p = @{ Path = 'HKLM:\\SOFTWARE\\x'; Name = 'EnableLUA'; Value = 0 }\n}";
+        Assert.Empty(Check(script));
+
+        var inherited = "$p = @{ Path = 'HKLM:\\SOFTWARE\\x'; Name = 'EnableLUA'; Value = 0 }\nfunction F { Set-ItemProperty @p }";
+        Assert.Contains(Check(inherited), p => p.Contains("User Account Control", StringComparison.Ordinal)); // a script-level table is visible inside
     }
 }

@@ -135,6 +135,10 @@ For changes that need administrator rights, install the machine copy and the age
 
 It puts the CLI, packs and service in `%ProgramFiles%\Agent`. Claude Code then runs without administrator rights. `agent run` hands those changes to the service, which shows the plan in a Windows dialog on your desktop and makes the change only after you click Yes. Confirm-tier changes are approved in the same dialog ([how](docs/SAFETY.md#how-changes-run)).
 
+Two things don't go through the service:
+- **Standard (non-administrator) accounts.** The service refuses their admin changes, as UAC would without an administrator's password.
+- **Four admin actions that work on your own account or apps.** These are `permissions.ownership.take`, `debloat.app.remove`, `storage.disk-cleanup.run` and `wsl.update`, and they still need an elevated terminal.
+
 Without the service, admin changes need an elevated terminal and the machine copy. An elevated `agent.exe` refuses to run from, or load packs or a journal from, folders a normal account can change ([why](docs/SAFETY.md#elevated-runs)). Either way, the journal for these changes is in `%ProgramData%\Agent\journal`.
 
 ## Repository layout

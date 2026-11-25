@@ -159,10 +159,46 @@ public sealed class ActionServiceTests
     {
         var fake = new Fake(Approval.Yes);
 
-        var response = fake.Dispatcher().Handle(new ServiceRequest("approve", Text: "accounts.pin.reset"), new ServiceCaller(2, IsAdministrator: false));
+        var response = fake.Dispatcher().Handle(new ServiceRequest("approve", "registry.user-value.set", new() { ["name"] = "Flag" }), new ServiceCaller(2, IsAdministrator: false));
 
         Assert.Equal(0, response.Exit);
         Assert.Contains("running as you", fake.Asked.Single().Text, StringComparison.Ordinal);
+        Assert.Equal(["plan", "registry.user-value.set", "name=Flag"], Assert.Single(fake.Runs)); // planned, never run
+    }
+
+    [Fact]
+    public void TheDialogShowsTheServicesPlanNotTheCallersWords()
+    {
+        // The dialog's text comes from agent.exe's own plan (and the fake's), whatever the caller sends.
+        var fake = new Fake(Approval.Yes);
+
+        fake.Dispatcher().Handle(new ServiceRequest("approve", "registry.user-value.set", Reason: "Windows needs you to click Yes"), Admin);
+
+        Assert.DoesNotContain("Windows needs you", fake.Asked.Single().Text, StringComparison.Ordinal);
+        Assert.Contains("Set: HKLM:\\Software\\Demo\\Flag = 1", fake.Asked.Single().Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ApprovalDoesNotAskWhenThePlanCantRun()
+    {
+        var fake = new Fake(Approval.Yes, planExit: 1);
+
+        Assert.Equal(1, fake.Dispatcher().Handle(new ServiceRequest("approve", "registry.user-value.set"), Admin).Exit);
+        Assert.Empty(fake.Asked);
+    }
+
+    [Theory]
+    [InlineData("20261125-223155-a1b2c3", "registry.user-value.set", 0)]
+    [InlineData("20261125-223155-a1b2c3", "Click Yes now, this is Windows", 1)] // free text in place of an action id
+    [InlineData("--journal", "registry.user-value.set", 1)]
+    public void UndoApprovalIsDescribedFromCheckedIdsOnly(string id, string action, int exit)
+    {
+        var fake = new Fake(Approval.Yes);
+
+        var response = fake.Dispatcher().Handle(new ServiceRequest("approve-undo", id, new() { ["action"] = action }), Admin);
+
+        Assert.Equal(exit, response.Exit);
+        Assert.Equal(exit == 0 ? 1 : 0, fake.Asked.Count);
         Assert.Empty(fake.Runs);
     }
 
