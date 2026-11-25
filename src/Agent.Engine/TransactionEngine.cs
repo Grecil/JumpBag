@@ -619,7 +619,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             var args = string.Join(" ", parameters.Select(p => $"{p.Key}={(p.Value is Array a ? string.Join(",", a.Cast<object>()) : p.Value)}"));
             lines.Add($"Apply: {manifest.Apply} {args}".TrimEnd());
             lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
+
+            // The script can't call anything outside this list: the engine refuses it before running.
+            if (manifest.Commands.Count > 0)
+                lines.Add($"Can run only: {string.Join(", ", manifest.Commands)}");
         }
+
+        lines.Add($"Touches: {string.Join(", ", manifest.Touches)}{(manifest.Elevation == "required" ? "; needs administrator rights" : "")}");
 
         if (manifest.Deadman is { Check: "display_confirmed" } asks)
             lines.Add($"Dead-man's switch: you are asked to keep the change; without a Yes within {asks.WindowSeconds} s it is reverted");

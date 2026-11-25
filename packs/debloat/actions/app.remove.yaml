@@ -5,10 +5,11 @@ description: >-
   Removes one preinstalled Microsoft Store app for the current user. Only apps Windows keeps a
   provisioned copy of can be removed, so undo can always re-register that copy, offline (possibly
   an older version, which the Store then updates). Other accounts and new accounts are not affected.
-  Note that removing the Xbox app stops Game Pass games from launching, and removing Phone Link
-  disconnects a linked phone.
+  Undo brings the app back, but not what it stored for this user: notes, settings, sign-ins and
+  downloads kept by the app are deleted with it. Removing the Xbox app stops Game Pass games from
+  launching, and removing Phone Link disconnects a linked phone.
 
-tier: auto-undo
+tier: confirm
 elevation: required
 reboot: none
 applies: immediately
