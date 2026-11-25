@@ -27,6 +27,7 @@ You have read-only tools from the `agent` MCP server that describe this PC. They
 | "Is my PC secure", "is it up to date" | `get_security_status` |
 | "Is X installed", "what version" | `get_installed_apps` with a filter |
 | Deleted or lost files | `get_recovery_options`, then follow the **windows-file-recovery** skill |
+| "Has anything gone wrong lately", "why was boot so slow yesterday", a check-up | `get_watcher_findings` (see The watcher, below) |
 
 Follow the matching playbook for the full method:
 
@@ -36,6 +37,15 @@ Follow the matching playbook for the full method:
 - [Slow PC: memory and CPU](playbooks/slow-pc.md)
 - [Crashes and hardware health](playbooks/health.md)
 - [Security check](playbooks/security.md)
+
+## The watcher
+
+`get_watcher_findings` returns what the watcher noticed, already explained: boots much slower than usual (with what slowed them and what changed since the boot before), unclean shutdowns, blue screens, disk errors, file system damage, hardware errors, repeated service crashes and failing updates. Each finding has a severity, an explanation, evidence and what to look at next.
+
+- With the AgentWatcher service installed (`serviceInstalled: true`) it reads the service's findings; otherwise pass `scan_history=true` to replay the last 30 days through the same rules (read-only, a few seconds).
+- Start a check-up or a "what happened" question here, then follow each finding's `next` to the tool or skill that goes deeper. Lead with critical findings; say plainly when there are none.
+- A slow boot right after updates or a Windows feature change is expected once. Repeated ones, or one with nothing changed, are worth chasing.
+- The service is installed with `skill/install.ps1 -Service` (elevated) and removed with `-RemoveService`. It only reads event logs and writes findings; it never changes the PC.
 
 ## Reading results
 

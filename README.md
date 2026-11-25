@@ -4,9 +4,15 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 7 (sharing and access) done; phase 8 (the watcher) is next.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), and share files and fix sign-in and permissions (phase 7).
+> **Status: phase 8 (the watcher) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), share files and fix sign-in and permissions (phase 7), and now watch the event logs and explain what goes wrong (phase 8).
 
 ## What works today
+
+**Phase 8: the watcher** (in progress, [guide](docs/watcher.md))
+
+- Watcher rules in each pack's `rules/` folder: events in a window, boots much slower than usual (explained by what slowed them and what changed since the boot before), and changes (drivers, services, apps, updates, Windows features). 14 rules so far, from unclean shutdowns and blue screens to disk and hardware errors.
+- The `AgentWatcher` service (`skill/install.ps1 -Service`): event log subscriptions, no polling (0 ms of CPU in 9 idle minutes on the test PC), findings only, never changes anything.
+- `get_watcher_findings`, `agent findings` and `agent watcher scan` (a read-only replay of the last 30 days through the rules).
 
 **Phase 7: sharing and access** (done, [guide](docs/sharing.md))
 
