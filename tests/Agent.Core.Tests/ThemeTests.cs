@@ -5,6 +5,7 @@ using Agent.Engine;
 namespace Agent.Core.Tests;
 
 /// <summary>Theme files, the colours Windows stores, Windows Terminal's settings, and the theme pack's guards.</summary>
+[Collection("theme writer")]
 public sealed class ThemeTests : IDisposable
 {
     private readonly string scratch = Path.Combine(Path.GetTempPath(), "agent-theme-tests", Guid.NewGuid().ToString("N"));

@@ -31,6 +31,9 @@ public sealed record RicingTool
 
     /// <summary>Share of the whole CPU over a short sample.</summary>
     public double? CpuPercent { get; init; }
+
+    /// <summary>For tools a theme can colour (GlazeWM, komorebi, YASB): whether their config file exists yet.</summary>
+    public bool? ConfigFound { get; init; }
 }
 
 public sealed record AppearanceReport
@@ -202,7 +205,12 @@ public static class AppearanceCollector
             double? cpu = running.Count > 0 && sampleMs > 0
                 ? Math.Round((running.Sum(CpuMs) - cpuBefore[name]) / sampleMs / Environment.ProcessorCount * 100, 1)
                 : null;
-            tools.Add(new RicingTool { Name = name, What = what, WingetId = winget, Installed = isInstalled, Running = running.Count > 0, MemoryMb = memory, CpuPercent = cpu });
+            var config = name switch { "GlazeWM" => RiceConfigs.GlazeWm, "komorebi" => RiceConfigs.Komorebi, "YASB" => RiceConfigs.Yasb, _ => null };
+            tools.Add(new RicingTool
+            {
+                Name = name, What = what, WingetId = winget, Installed = isInstalled, Running = running.Count > 0, MemoryMb = memory, CpuPercent = cpu,
+                ConfigFound = config is null ? null : File.Exists(config),
+            });
             foreach (var process in running)
                 process.Dispose();
         }

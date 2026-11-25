@@ -57,13 +57,46 @@ public static class ThemeWriter
         foreach (var (path, name) in Values)
             values.Add(new JsonObject { ["path"] = path, ["name"] = name, ["state"] = StepRunner.RegistryValueState(path, name) });
 
+        // The bar and tiling tools' config files, as text, or null when a file doesn't exist (undo deletes it again).
+        var configs = new JsonArray();
+        foreach (var path in RiceConfigs.All)
+            configs.Add(new JsonObject { ["path"] = path, ["text"] = File.Exists(path) ? File.ReadAllText(path) : null });
+
         var terminal = Terminal;
         return new JsonObject
         {
             ["values"] = values,
             ["terminal"] = terminal is null ? null : new JsonObject { ["path"] = terminal, ["text"] = File.ReadAllText(terminal) },
+            ["configs"] = configs,
             ["background"] = BackgroundType(),
         };
+    }
+
+    /// <summary>The config files a theme changes and their new text. Throws, before anything is written, when one can't be themed.</summary>
+    internal static List<(string Path, string Text)> ConfigEdits(ThemeFile theme)
+    {
+        var edits = new List<(string, string)>();
+        if (theme.Tiling)
+        {
+            var glaze = RiceConfigs.GlazeWm;
+            var komorebi = RiceConfigs.Komorebi;
+            if (!File.Exists(glaze) && !File.Exists(komorebi))
+                throw new ThemeException("No tiling window manager config was found (GlazeWM's .glzr\\glazewm\\config.yaml or komorebi.json). Install GlazeWM or komorebi and run it once so it writes its config, or leave tiling out of the theme.");
+            if (File.Exists(glaze))
+                edits.Add((glaze, RiceConfigs.ThemeGlazeWm(File.ReadAllText(glaze), theme)));
+            if (File.Exists(komorebi))
+                edits.Add((komorebi, RiceConfigs.ThemeKomorebi(File.ReadAllText(komorebi), theme)));
+        }
+
+        if (theme.Bar)
+        {
+            var yasb = RiceConfigs.Yasb;
+            if (!Directory.Exists(Path.GetDirectoryName(yasb)))
+                throw new ThemeException("YASB's config folder (.config\\yasb) wasn't found. Install YASB and run it once, or leave bar out of the theme.");
+            edits.Add((yasb, RiceConfigs.ThemeYasb(File.Exists(yasb) ? File.ReadAllText(yasb) : "", theme)));
+        }
+
+        return edits;
     }
 
     /// <summary>Slideshow and Spotlight can't be captured as one picture, so a theme with a wallpaper refuses to replace them.</summary>
@@ -94,6 +127,7 @@ public static class ThemeWriter
 
         if (theme.Terminal && Terminal is null)
             throw new ThemeException("Windows Terminal's settings file wasn't found (it's created the first time Terminal runs). Run Terminal once, or set terminal to false.");
+        _ = ConfigEdits(theme); // refuses configs of an unexpected shape before anything changes
         return theme;
     }
 
@@ -130,6 +164,9 @@ public static class ThemeWriter
         if (theme.Terminal)
             WriteTerminal(theme, Terminal!);
 
+        foreach (var (path, text) in ConfigEdits(theme))
+            WriteAtomically(path, text);
+
         Refresh(theme.Wallpaper is null ? null : theme.Wallpaper.Image ?? "");
     }
 
@@ -141,6 +178,15 @@ public static class ThemeWriter
 
         if (saved["terminal"] is JsonObject terminal)
             WriteAtomically(terminal["path"]!.ToString(), terminal["text"]!.ToString());
+
+        foreach (var config in saved["configs"]?.AsArray() ?? [])
+        {
+            var path = config!["path"]!.ToString();
+            if (config["text"] is { } text)
+                WriteAtomically(path, text.ToString());
+            else if (File.Exists(path))
+                File.Delete(path); // the theme created it
+        }
 
         using var desktop = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
         Refresh(desktop?.GetValue("Wallpaper") as string ?? "");
@@ -167,6 +213,12 @@ public static class ThemeWriter
             var settings = JsonNode.Parse(File.ReadAllText(Terminal!), documentOptions: Lenient);
             if (settings?["profiles"]?["defaults"]?["colorScheme"]?.ToString() != SchemeName(theme))
                 throw new ThemeException("Windows Terminal's default profile doesn't use the theme's colour scheme.");
+        }
+
+        foreach (var (path, _) in ConfigEdits(theme))
+        {
+            if (!RiceConfigs.Shows(path, File.ReadAllText(path), theme))
+                throw new ThemeException($"{Path.GetFileName(path)} doesn't show the theme.");
         }
     }
 

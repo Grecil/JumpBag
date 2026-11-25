@@ -33,6 +33,19 @@ public sealed class ThemeWallpaper
     public string Fit { get; set; } = "fill";
 }
 
+/// <summary>Space between and around tiled windows, and window corners, shared by the tiling window managers.</summary>
+public sealed class ThemeSpacing
+{
+    /// <summary>Pixels between tiled windows and at the screen edges.</summary>
+    public int Gap { get; set; } = 8;
+
+    /// <summary>square, rounded or small_rounded (GlazeWM; Windows 11).</summary>
+    public string? Corners { get; set; }
+
+    /// <summary>Border thickness in pixels (komorebi).</summary>
+    public int? Border { get; set; }
+}
+
 /// <summary>
 /// A theme: one palette and font applied across Windows and the ricing tools, as one change with one undo.
 /// Parts left out aren't touched. This is the seed of the portable rice file.
@@ -57,6 +70,16 @@ public sealed partial class ThemeFile
 
     /// <summary>Apply the palette and font to Windows Terminal's default profile. Needs palette.ansi, background and foreground.</summary>
     public bool Terminal { get; set; }
+
+    public ThemeSpacing? Spacing { get; set; }
+
+    /// <summary>Colour the window borders and set the gaps of GlazeWM and komorebi (whichever has a config file).</summary>
+    public bool Tiling { get; set; }
+
+    /// <summary>Colour and font for the YASB status bar.</summary>
+    public bool Bar { get; set; }
+
+    public static readonly IReadOnlyList<string> CornerStyles = ["square", "rounded", "small_rounded"];
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -184,6 +207,24 @@ public sealed partial class ThemeFile
 
         if (Terminal && (Palette.Ansi is null || Palette.Background is null || Palette.Foreground is null))
             problems.Add("terminal needs palette.ansi, palette.background and palette.foreground.");
+
+        if (Spacing is { } spacing)
+        {
+            if (spacing.Gap is < 0 or > 64)
+                problems.Add("spacing.gap is 0 to 64 pixels.");
+            if (spacing.Corners is { } corners && !CornerStyles.Contains(corners))
+                problems.Add($"spacing.corners is one of {string.Join(", ", CornerStyles)}.");
+            if (spacing.Border is < 0 or > 32)
+                problems.Add("spacing.border is 0 to 32 pixels.");
+        }
+
+        if (Bar)
+        {
+            if (Palette.Background is null || Palette.Foreground is null)
+                problems.Add("bar needs palette.background and palette.foreground.");
+            if (Font is { Family.Length: > 0 } barFont && !FontInstalled(barFont.Family))
+                problems.Add($"bar needs the font '{barFont.Family}' installed for every app (Terminal's own copy of Cascadia isn't enough). Install it, or pick an installed font such as Segoe UI.");
+        }
         return problems;
     }
 
