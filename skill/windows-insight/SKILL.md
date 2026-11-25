@@ -23,6 +23,8 @@ You have read-only tools from the `agent` MCP server that describe this PC. They
 | "Where did my disk space go", "free up space" | `get_disk_usage` |
 | "Why is boot slow", "what starts with Windows" | `get_boot_performance`, `get_startup_items`, `get_services` |
 | "Why is my PC slow", "what's using memory or CPU" | `get_memory_usage`, `get_system_overview` |
+| "Disk at 100%", "fans loud", "game stutters", "what is busy right now" | `get_activity`: CPU, disk I/O, GPU and video memory per process, how busy each disk is, and Windows' own background work (updates, scans, indexing) |
+| Sleep, wake-ups, battery drain in sleep, slow on battery, throttling | `get_power_status`, then the **windows-power** skill |
 | Crashes, freezes, blue screens, battery, disk health | `get_hardware_health` |
 | "Is my PC secure", "is it up to date" | `get_security_status` |
 | "Is X installed", "what version" | `get_installed_apps` with a filter |
