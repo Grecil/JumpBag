@@ -4,7 +4,7 @@
 
 ## Rules
 
-- **Start with `get_repair_status`.** It reports component store health (DISM's quick check), files SFC couldn't repair, pending restarts, the update services, and failed updates with each error code explained. Don't run repairs the status doesn't call for.
+- **Start with `get_repair_status`.** It reports component store health (DISM's quick check), files SFC couldn't repair, pending restarts, the update services, failed updates with each error code explained, and `recovery`: whether Windows RE is on and how much room the EFI, System Reserved and recovery partitions have. Don't run repairs the status doesn't call for.
 - **Repairs go through the repair pack**, so they are journaled and verified:
   - `repair.dism-restorehealth` (Confirm): repairs the component store from Windows Update; verified by DISM's own health check.
   - `repair.sfc` (Confirm): `sfc /scannow`; verified from the CBS log.
@@ -72,3 +72,5 @@ The `:1` is the image index; list them with `DISM /Get-WimInfo /WimFile:E:\sourc
 ## When none of this works
 
 An **in-place upgrade repair** reinstalls Windows while keeping apps and files: Settings, System, Recovery, "Fix problems using Windows Update" (on recent builds), or run setup from a same-version ISO and choose "Keep personal files and apps". Recommend a backup first.
+
+**0x80070643 on a security update, or "We couldn't update the system reserved partition":** `get_repair_status` → `recovery` says which partition is too full. A recovery partition under about 250 MB free can't take WinRE updates (KB5034441); Microsoft's fix (KB5028997) shrinks the Windows partition and grows the recovery one, a manual change to do only with a backup, and the user's call. An EFI or System Reserved partition under about 15 MB free fails feature updates. WinRE off (`winReEnabled: false`): `reagentc /enable` in an elevated terminal, the user's call.

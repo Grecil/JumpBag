@@ -5,7 +5,7 @@ Goal: say whether the machine is stable and healthy, and what is behind any prob
 1. Call `get_hardware_health` (default 30 days; use `days` up to 90 for longer history).
 2. Stability: Windows' `stabilityIndex` runs from 1 to 10. Above 9 is very stable; under 7 deserves a look; under 5 means frequent problems.
 3. Explain the counts:
-   - **App crashes and hangs**: `mostCrashingApps` shows the repeat offenders. Usual fixes: update or reinstall that app, or update GPU drivers for games and creative apps.
+   - **App crashes and hangs**: `mostCrashingApps` shows the repeat offenders, and `crashCauses` says why: each groups crashes by app, faulting module and exception code, with `meaning` naming the likely culprit (a graphics driver, an overlay, the .NET or Visual C++ runtime, the app itself, or another program's DLL). Act on what it names; don't guess from the app name alone.
    - **Blue screens**: any count above zero matters. Analysing the crash dumps is phase 5. For now, suggest updating chipset, GPU and storage drivers from the PC maker or the chip vendor, and checking `Minidump` size in disk usage to confirm dumps exist.
    - **Unexpected shutdowns**: usually power loss, a drained battery, a forced power-off, or overheating. More than 2 in 30 days is worth investigating.
    - **Failed updates** (`failedUpdates`) are Windows and driver updates. A few are normal (Windows retries them). Many failures in a row suggests running the Windows Update troubleshooter (Settings, System, Troubleshoot).

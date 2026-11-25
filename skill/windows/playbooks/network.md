@@ -9,7 +9,7 @@
 - **Tiers:**
   - `network.dns.flush` is Auto: harmless.
   - `network.dns.servers.set`, `network.dns.automatic` and `network.proxy.disable` are Auto + undo. Still say what you're about to change before running them.
-  - `network.ip.automatic`, `network.adapter.restart` and `network.firewall.block-rule.disable` are Confirm: show `agent plan <action> ...`, get the user's approval, then run with `--yes`.
+  - `network.ip.automatic`, `network.adapter.restart`, `network.firewall.block-rule.disable` and `network.proxy.winhttp-reset` (a stale machine-wide proxy breaking Windows Update and the Store; ask first whether an employer set it) are Confirm: show `agent plan <action> ...`, get the user's approval, then run with `--yes`.
 - **Warn first:** a network change can drop this session's connection to the model for a few seconds. If the network stays broken, the dead-man's switch puts the old setting back by itself, without the model.
 - **Prepare the user for being offline.** You run in the cloud, so you can't help once the internet is down. Before any Confirm-tier network change, and whenever the user mentions flaky internet, tell them the two ways to fix it without you (see "When the internet is down" below).
 - **Never turn off the firewall** (Never list), even "to test". Turning off one block rule is as far as it goes.
@@ -69,6 +69,7 @@ When the network works but feels slow, laggy or unstable, `diagnose_network` fin
 | `internet`, sign-in portal | Hotel, airport or guest Wi-Fi | Open a browser and sign in |
 | `internet`, firewall rule | A block rule for all programs | `network.firewall.block-rule.disable rule=<id>` (Confirm) |
 | `apps`, proxy | A leftover proxy (VPN, ad blocker, malware) | `network.proxy.disable` |
+| `apps`, machine-wide proxy | A stale WinHTTP proxy (VPN, old corporate setup) breaking updates | `network.proxy.winhttp-reset` |
 
 Warnings worth explaining even when nothing is broken: weak Wi-Fi signal, packet loss to the router, a slow or dead secondary DNS server, broken IPv6, a low MTU, a machine-wide WinHTTP proxy, a firewall profile turned off.
 
