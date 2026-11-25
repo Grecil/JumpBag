@@ -131,6 +131,17 @@ foreach ($skill in Get-ChildItem -Path $PSScriptRoot -Directory | Where-Object {
     Copy-Item -Path $skill.FullName -Destination $skills -Recurse
 }
 
+# Before the single "windows" skill, each area was its own skill. Installing removes those, so they
+# don't keep loading beside it.
+$retired = 'windows-accounts', 'windows-apps', 'windows-bitlocker', 'windows-bsod', 'windows-dev', 'windows-disks', 'windows-drivers',
+    'windows-event-logs', 'windows-file-recovery', 'windows-group-policy', 'windows-insight', 'windows-network', 'windows-peripherals',
+    'windows-power', 'windows-registry', 'windows-repair', 'windows-ricing', 'windows-robocopy', 'windows-sandbox', 'windows-settings',
+    'windows-sharing', 'windows-sysinternals', 'windows-wsl'
+foreach ($name in $retired) {
+    $old = Join-Path $skills $name
+    if (Test-Path $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+}
+
 $serviceName = 'AgentWatcher'
 $serviceRoot = Join-Path $env:ProgramFiles 'Agent'
 $serviceFindings = Join-Path $env:ProgramData 'Agent\watcher'

@@ -1,6 +1,6 @@
 # File sharing and Remote Desktop (phase 7)
 
-Phase 7's first half covers the most-viewed gap in the demand data ([demand.md](demand.md)): file sharing between PCs (378 views a day) and Remote Desktop (397). It has a read-only tool, `get_sharing_status` (`agent sharing`); the **sharing** pack; and the **windows-sharing** skill. Accounts, sign-in and permissions are the second half.
+Phase 7's first half covers the most-viewed gap in the demand data ([demand.md](demand.md)): file sharing between PCs (378 views a day) and Remote Desktop (397). It has a read-only tool, `get_sharing_status` (`agent sharing`); the **sharing** pack; and the **sharing** playbook. Accounts, sign-in and permissions are the second half.
 
 ## get_sharing_status
 

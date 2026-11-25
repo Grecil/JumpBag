@@ -53,6 +53,15 @@ public partial class SkillTests
         }
     }
 
+    [Fact]
+    public void TheRouterListsEveryPlaybook()
+    {
+        var skill = Path.Combine(Root(), "skill", "windows");
+        var router = File.ReadAllText(Path.Combine(skill, "SKILL.md"));
+        foreach (var playbook in Directory.GetFiles(Path.Combine(skill, "playbooks"), "*.md"))
+            Assert.Contains($"(playbooks/{Path.GetFileName(playbook)})", router, StringComparison.Ordinal);
+    }
+
     private static string Root()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

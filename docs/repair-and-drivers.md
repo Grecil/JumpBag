@@ -14,7 +14,7 @@ Device instance IDs are left out of `get_devices`: they can contain serial numbe
 
 ### Crash dumps
 
-The tool reads only each dump's header (`DUMP_HEADER64`: the `PAGEDU64` signature, the bug check code at 0x38 and its parameters at 0x40, the dump type at 0xF98, the time at 0xFA8). That names the crash, not the driver behind it. For the driver, WinDbg's `!analyze -v` is still the tool; the windows-bsod skill walks through it. Live kernel reports are named after the driver that triggered them, which the tool reports.
+The tool reads only each dump's header (`DUMP_HEADER64`: the `PAGEDU64` signature, the bug check code at 0x38 and its parameters at 0x40, the dump type at 0xF98, the time at 0xFA8). That names the crash, not the driver behind it. For the driver, WinDbg's `!analyze -v` is still the tool; the bsod playbook walks through it. Live kernel reports are named after the driver that triggered them, which the tool reports.
 
 ## The repair pack
 

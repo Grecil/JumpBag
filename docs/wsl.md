@@ -5,7 +5,7 @@ Phase 6 starts with the biggest gap in the demand data ([demand.md](demand.md)):
 - a read-only tool, `get_wsl_status`, and the `agent wsl` command;
 - the **wsl** pack, whose changes can be undone where Windows allows it;
 - an engine addition, `set_wsl_config`, which edits `.wslconfig` and restores the exact file on undo;
-- the **windows-wsl** skill.
+- the **wsl** playbook.
 
 Developer setup (CUDA, PATH and runtimes, Dev Drive, package managers) is the second half of phase 6.
 

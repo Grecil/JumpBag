@@ -1,6 +1,6 @@
 # Everyday settings
 
-Single settings people often ask about, shipped beside the phases ([demand.md](demand.md)): Windows restarting on its own for updates, the time zone and clock, keyboard layouts and the Print Screen key. There's one read-only tool, `get_everyday_settings` (`agent settings`), three packs (**updates**, **time**, **keyboard**) and the **windows-settings** skill.
+Single settings people often ask about, shipped beside the phases ([demand.md](demand.md)): Windows restarting on its own for updates, the time zone and clock, keyboard layouts and the Print Screen key. There's one read-only tool, `get_everyday_settings` (`agent settings`), three packs (**updates**, **time**, **keyboard**) and the **settings** playbook.
 
 ## get_everyday_settings
 

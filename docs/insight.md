@@ -4,7 +4,7 @@ Phase 1 lets an AI agent explain a Windows PC without changing anything. It has 
 
 - **Collectors** in `src/Agent.Core/Insight`: plain C# that reads WMI, the registry, event logs, the file system and process lists. Nothing in that folder writes to any of them.
 - **The MCP server** (`agent-mcp.exe`): exposes each collector as a read-only MCP tool.
-- **The Claude Code skill** (`skill/windows-insight`): tells the model which tool answers which question, and how to explain the results.
+- **The Claude Code skill** (`skill/windows/playbooks/insight.md`): tells the model which tool answers which question, and how to explain the results.
 
 The CLI exposes the same data with `agent snapshot`.
 

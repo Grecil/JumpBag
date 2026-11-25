@@ -19,30 +19,30 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 
 - `get_sharing_status` and `agent sharing`, read-only: each network's firewall profile, whether the file sharing, discovery and Remote Desktop firewall rules are on and for which profiles, shares and mapped drives, SMB signing and guest settings (why a NAS stops working on Windows 11 24H2), SMB1, and Remote Desktop (edition, NLA, port, Credential Guard and saved passwords).
 - **sharing** pack: set a network Private or Public, turn on discovery and file sharing for Private networks only, and turn Remote Desktop on (NLA kept, never open on Public networks) or off, all with undo. SMB1 is never turned on.
-- The **windows-sharing** skill.
-- Accounts: `get_accounts` (local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles) and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin), with the **windows-accounts** skill.
+- The **sharing** playbook.
+- Accounts: `get_accounts` (local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles) and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin), with the **accounts** playbook.
 - Ownership and permissions: `get_permissions` explains "Access denied", and `permissions.ownership.take` makes you the owner of data from another PC or an old drive. Every item's owner and permissions are saved, and undo restores them exactly, including owners this PC can't name.
 
 **Everyday settings** (beside the phases, [guide](docs/settings.md))
 
 - `get_everyday_settings` and `agent settings`, read-only: Windows Update active hours, restart reminders, pauses and policies; the time zone and automatic time; the Print Screen key; languages and keyboards, with a search for layout ids.
 - **updates** pack (active hours, a warning before restarting, no restart while signed in, pausing for 1 to 5 weeks), **time** pack (time zone, automatic time zone, sync the clock now) and **keyboard** pack (add or remove a keyboard without touching the display language, what Print Screen does), all with undo.
-- The **windows-settings** skill.
+- The **settings** playbook.
 
 **Phase 6: WSL, VMs and developer** (in progress, [guide](docs/wsl.md))
 
 - `get_wsl_status` and `agent wsl [--error <text>]`, read-only and without starting WSL: firmware virtualization, the hypervisor and what keeps it on, the features WSL needs, each distro (version, disk size, a missing or compressed disk), `.wslconfig` mistakes WSL ignores silently, Docker's data disk, and VirtualBox, VMware and Android emulators that clash with Hyper-V. Pass an error code or message to get its meaning, causes and fixes, checked against this PC.
 - **wsl** pack: change or reset `.wslconfig` settings with exact undo, set the default distro, move a distro to another drive and back, turn virtualization features on or off, stop or update WSL, and remove a distro whose disk is already gone. Packs reach `wsl.exe` only through a cmdlet that runs fixed management operations, never Linux commands.
-- The **windows-wsl** skill.
-- Developer setup ([guide](docs/dev.md)): `get_dev_environment` and `agent dev` show every PATH entry, which copy of python, node, java, git and other tools runs and what it hides, Store placeholders, package managers, the NVIDIA GPU with its CUDA support (on Windows and for WSL), long paths, Developer Mode and Dev Drives. The **dev** pack removes PATH repeats and dead entries or puts a folder first, with exact undo, and turns on long paths and Developer Mode. The **windows-dev** skill covers PATH, CUDA for PyTorch, and Dev Drive.
+- The **wsl** playbook.
+- Developer setup ([guide](docs/dev.md)): `get_dev_environment` and `agent dev` show every PATH entry, which copy of python, node, java, git and other tools runs and what it hides, Store placeholders, package managers, the NVIDIA GPU with its CUDA support (on Windows and for WSL), long paths, Developer Mode and Dev Drives. The **dev** pack removes PATH repeats and dead entries or puts a folder first, with exact undo, and turns on long paths and Developer Mode. The **dev** playbook covers PATH, CUDA for PyTorch, and Dev Drive.
 
 **Phase 5: repair and drivers** (in progress, [guide](docs/repair-and-drivers.md))
 
 - Read-only tools: `get_repair_status` (component store, SFC results, pending restarts, failed updates with codes explained), `get_crash_history` (blue screens told apart from power loss and sleep failures, dumps and live kernel reports decoded), `get_devices` (problem devices explained, driver ages, older and newer versions on the PC).
 - **repair** pack: DISM RestoreHealth, SFC, and a Windows Update cache reset with undo.
 - **drivers** pack: back up all drivers, and roll a device back to its previous driver with undo; network and graphics rollbacks have a dead-man's switch.
-- The **windows-drivers** skill, and the repair and blue-screen skills updated to use the new tools.
-- Displays, audio and printers ([guide](docs/peripherals.md)): `get_displays`, `get_audio_devices`, `get_printers`; refresh rate and HDR changes confirmed on screen like Windows does, the default audio device for apps and calls, the default printer, and stuck print queues. The **windows-peripherals** skill.
+- The **drivers** playbook, and the repair and blue-screen skills updated to use the new tools.
+- Displays, audio and printers ([guide](docs/peripherals.md)): `get_displays`, `get_audio_devices`, `get_printers`; refresh rate and HDR changes confirmed on screen like Windows does, the default audio device for apps and calls, the default printer, and stuck print queues. The **peripherals** playbook.
 
 **Phase 4: network** (done: four planted faults found and fixed in Windows Sandbox, [guide](docs/network.md))
 
@@ -71,8 +71,8 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - **services**: change a service's start type, with essential and security services refused by the core.
 - **power**: hibernation on or off, and power plans.
 - **debloat**: remove 23 known preinstalled Store apps for the current user, with offline undo from Windows' provisioned copy.
-- The **windows-file-recovery** skill ([SKILL.md](skill/windows-file-recovery/SKILL.md)): what to stop doing immediately, the quick places to check first, choosing a winfr mode and filters, and an honest read on what can't be recovered. The read-only `get_recovery_options` tool supports it.
-- The **windows-registry** skill ([SKILL.md](skill/windows-registry/SKILL.md)): how the registry works, a map of where settings live, how to edit safely, and troubleshooting.
+- The **file-recovery** playbook ([playbook](skill/windows/playbooks/file-recovery.md)): what to stop doing immediately, the quick places to check first, choosing a winfr mode and filters, and an honest read on what can't be recovered. The read-only `get_recovery_options` tool supports it.
+- The **registry** playbook ([playbook](skill/windows/playbooks/registry.md)): how the registry works, a map of where settings live, how to edit safely, and troubleshooting.
 
 **Phase 1: read-only insight** ([guide](docs/insight.md))
 
@@ -91,32 +91,32 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 
 ## Skills
 
-Each skill teaches the agent to use one area of Windows like an expert: read-only checks run freely, and changes are proposed and approved, or go through a pack.
+One Claude Code skill, **windows** ([SKILL.md](skill/windows/SKILL.md)), holds the rules for every topic and routes to a playbook per area. Claude reads a playbook only when the conversation needs it, so the skill costs every Claude Code session one short description (about 200 tokens) instead of 22 (about 2,500). Each playbook teaches one area of Windows: read-only checks run freely, and changes are proposed and approved, or go through a pack.
 
-| Skill | For |
+| Playbook | For |
 | --- | --- |
-| [windows-insight](skill/windows-insight/SKILL.md) | Explaining the PC: specs, disk space, boot, memory, startup, security, health |
-| [windows-registry](skill/windows-registry/SKILL.md) | Where settings live and how to edit them reversibly |
-| [windows-file-recovery](skill/windows-file-recovery/SKILL.md) | Getting deleted files back, with winfr |
-| [windows-repair](skill/windows-repair/SKILL.md) | DISM, SFC and chkdsk in the right order |
-| [windows-power](skill/windows-power/SKILL.md) | powercfg: battery, sleep, wake sources, plans |
-| [windows-apps](skill/windows-apps/SKILL.md) | winget: install, upgrade, pin, export and import |
-| [windows-event-logs](skill/windows-event-logs/SKILL.md) | Which log and event ID answers which question; `query_event_log` reads any log (not Security) with repeats grouped |
-| [windows-bsod](skill/windows-bsod/SKILL.md) | Analyzing blue screens with WinDbg and kd |
-| [windows-robocopy](skill/windows-robocopy/SKILL.md) | Safe copies, backups and mirrors |
-| [windows-disks](skill/windows-disks/SKILL.md) | Disks, partitions, USB sticks, without wiping the wrong disk |
-| [windows-sysinternals](skill/windows-sysinternals/SKILL.md) | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck |
-| [windows-group-policy](skill/windows-group-policy/SKILL.md) | Why settings are managed or keep reverting |
-| [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
-| [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
-| [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
-| [windows-accounts](skill/windows-accounts/SKILL.md) | PIN and Windows Hello, Microsoft vs local account, admins, UAC, profiles |
-| [windows-sharing](skill/windows-sharing/SKILL.md) | Sharing between PCs, NAS access, Remote Desktop |
-| [windows-settings](skill/windows-settings/SKILL.md) | Update restarts and pausing, time zone and clock, keyboard layouts, Print Screen |
-| [windows-dev](skill/windows-dev/SKILL.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
-| [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
-| [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
-| [windows-sandbox](skill/windows-sandbox/SKILL.md) | Testing files and tweaks in a disposable Windows |
+| [insight](skill/windows/playbooks/insight.md) | Explaining the PC: specs, disk space, boot, memory, startup, security, health |
+| [registry](skill/windows/playbooks/registry.md) | Where settings live and how to edit them reversibly |
+| [file-recovery](skill/windows/playbooks/file-recovery.md) | Getting deleted files back, with winfr |
+| [repair](skill/windows/playbooks/repair.md) | DISM, SFC and chkdsk in the right order |
+| [power](skill/windows/playbooks/power.md) | powercfg: battery, sleep, wake sources, plans |
+| [apps](skill/windows/playbooks/apps.md) | winget: install, upgrade, pin, export and import |
+| [event-logs](skill/windows/playbooks/event-logs.md) | Which log and event ID answers which question; `query_event_log` reads any log (not Security) with repeats grouped |
+| [bsod](skill/windows/playbooks/bsod.md) | Analyzing blue screens with WinDbg and kd |
+| [robocopy](skill/windows/playbooks/robocopy.md) | Safe copies, backups and mirrors |
+| [disks](skill/windows/playbooks/disks.md) | Disks, partitions, USB sticks, without wiping the wrong disk |
+| [sysinternals](skill/windows/playbooks/sysinternals.md) | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck |
+| [group-policy](skill/windows/playbooks/group-policy.md) | Why settings are managed or keep reverting |
+| [network](skill/windows/playbooks/network.md) | Network diagnosis layer by layer |
+| [drivers](skill/windows/playbooks/drivers.md) | Problem devices, driver rollback with undo, backups |
+| [peripherals](skill/windows/playbooks/peripherals.md) | Displays, audio devices and printers |
+| [accounts](skill/windows/playbooks/accounts.md) | PIN and Windows Hello, Microsoft vs local account, admins, UAC, profiles |
+| [sharing](skill/windows/playbooks/sharing.md) | Sharing between PCs, NAS access, Remote Desktop |
+| [settings](skill/windows/playbooks/settings.md) | Update restarts and pausing, time zone and clock, keyboard layouts, Print Screen |
+| [dev](skill/windows/playbooks/dev.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
+| [wsl](skill/windows/playbooks/wsl.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
+| [bitlocker](skill/windows/playbooks/bitlocker.md) | Encryption status, recovery keys, BIOS updates |
+| [sandbox](skill/windows/playbooks/sandbox.md) | Testing files and tweaks in a disposable Windows |
 
 ## Try it with Claude Code
 
