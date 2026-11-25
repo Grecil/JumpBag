@@ -162,6 +162,10 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(PowerCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
 
+            case ["camera", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Peripherals.CameraCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["settings", .. var rest]:
             {
                 var find = rest.SkipWhile(a => a != "--find-layout").Skip(1).FirstOrDefault();
@@ -371,6 +375,7 @@ internal static class Cli
         writer.WriteLine("  agent watcher scan [--days N]     Replay the event logs through the watcher rules. Read-only.");
         writer.WriteLine("  agent activity                    What is busy now: CPU, disk I/O, GPU and video memory per process. Read-only.");
         writer.WriteLine("  agent power                       Sleep states, wakes, sleep blockers, power plan, throttling. Read-only.");
+        writer.WriteLine("  agent camera                      Cameras, camera privacy switches and which app uses the camera. Read-only.");
         writer.WriteLine("  agent settings [--find-layout X]  Update restarts, time zone and clock, keyboards, Print Screen. Read-only.");
         writer.WriteLine("  agent accounts                    Accounts, admins, sign-in options, UAC and profiles. Read-only.");
         writer.WriteLine("  agent permissions <path>          Owner and permissions of a file or folder. Read-only.");

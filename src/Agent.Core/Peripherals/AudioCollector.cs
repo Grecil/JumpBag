@@ -99,7 +99,9 @@ public static class AudioCollector
         foreach (var device in playback.Where(d => d.Default && d.SampleRate is < 32000 && d.Connection != "Bluetooth hands-free"))
             findings.Add($"{device.Name} plays at {device.SampleRate} Hz, which sounds dull. Set 48000 Hz in Sound settings, the device's Properties, Output settings, Format.");
 
-        if (r.MicrophoneAccess is { } access && access != "allowed")
+        if (r.MicrophoneAccess == "off for desktop apps")
+            findings.Add("\"Let desktop apps access your microphone\" is off, so desktop programs (Zoom, Discord, browsers, classic Teams) hear nothing while Store apps still can. Settings, Privacy & security, Microphone turns it back on.");
+        else if (r.MicrophoneAccess is { } access && access != "allowed")
             findings.Add($"Microphone access is {access} in privacy settings, so no app can record (calls hear nothing). Settings, Privacy & security, Microphone turns it back on.");
         if (r.MicrophoneInUseBy.Count > 0)
             findings.Add($"Recording from a microphone right now: {string.Join(", ", r.MicrophoneInUseBy)}. An app that holds the microphone can stop others from using it, and on a Bluetooth headset it forces hands-free mode.");
@@ -110,44 +112,12 @@ public static class AudioCollector
         return findings;
     }
 
-    /// <summary>HKCU then HKLM CapabilityAccessManager consent for the microphone ("Deny" turns it off).</summary>
-    private static string MicrophoneAccess()
-    {
-        const string Key = @"\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
-        if (Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE" + Key, "Value", null) as string == "Deny")
-            return "off for the PC";
-        return Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER" + Key, "Value", null) as string == "Deny" ? "off for this user" : "allowed";
-    }
+    private static string MicrophoneAccess() =>
+        CapabilityConsent.DesktopAppsAllowed("microphone") || CapabilityConsent.Access("microphone") != "allowed"
+            ? CapabilityConsent.Access("microphone")
+            : "off for desktop apps";
 
-    /// <summary>
-    /// Apps using a microphone now: in CapabilityAccessManager's consent store, an app whose
-    /// LastUsedTimeStart is set and LastUsedTimeStop is 0 is recording. Desktop apps sit under NonPackaged
-    /// (their path with # for \); Store apps by package family name.
-    /// </summary>
-    private static List<string> MicrophoneUsers()
-    {
-        var users = new List<string>();
-        using var store = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone");
-        if (store is null)
-            return users;
-
-        void Check(Microsoft.Win32.RegistryKey parent, string subkey, bool desktop)
-        {
-            using var app = parent.OpenSubKey(subkey);
-            if (app?.GetValue("LastUsedTimeStart") is long start && start > 0 && app.GetValue("LastUsedTimeStop") is long stop && stop == 0)
-                users.Add(desktop ? Path.GetFileName(subkey.Replace('#', '\\')) : subkey.Split('_')[0]);
-        }
-
-        foreach (var name in store.GetSubKeyNames().Where(n => n != "NonPackaged"))
-            Check(store, name, desktop: false);
-        using (var desktopApps = store.OpenSubKey("NonPackaged"))
-        {
-            foreach (var name in desktopApps?.GetSubKeyNames() ?? [])
-                Check(desktopApps!, name, desktop: true);
-        }
-
-        return users.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
-    }
+    private static List<string> MicrophoneUsers() => CapabilityConsent.InUseBy("microphone");
 
     internal static List<string> Findings(List<AudioDevice> playback, List<AudioDevice> recording)
     {
