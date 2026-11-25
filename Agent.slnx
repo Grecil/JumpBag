@@ -5,6 +5,7 @@
     <Project Path="src/Agent.Service/Agent.Service.csproj" />
     <Project Path="src/Agent.Mcp/Agent.Mcp.csproj" />
     <Project Path="src/Agent.Cli/Agent.Cli.csproj" />
+    <Project Path="src/Agent.Tray/Agent.Tray.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Agent.Core.Tests/Agent.Core.Tests.csproj" />
