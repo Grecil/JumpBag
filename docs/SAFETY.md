@@ -69,7 +69,8 @@ Pack scripts are inspected for this too: a literal protected registry path in a 
 - The MCP server only reads. Changes run through `agent.exe`, which the model calls from its terminal; for elevated actions Claude Code itself runs as administrator. There is no action service, named pipe or separate policy engine yet; the engine checks tiers, the Never list, protected keys and services, and pack rules on every run.
 - A Confirm-tier action needs `--yes`. The model's instructions say to pass it only after the user agrees in chat, but nothing outside the model checks that; moving actions behind the service, with confirmation shown outside the model's terminal, is planned.
 - Restore points are a best-effort extra, not the safety net: Windows creates at most one a day and only with System Protection on. Per-action capture is what undo relies on, and a skipped restore point is noted in the journal.
-- Known gaps: the dead-man's switch runs inside `agent.exe`, so it doesn't survive that process dying; the journal is read in full on each run; the Never list matches command text rather than parsed commands; ownership undo fails if a file was deleted after the change.
+- The dead-man's switch survives `agent.exe` dying during its window: for elevated runs from the machine install, a one-off SYSTEM task settles the change (checks again, keeps or reverts) a minute after the window and after a restart. It's never registered for a copy a normal account could change. Display changes confirmed by a person aren't backed this way.
+- Known gaps: actions don't yet run behind a service with confirmation shown outside the model's terminal.
 
 ## Elevated runs
 

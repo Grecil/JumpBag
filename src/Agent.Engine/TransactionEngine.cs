@@ -22,6 +22,13 @@ public sealed record EngineOptions
 
     /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
     public Func<string, CheckResult> CreateRestorePoint { get; init; } = RestorePoints.TryCreate;
+
+    /// <summary>
+    /// Arms a backstop that finishes an automatic dead-man check if this process dies during the window
+    /// (the CLI schedules a SYSTEM task running 'agent journal settle'); disposed once the check is decided.
+    /// Null: no backstop (tests, and runs from locations a normal account could change).
+    /// </summary>
+    public Func<JournalEntry, TimeSpan, IDisposable?>? DeadmanBackstop { get; init; }
 }
 
 public sealed record ActionPlan(
@@ -260,6 +267,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             entry.Record("deadman", deadman.Check, true,
                 asksPerson ? $"asking the person to keep the change; {seconds} s to answer" : $"waiting {seconds} s, then confirming");
             journal.Save(entry);
+
+            // If this process dies while waiting, the backstop finishes the check (agent journal settle).
+            // Only automatic checks: a person's confirmation needs their session.
+            using var backstop = asksPerson ? null : options.DeadmanBackstop?.Invoke(entry, window);
             if (!asksPerson)
                 Thread.Sleep(window);
 
@@ -282,6 +293,63 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         return Finish(entry, Outcomes.Committed, null);
     }
+
+    /// <summary>
+    /// Finishes a dead-man check that its process didn't (it died during the window): runs the check now,
+    /// keeps the change if it passes and reverts it if not. Does nothing while the original process still
+    /// holds the journal lock, or when the check was already decided.
+    /// </summary>
+    public JournalEntry? Settle(string entryId)
+    {
+        IDisposable lockHandle;
+        try
+        {
+            lockHandle = journal.AcquireLock();
+        }
+        catch (EngineException)
+        {
+            return null; // the original process is still running and will decide itself
+        }
+
+        using (lockHandle)
+        {
+            var entry = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
+            if (!DeadmanPending(entry))
+                return entry;
+
+            var action = catalog.Find(entry.ActionId) ?? throw new EngineException($"Action {entry.ActionId} is no longer installed.");
+            var deadman = action.Manifest.Deadman ?? throw new EngineException($"{entry.ActionId} has no dead-man's switch.");
+            IReadOnlyDictionary<string, object> parameters;
+            try
+            {
+                parameters = Parameters.Bind(action.Manifest.Params, entry.Parameters);
+            }
+            catch (EngineException)
+            {
+                parameters = new Dictionary<string, object>();
+            }
+
+            using var runner = new StepRunner(action, parameters);
+            var result = new CheckResult(false, "not run");
+            for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok && !result.Definite; attempt++)
+            {
+                if (attempt > 1)
+                    Thread.Sleep(options.DeadmanRetryDelay);
+                result = options.DeadmanCheck?.Invoke(deadman.Check) ?? runner.Check(deadman.Check, null);
+            }
+
+            entry.Record("deadman", deadman.Check, result.Ok, $"{result.Detail} (finished by the backstop: agent.exe stopped during the window)");
+            return result.Ok
+                ? Finish(entry, Outcomes.Committed, null)
+                : Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after agent.exe stopped ({result.Detail}), so the change was reverted.");
+        }
+    }
+
+    /// <summary>The wait was recorded, but no result: its process stopped before deciding.</summary>
+    internal static bool DeadmanPending(JournalEntry entry) =>
+        entry.UndoneBy is null
+        && entry.Outcome is Outcomes.Applying or Outcomes.Interrupted
+        && entry.Steps.Count(s => s.Phase == "deadman") == 1;
 
     /// <summary>Restores the state captured by an earlier change, and verifies it.</summary>
     public JournalEntry Undo(string entryId, RunRequest request)

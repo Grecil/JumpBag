@@ -82,8 +82,18 @@ internal static class ActionCommands
                 throw new EngineException($"{what} isn't safe to use with administrator rights: {why} {fix}");
         }
 
+        options.Trusted = true; // elevated, and everything it uses is admin-only: a SYSTEM backstop task may run it
         return journal;
     }
+
+    /// <summary>The engine, with the dead-man's switch backstop armed for trusted elevated runs.</summary>
+    private static TransactionEngine Engine(ActionCatalog catalog, Journal journal, Options options, TextWriter? stderr = null) =>
+        new(catalog, journal, new EngineOptions
+        {
+            DeadmanBackstop = options.Trusted && Environment.ProcessPath is { } exe
+                ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, options.Packs!, message => stderr?.WriteLine(message))
+                : null,
+        });
 
     private static ActionCatalog Catalog(Options options, TextWriter stderr)
     {
@@ -140,7 +150,7 @@ internal static class ActionCommands
 
     private static int RunAction(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
-        var entry = new TransactionEngine(catalog, journal).Run(options.Target(), options.Parameters, new RunRequest(options.Yes, "cli", options.Reason));
+        var entry = Engine(catalog, journal, options, stdout).Run(options.Target(), options.Parameters, new RunRequest(options.Yes, "cli", options.Reason));
         PrintEntry(entry, stdout, detailed: true);
         if (entry.Outcome == Outcomes.Committed && !entry.Irreversible)
             stdout.WriteLine($"Undo with: agent undo {entry.Id}");
@@ -149,13 +159,29 @@ internal static class ActionCommands
 
     private static int Undo(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
-        var entry = new TransactionEngine(catalog, journal).Undo(options.Target(), new RunRequest(options.Yes, "cli", options.Reason));
+        var entry = Engine(catalog, journal, options, stdout).Undo(options.Target(), new RunRequest(options.Yes, "cli", options.Reason));
         PrintEntry(entry, stdout, detailed: true);
         return entry.Outcome == Outcomes.Undone ? 0 : 1;
     }
 
     private static int ShowJournal(Journal journal, Options options, TextWriter stdout)
     {
+        if (options.Positional is ["settle", var settleId])
+        {
+            // Run by the dead-man's switch backstop task (as SYSTEM) after agent.exe stopped mid-window.
+            var engine = new TransactionEngine(ActionCatalog.Load(options.Packs ?? DefaultPacksRoot()), journal);
+            var settled = engine.Settle(settleId);
+            if (settled is null)
+            {
+                stdout.WriteLine("The change is still in progress; its own process will decide.");
+                return 0;
+            }
+
+            DeadmanBackstop.Remove(settleId);
+            PrintEntry(settled, stdout, detailed: false);
+            return 0;
+        }
+
         if (options.Positional is ["resolve", var id])
         {
             var engine = new TransactionEngine(ActionCatalog.Load(options.Packs ?? DefaultPacksRoot()), journal);
@@ -233,6 +259,7 @@ internal static class ActionCommands
         public Dictionary<string, string> Parameters { get; } = new(StringComparer.Ordinal);
         public bool Yes { get; private set; }
         public bool AllowUntrusted { get; private set; }
+        public bool Trusted { get; set; }
         public string? Reason { get; private set; }
         public string? Packs { get; set; }
         public string? Journal { get; private set; }
