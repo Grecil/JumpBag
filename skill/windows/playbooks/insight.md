@@ -50,7 +50,7 @@ Follow the matching playbook for the full method:
 
 - Every result has `notes`. Read them: they say what was missing and why. Most often it's "needs administrator rights".
 - If important data needs admin rights, tell the user once. They can get it by starting Claude Code from an elevated terminal (right-click Terminal, then "Run as administrator").
-- Changes that need admin rights run with `C:\Program Files\Agent\cli\agent.exe` (the machine install, `skill\install.ps1 -Machine`); the copy in the user's folder refuses to run elevated (registry playbook, "Which agent.exe to run").
+- Changes that need admin rights go through the agent service, approved in a dialog at the desktop, or run from an elevated terminal with `C:\Program Files\Agent\cli\agent.exe` (SKILL.md, rules 3 and 4).
 - `partial: true` on disk results means the scan hit its time budget, so sizes are lower bounds. Call again with a larger `budget_seconds` (for example 90) if the answer depends on it.
 - Sizes come as bytes plus a readable `size`. Report them with units, rounded (for example "14.8 GB").
 

@@ -10,10 +10,11 @@ The `agent` MCP server's tools describe this PC (read-only). Changes go through 
 ## Rules for every topic
 
 1. **Look first.** Start with the read-only tool the playbook names; its findings usually name the cause. Don't guess from memory when a tool can tell.
-2. **Change only through the packs.** Show `agent plan <action> ...`, say what it changes and how it's undone, get a yes for Confirm-tier actions, then run it with `--yes`. Never edit the registry, services or system files by hand to "fix" something an action covers, and never weaken security (Defender, the firewall, UAC, Secure Boot, updates) for performance.
-3. **Which agent.exe.** Elevated (admin) changes: `& "C:\Program Files\Agent\cli\agent.exe"`, the machine install (`skill\install.ps1 -Machine`); the copy in the user's folder refuses to run elevated. Without admin rights: `& "$env:LOCALAPPDATA\Agent\cli\agent.exe"`. Undo with the copy that made the change (registry playbook, "Which agent.exe to run").
-4. **Respect masking.** `<user>`, `<computer>` and `<email>` are masked on purpose; don't unmask them. Wi-Fi names and hardware addresses aren't collected.
-5. **Say what's not known.** Every result has `notes`; when something needs admin rights or wasn't available, say so once.
+2. **Change only through the packs.** Show `agent plan <action> ...`, say what it changes and how it's undone, and get a yes in chat for Confirm-tier actions before running it. Never edit the registry, services or system files by hand to "fix" something an action covers, and never weaken security (Defender, the firewall, UAC, Secure Boot, updates) for performance.
+3. **Approval happens at the desktop.** With the agent service installed (`skill\install.ps1 -Machine -Service`), `agent run` and `agent undo` open a Windows dialog for every change that needs admin rights and every Confirm-tier change, and wait up to 2 minutes. Tell the user a dialog is waiting and what it will show; never try to answer, move or close it. A No or no answer changes nothing. Without the service, pass `--yes` only after the user agreed in chat.
+4. **Which agent.exe.** Run `& "$env:LOCALAPPDATA\Agent\cli\agent.exe"` from a normal (not elevated) terminal; with the service, changes needing admin rights go through it, and `agent journal` and `agent undo` cover them too. Without the service, admin changes need an elevated terminal and the machine install, `& "C:\Program Files\Agent\cli\agent.exe"` (the user-folder copy refuses to run elevated). A few admin actions work on the user's own account or apps (`permissions.ownership.take`, `debloat.app.remove`, `storage.disk-cleanup.run`, `wsl.update`) and always need the elevated terminal.
+5. **Respect masking.** `<user>`, `<computer>` and `<email>` are masked on purpose; don't unmask them. Wi-Fi names and hardware addresses aren't collected.
+6. **Say what's not known.** Every result has `notes`; when something needs admin rights or wasn't available, say so once.
 
 ## Playbooks
 

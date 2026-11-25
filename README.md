@@ -11,7 +11,8 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 **Phase 8: the watcher** (in progress, [guide](docs/watcher.md))
 
 - Watcher rules in each pack's `rules/` folder: events in a window, boots much slower than usual (explained by what slowed them and what changed since the boot before), and changes (drivers, services, apps, updates, Windows features). 14 rules so far, from unclean shutdowns and blue screens to disk and hardware errors.
-- The `AgentWatcher` service (`skill/install.ps1 -Service`): event log subscriptions, no polling (0 ms of CPU in 9 idle minutes on the test PC), findings only, never changes anything.
+- The `AgentWatcher` service (`skill/install.ps1 -Service`): event log subscriptions, no polling (0 ms of CPU in 9 idle minutes on the test PC); the watcher only writes findings.
+- The same service runs changes that need administrator rights, each only after a Yes in a Windows dialog at the desktop, so Claude Code no longer needs to run elevated ([how](docs/SAFETY.md#how-changes-run)).
 - `get_watcher_findings`, `agent findings` and `agent watcher scan` (a read-only replay of the last 30 days through the rules).
 - The tray icon (`skill/install.ps1 -Tray`): coloured by the worst new finding, a notification for each new one, and a findings window with "Copy for Claude".
 
@@ -126,13 +127,15 @@ One Claude Code skill, **windows** ([SKILL.md](skill/windows/SKILL.md)), holds t
 
 Then start a new Claude Code session and ask "explain my PC". See the [insight guide](docs/insight.md) for details, including what needs administrator rights.
 
-Changes that need administrator rights run with the machine install, from an elevated prompt:
+For changes that need administrator rights, install the machine copy and the agent service, from an elevated prompt:
 
 ```powershell
-./skill/install.ps1 -Machine
+./skill/install.ps1 -Machine -Service
 ```
 
-It puts the CLI and packs in `%ProgramFiles%\Agent`. An elevated `agent.exe` refuses to run from, or load packs or a journal from, folders a normal account can change ([why](docs/SAFETY.md#elevated-runs)), and keeps its journal in `%ProgramData%\Agent\journal`.
+It puts the CLI, packs and service in `%ProgramFiles%\Agent`. Claude Code then runs without administrator rights. `agent run` hands those changes to the service, which shows the plan in a Windows dialog on your desktop and makes the change only after you click Yes. Confirm-tier changes are approved in the same dialog ([how](docs/SAFETY.md#how-changes-run)).
+
+Without the service, admin changes need an elevated terminal and the machine copy. An elevated `agent.exe` refuses to run from, or load packs or a journal from, folders a normal account can change ([why](docs/SAFETY.md#elevated-runs)). Either way, the journal for these changes is in `%ProgramData%\Agent\journal`.
 
 ## Repository layout
 

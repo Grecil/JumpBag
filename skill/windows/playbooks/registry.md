@@ -19,7 +19,7 @@ The registry is Windows' settings database. Almost every setting lives there, bu
 2. **Read the current value** (read-only), for example: `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v HideFileExt`
 3. **Plan the change.** `agent plan` validates it and shows each step without changing anything.
 4. **Ask the user.** Give the current value, the new value, the effect, when it applies, and the undo command.
-5. **Run it** with `--yes` once the user has agreed.
+5. **Run it** once the user has agreed: the agent service asks them to approve HKLM changes in a dialog at the desktop (without the service, pass `--yes`).
 6. **Make it take effect.** Tell the user whether it needs nothing, an Explorer restart, a sign-out or a reboot. Don't restart Explorer or reboot yourself; ask.
 7. **Confirm it worked.** If it didn't, check [troubleshooting](registry/editing.md#troubleshooting), and offer `agent undo`.
 

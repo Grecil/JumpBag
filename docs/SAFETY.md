@@ -5,7 +5,7 @@ This policy overrides convenience. A pull request that breaks a rule needs an ex
 ## Design principles
 
 1. **Reversible by construction.** Every action ships with a rollback. Irreversible actions must say so, and are limited to regenerable data (caches, temp files) or forced into the Confirm tier.
-2. **Typed actions, never a raw admin shell.** Changes are declared actions run by the transaction engine. Today the model calls them through `agent.exe` from its own terminal, and the engine enforces the tiers, the Never list and the protected keys and services itself; the target design moves actions behind the elevated service, with confirmation shown outside the model's terminal (see "How changes run today" below).
+2. **Typed actions, never a raw admin shell.** Changes are declared actions run by the transaction engine, which enforces the tiers, the Never list and the protected keys and services. The model calls them through `agent.exe` from a normal terminal; changes that need administrator rights run behind the agent service, and approvals come from a dialog at the desktop, not from the model's terminal (see "How changes run" below).
 3. **Code where possible, model where useful.** Collection, rules, verification and rollback are deterministic code. The model plans, chooses actions and explains.
 4. **Rollback works offline.** A change that breaks networking is undone locally, without the model.
 5. **Verify, don't assume.** Every action declares checks that run after it. A failed check triggers rollback.
@@ -64,13 +64,22 @@ Only HKCU and HKLM can be written; other hives are refused. Changing this list n
 
 Pack scripts are inspected for this too: a literal protected registry path in a script is refused before it runs, and a script that writes the registry at a path computed at run time (values at any computed path, keys at a computed path that starts with a registry drive) must declare a `registry_write_allowed` precondition.
 
-## How changes run today
+## How changes run
 
-- The MCP server only reads. Changes run through `agent.exe`, which the model calls from its terminal; for elevated actions Claude Code itself runs as administrator. There is no action service, named pipe or separate policy engine yet; the engine checks tiers, the Never list, protected keys and services, and pack rules on every run.
-- A Confirm-tier action needs `--yes`. The model's instructions say to pass it only after the user agrees in chat, but nothing outside the model checks that; moving actions behind the service, with confirmation shown outside the model's terminal, is planned.
+- The MCP server only reads. Changes run through `agent.exe`, which the model calls from a normal (not elevated) terminal. The engine checks tiers, the Never list, protected keys and services, and pack rules on every run.
+- **Changes that need administrator rights go through the agent service** (`install.ps1 -Machine -Service`, LocalSystem). `agent.exe` sends the request over the `AgentActions` named pipe. The service:
+  - takes requests only from an administrator's account in a signed-in session;
+  - has the machine install's `agent.exe` plan the change, and stops there if it can't run;
+  - shows the plan in a Windows dialog on the caller's desktop: No is the default button, and no answer within 2 minutes means No;
+  - on Yes, runs the machine install's `agent.exe` as SYSTEM, with every rule of an elevated run (trusted locations, the machine journal, the dead-man backstop).
+- **Every change through the service is asked about**, whatever its tier, because a program running as an administrator without elevation could otherwise use the service to skip UAC. Undo, keeping an interrupted change and clearing the safety stop are asked about too.
+- **Confirm-tier changes `agent.exe` runs as the signed-in person** are also approved in the service's dialog, and `--yes` counts for nothing while the service runs. Such a change uses only that person's own rights, which the model's terminal already holds, so this keeps the person in the loop rather than adding a barrier.
+- **The dialog is drawn by Windows itself** (`WTSSendMessage`), as SYSTEM, so programs running as the user can't press its buttons.
+- **Squatting is checked.** `agent.exe` only talks to a pipe served from session 0, so a program the user runs can't pose as the service. The service runs only an `agent.exe` whose folder administrators alone can change, and passes the model's values only as `name=value` arguments, never as options.
+- **Some actions work on the signed-in person's own profile, apps or WSL** (taking ownership, removing Store apps, Disk Cleanup, updating WSL). They declare `runs_as_user: true` and run only from that person's elevated terminal.
+- **Without the service**, Confirm-tier actions need `--yes`, which the model's instructions say to pass only after the user agrees in chat. Nothing outside the model checks that, and admin changes then need Claude Code itself to run elevated.
 - Restore points are a best-effort extra, not the safety net: Windows creates at most one a day and only with System Protection on. Per-action capture is what undo relies on, and a skipped restore point is noted in the journal.
 - The dead-man's switch survives `agent.exe` dying during its window: for elevated runs from the machine install, a one-off SYSTEM task settles the change (checks again, keeps or reverts) a minute after the window and after a restart. It's never registered for a copy a normal account could change. Display changes confirmed by a person aren't backed this way.
-- Known gaps: actions don't yet run behind a service with confirmation shown outside the model's terminal.
 
 ## Elevated runs
 
@@ -80,7 +89,7 @@ Anything a normal account can change can be changed by any program that account 
 - **Pack scripts never auto-load modules.** `PSModulePath` includes folders the user can write (Documents), so a planted module could answer to a command name. Packs use built-in cmdlets, the engine's own cmdlets, and Windows modules imported from System32 by full path (DnsClient, NetSecurity, NetAdapter, NetConnection, NetTCPIP, PrintManagement, International, CimCmdlets, Appx).
 - **Undo treats the journal as data.** Registry restores apply the protected-key list, a declarative tweak restores only the values its manifest writes, and the action's `registry_write_allowed` and `service_change_allowed` guards run again on the saved parameters. A tampered entry is refused before anything is written.
 
-The watcher service follows the same rule: it runs as LocalSystem from `%ProgramFiles%\Agent\service`, and its findings folder is writable only by SYSTEM and administrators.
+The agent service follows the same rule: it runs as LocalSystem from `%ProgramFiles%\Agent\service`, starts only the machine install's `agent.exe`, and its findings folder is writable only by SYSTEM and administrators.
 
 ## Protected services
 

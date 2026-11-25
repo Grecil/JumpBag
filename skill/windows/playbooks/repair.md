@@ -9,7 +9,7 @@
   - `repair.dism-restorehealth` (Confirm): repairs the component store from Windows Update; verified by DISM's own health check.
   - `repair.sfc` (Confirm): `sfc /scannow`; verified from the CBS log.
   - `repair.wu-cache.reset` (Confirm, with undo): sets the Windows Update download cache aside and starts with an empty one.
-  Show `agent plan <action>`, get a yes, then `agent run <action> --yes` from an elevated terminal. DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
+  Show `agent plan <action>`, get a yes, then `agent run <action>`: the user approves it in the dialog the agent service opens (without the service: `--yes` from an elevated terminal). DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
 - **Read-only checks run freely:** `/ScanHealth`, `/AnalyzeComponentStore`, `sfc /verifyonly`, `chkdsk C: /scan`, and reading logs.
 - `chkdsk /f` isn't in the pack yet: Confirm tier, run by the user from an elevated terminal.
 - **Never run `DISM /StartComponentCleanup /ResetBase`** unless the user explicitly wants it and understands it: it makes every installed update permanent (they can no longer be uninstalled).

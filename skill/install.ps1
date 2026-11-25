@@ -15,8 +15,9 @@
     Claude desktop app. Run it again to update; it only ever replaces its own earlier install.
     -SkipMcp leaves the MCP server alone.
 
-    -Service also installs (or updates) the watcher, a Windows service that turns event log events into
-    explained findings. It runs as LocalSystem, so it and the packs it reads go to Program Files, which
+    -Service also installs (or updates) the agent service. Its watcher turns event log events into explained
+    findings; its action server makes changes that need administrator rights once a person approves each in a
+    dialog at the desktop, so Claude Code needn't run elevated. It runs as LocalSystem, so it and the packs it reads go to Program Files, which
     only administrators can change. Needs an elevated prompt. -RemoveService stops and removes it,
     with its program folder and findings.
 
@@ -215,13 +216,13 @@ elseif ($Service) {
         $binPath = '"' + (Join-Path $serviceBin 'agent-service.exe') + '"'
         Invoke-Native { sc.exe create $serviceName binPath= $binPath start= delayed-auto DisplayName= 'Agent watcher' } | Write-Host
         if ($LASTEXITCODE -ne 0) { throw 'Creating the watcher service failed.' }
-        Invoke-Native { sc.exe description $serviceName 'Turns Windows event log events into explained findings (slow boots, crashes, disk errors). Reads only; changes nothing.' } | Out-Null
         Invoke-Native { sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000// } | Out-Null
     }
+    Invoke-Native { sc.exe description $serviceName 'Turns event log events into explained findings, and makes changes that need administrator rights for the agent once you approve each in a dialog at the desktop.' } | Out-Null
 
     Protect-MachineFolder
     Start-Service -Name $serviceName
-    Write-Host "The watcher service is running. Findings: $serviceFindings (agent findings shows them)."
+    Write-Host "The agent service is running. Findings: $serviceFindings (agent findings shows them). Changes that need administrator rights are approved in a dialog at the desktop."
 }
 elseif ($Machine -or ((Test-Elevated) -and (Test-Path (Join-Path $serviceRoot 'cli')))) {
     # -Machine, or an elevated run with a machine install already there: keep it current.

@@ -147,7 +147,7 @@ The core saves every value first, writes them, checks each one reads back, and o
 
 `agent run <action> name=value` runs these steps in order. `agent plan` shows them without changing anything.
 
-1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved (`--yes`).
+1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved. With the agent service running, approval is a Yes in a Windows dialog at the desktop, and a non-elevated `agent run` hands actions with `elevation: required` to the service, which asks and then runs them as SYSTEM. An action that works on the signed-in person's own profile, apps or WSL can't run as SYSTEM: declare `runs_as_user: true`, and it runs only from that person's elevated terminal. Without the service, approval is `--yes`.
 2. **Preconditions.** If any fails, stop. Nothing has changed.
 3. **Capture** the current state. If that fails, stop. Nothing has changed.
 4. **Restore point** (Confirm tier only): the engine asks Windows for a System Restore point and records the result. It is skipped, never blocking, when the process isn't elevated, System Protection is off, or Windows' one-per-24-hours limit applies.
