@@ -1,0 +1,33 @@
+id: updates.pause
+version: 1.0.0
+title: Pause Windows updates for a few weeks
+description: >-
+  Pauses Windows Update for 1 to 5 weeks, the same as "Pause updates" in Settings, for example before a
+  deadline or a trip. Security fixes wait too, so pause only as long as needed. When the pause ends,
+  Windows installs what's waiting before it can be paused again. Undo resumes updates straight away.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [updates, registry]
+commands: [Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Get-Date]
+
+params:
+  weeks:
+    type: int
+    required: true
+    max: 5
+
+preconditions:
+  - script: updates.ps1#CanPause
+
+capture:
+  - script: updates.ps1#GetPause
+
+apply: updates.ps1#PauseUpdates
+
+verify:
+  - script: updates.ps1#TestPaused
+
+rollback: updates.ps1#RestorePause

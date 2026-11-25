@@ -143,6 +143,13 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Sharing.SharingCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
 
+            case ["settings", .. var rest]:
+            {
+                var find = rest.SkipWhile(a => a != "--find-layout").Skip(1).FirstOrDefault();
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Settings.EverydaySettingsCollector.Collect(find), !rest.Contains("--no-redact")));
+                return 0;
+            }
+
             case ["dev", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Developer.DevEnvironmentCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -341,6 +348,7 @@ internal static class Cli
         writer.WriteLine("  agent events [--log L] [--level a,b] [--provider P] [--id 1,2] [--days N] [--contains T]");
         writer.WriteLine("      [--max N] [--list]            Read an event log, repeats grouped. Read-only; not Security.");
         writer.WriteLine("  agent sharing                     File sharing, network discovery, SMB and Remote Desktop. Read-only.");
+        writer.WriteLine("  agent settings [--find-layout X]  Update restarts, time zone and clock, keyboards, Print Screen. Read-only.");
         writer.WriteLine("  agent accounts                    Accounts, admins, sign-in options, UAC and profiles. Read-only.");
         writer.WriteLine("  agent permissions <path>          Owner and permissions of a file or folder. Read-only.");
         writer.WriteLine("  agent dev                         PATH, which copy of each dev tool runs, GPU and CUDA,");

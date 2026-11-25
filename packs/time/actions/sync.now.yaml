@@ -1,0 +1,25 @@
+id: time.sync.now
+version: 1.0.0
+title: Sync the clock now
+description: >-
+  Asks Windows Time to get the correct time from its internet time server straight away, for a clock
+  that is minutes off (which breaks sign-ins, certificates and two-factor codes). Needs "Set time
+  automatically" on. A clock that is wrong again after every restart points to a flat CMOS battery
+  on a desktop.
+
+tier: confirm
+irreversible: true
+irreversible_reason: The clock is set to the time server's time; the wrong time it had isn't worth putting back.
+elevation: required
+reboot: none
+applies: immediately
+touches: [services]
+commands: [Get-ItemProperty, Get-Service, Start-Service, w32tm.exe, Out-String]
+
+preconditions:
+  - script: time.ps1#CanSync
+
+apply: time.ps1#SyncNow
+
+verify:
+  - script: time.ps1#TestSynced

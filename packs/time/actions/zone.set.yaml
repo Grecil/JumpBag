@@ -1,0 +1,33 @@
+id: time.zone.set
+version: 1.0.0
+title: Set the time zone
+description: >-
+  Sets the time zone by its Windows id, such as 'Pacific Standard Time', 'GMT Standard Time' or 'India
+  Standard Time' (get_everyday_settings shows the current one). Refused while "Set time zone
+  automatically" is on, because Windows would change it back. Undo puts the previous zone back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Get-TimeZone, Set-TimeZone, Where-Object, Get-ItemProperty]
+
+params:
+  id:
+    type: string
+    required: true
+    max_length: 64
+
+preconditions:
+  - script: time.ps1#CanSetZone
+
+capture:
+  - script: time.ps1#GetZone
+
+apply: time.ps1#SetZone
+
+verify:
+  - script: time.ps1#TestZone
+
+rollback: time.ps1#RestoreZone

@@ -1,0 +1,38 @@
+id: keyboard.layout.add
+version: 1.0.0
+title: Add a keyboard layout
+description: >-
+  Adds a keyboard to a language in the language list, such as United States-International
+  (layout=0409:00020409) for English (United States). If the language isn't in the list it is added
+  at the end, so the display language doesn't change. Without a layout, the language's own keyboard
+  is used. get_everyday_settings find_layout="..." finds layout ids by name. Win+Space switches
+  between keyboards. Undo puts the previous list back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Get-WinUserLanguageList, Edit-KeyboardLayout, ForEach-Object, Out-Null]
+
+params:
+  language:
+    type: string
+    required: true
+    max_length: 35
+  layout:
+    type: string
+    max_length: 13
+
+preconditions:
+  - script: keyboard.ps1#CanAdd
+
+capture:
+  - script: keyboard.ps1#GetLayouts
+
+apply: keyboard.ps1#Add
+
+verify:
+  - script: keyboard.ps1#TestAdded
+
+rollback: keyboard.ps1#RestoreLayouts

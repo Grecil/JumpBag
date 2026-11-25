@@ -29,6 +29,7 @@ public sealed class ScriptSession : IDisposable
         state.Commands.Add(new SessionStateCmdletEntry("Edit-PathVariable", typeof(PathVariableCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Set-ItemSecurity", typeof(ItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-ItemSecurity", typeof(GetItemSecurityCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Edit-KeyboardLayout", typeof(KeyboardLayoutCommand), null));
         runspace = RunspaceFactory.CreateRunspace(state);
         runspace.Open();
         runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
@@ -167,6 +168,8 @@ public static class ScriptHost
             return "NetAdapter";
         if (noun.Equals("NetConnectionProfile", StringComparison.OrdinalIgnoreCase))
             return "NetConnection";
+        if (noun.Equals("WinUserLanguageList", StringComparison.OrdinalIgnoreCase))
+            return "International";
         if (noun is "PrintJob" or "Printer" or "PrinterPort" or "PrinterDriver" or "PrintConfiguration" or "PrinterProperty")
             return "PrintManagement";
         if (noun is "NetIPAddress" or "NetIPInterface" or "NetRoute" or "NetIPConfiguration" or "NetNeighbor" or "NetTCPConnection" or "NetUDPEndpoint"

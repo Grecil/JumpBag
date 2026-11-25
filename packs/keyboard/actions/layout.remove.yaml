@@ -1,0 +1,37 @@
+id: keyboard.layout.remove
+version: 1.0.0
+title: Remove a keyboard layout
+description: >-
+  Removes one keyboard (such as layout=0409:00000409, US) from the language list, for a keyboard that
+  switches by accident with Win+Space or Alt+Shift. A language left with no keyboard leaves the list,
+  except the first language (the display language), which keeps at least one; the last keyboard is never
+  removed. Give language= when the same keyboard is under two languages. Undo puts the previous list back.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Get-WinUserLanguageList, Edit-KeyboardLayout, ForEach-Object, Out-Null]
+
+params:
+  layout:
+    type: string
+    required: true
+    max_length: 13
+  language:
+    type: string
+    max_length: 35
+
+preconditions:
+  - script: keyboard.ps1#CanRemove
+
+capture:
+  - script: keyboard.ps1#GetLayouts
+
+apply: keyboard.ps1#Remove
+
+verify:
+  - script: keyboard.ps1#TestRemoved
+
+rollback: keyboard.ps1#RestoreLayouts

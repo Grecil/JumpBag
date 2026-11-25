@@ -1,0 +1,19 @@
+id: keyboard.print-screen.snipping.disable
+version: 1.0.0
+title: Make Print Screen copy the screen (not open the Snipping Tool)
+description: >-
+  Turns off "Use the Print screen key to open screen capture" (Settings > Accessibility > Keyboard), so
+  Print Screen copies the whole screen to the clipboard again and screenshot apps such as ShareX or
+  Greenshot can use the key. Win+Shift+S still opens the Snipping Tool. Undo turns it back on.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Control Panel\Keyboard'
+    name: 'PrintScreenKeyForSnippingEnabled'
+    type: DWord
+    value: '0'

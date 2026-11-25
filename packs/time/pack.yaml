@@ -1,0 +1,9 @@
+name: time
+version: 0.1.0
+title: Time zone and clock
+description: >-
+  The time zone, setting it automatically from location, and syncing the clock with an internet time
+  server. Changes can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

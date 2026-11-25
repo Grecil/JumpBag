@@ -1,0 +1,18 @@
+id: time.auto-zone.disable
+version: 1.0.0
+title: Stop setting the time zone automatically
+description: >-
+  Turns off "Set time zone automatically", for when Windows keeps picking the wrong zone (a VPN or a
+  location guess near a border) or before setting the zone by hand with time.zone.set. Undo turns it back on.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [services, registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate'
+    name: 'Start'
+    type: DWord
+    value: '4'

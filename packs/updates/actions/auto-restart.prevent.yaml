@@ -1,0 +1,21 @@
+id: updates.auto-restart.prevent
+version: 1.0.0
+title: Never restart for updates while someone is signed in
+description: >-
+  Sets Windows' "No auto-restart with logged on users for scheduled automatic updates installations"
+  policy: Windows waits for a restart you start yourself (or for everyone to sign out) instead of
+  restarting on its own, so open work isn't lost overnight. Updates still download and install; they
+  finish at the next restart, so restart now and then. Because it is a policy, Settings > Windows Update
+  says some settings are managed by your organization. Undo removes the policy.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [updates, registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+    name: 'NoAutoRebootWithLoggedOnUsers'
+    type: DWord
+    value: '1'

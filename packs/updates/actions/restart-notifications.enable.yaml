@@ -1,0 +1,19 @@
+id: updates.restart-notifications.enable
+version: 1.0.0
+title: Warn before restarting for updates
+description: >-
+  Turns on "Notify me when a restart is required to finish updating" in Settings > Windows Update >
+  Advanced options, so Windows shows a reminder with the planned restart time instead of restarting
+  without warning outside active hours. Undo turns the reminders back off.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [updates, registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+    name: 'RestartNotificationsAllowed2'
+    type: DWord
+    value: '1'

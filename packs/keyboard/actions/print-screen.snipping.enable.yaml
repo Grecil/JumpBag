@@ -1,0 +1,19 @@
+id: keyboard.print-screen.snipping.enable
+version: 1.0.0
+title: Make Print Screen open the Snipping Tool
+description: >-
+  Turns on "Use the Print screen key to open screen capture" (Settings > Accessibility > Keyboard), so
+  Print Screen opens the Snipping Tool to pick an area, a window or the whole screen. Undo turns it
+  back off.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKCU:\Control Panel\Keyboard'
+    name: 'PrintScreenKeyForSnippingEnabled'
+    type: DWord
+    value: '1'

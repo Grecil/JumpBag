@@ -1,0 +1,9 @@
+name: keyboard
+version: 0.1.0
+title: Keyboard
+description: >-
+  Keyboard layouts (adding and removing them without touching the display language) and what the
+  Print Screen key does. Every change can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

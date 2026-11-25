@@ -1,0 +1,19 @@
+id: time.auto-zone.enable
+version: 1.0.0
+title: Set the time zone automatically
+description: >-
+  Turns on "Set time zone automatically", so the time zone follows where the PC is (useful when
+  travelling). It needs location access to be on (Settings > Privacy & security > Location). Undo turns
+  it back off.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [services, registry]
+
+set_registry:
+  - path: 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate'
+    name: 'Start'
+    type: DWord
+    value: '3'

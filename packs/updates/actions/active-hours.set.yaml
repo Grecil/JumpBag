@@ -1,0 +1,38 @@
+id: updates.active-hours.set
+version: 1.0.0
+title: Set active hours (no update restarts during them)
+description: >-
+  Sets the hours Windows treats as in use: it doesn't restart to finish updates between start and end.
+  Hours are 0 to 23 (0 is midnight, 13 is 1 PM), up to 18 hours, and may run past midnight (8 to 2 means
+  8 AM to 2 AM). Turns off "Adjust active hours automatically", as setting them in Settings does. Undo
+  puts the previous hours back.
+
+tier: auto-undo
+elevation: required
+reboot: none
+applies: immediately
+touches: [updates, registry]
+commands: [Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty]
+
+params:
+  start:
+    type: int
+    required: true
+    max: 23
+  end:
+    type: int
+    required: true
+    max: 23
+
+preconditions:
+  - script: updates.ps1#CanSetActiveHours
+
+capture:
+  - script: updates.ps1#GetActiveHours
+
+apply: updates.ps1#SetActiveHours
+
+verify:
+  - script: updates.ps1#TestActiveHours
+
+rollback: updates.ps1#RestoreActiveHours

@@ -1,0 +1,9 @@
+name: updates
+version: 0.1.0
+title: Windows Update restarts
+description: >-
+  When Windows may restart to finish updates, a warning before it does, and pausing updates for a while.
+  Every change can be undone. Installing, hiding or removing updates is not part of this pack.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045
