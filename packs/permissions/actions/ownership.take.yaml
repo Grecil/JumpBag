@@ -1,0 +1,34 @@
+id: permissions.ownership.take
+version: 1.0.0
+title: Take ownership of a folder and give yourself access
+description: >-
+  Makes your account the owner of a folder (and everything in it) or a file, and gives your account
+  full control, which fixes "Access denied" on data from another PC, an old drive or an earlier
+  Windows install. Every item's previous owner and permissions are saved first, and undo puts them
+  back exactly, including owners this PC no longer knows. Refused for Windows, Program Files and
+  ProgramData, drive roots, other people's profiles on this PC, and folders over 2,000 items.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [files]
+commands: [icacls.exe, Out-String, Test-Path, Get-Item, Get-ChildItem, Sort-Object, Where-Object, Split-Path, Get-ItemSecurity, Set-ItemSecurity]
+
+params:
+  path:
+    type: path
+    required: true
+
+preconditions:
+  - script: permissions.ps1#CanTake
+
+capture:
+  - script: permissions.ps1#GetSecurity
+
+apply: permissions.ps1#Take
+
+verify:
+  - script: permissions.ps1#TestTaken
+
+rollback: permissions.ps1#RestoreSecurity

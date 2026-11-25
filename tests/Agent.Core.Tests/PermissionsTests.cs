@@ -1,0 +1,120 @@
+using System.Security.AccessControl;
+using Agent.Core.Accounts;
+using Agent.Engine;
+
+namespace Agent.Core.Tests;
+
+/// <summary>get_permissions, and taking ownership of a scratch folder owned by "another PC" and undoing it exactly.</summary>
+public sealed class PermissionsTests : IDisposable
+{
+    private const string ForeignOwner = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+    private readonly string scratch = Path.Combine(Path.GetTempPath(), "agent-permissions-tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(scratch) && Agent.Core.Insight.Elevation.IsElevated())
+            {
+                // Give the tree back to us so it can be deleted, whatever a failed test left.
+                foreach (var path in Directory.EnumerateFileSystemEntries(scratch, "*", SearchOption.AllDirectories).Prepend(scratch))
+                    ItemSecurityCommand.Apply(path, $"O:{System.Security.Principal.WindowsIdentity.GetCurrent().User}D:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;{System.Security.Principal.WindowsIdentity.GetCurrent().User})");
+            }
+
+            Directory.Delete(scratch, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+        }
+    }
+
+    private static string Packs()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Agent.slnx")))
+            dir = dir.Parent;
+        return Path.Combine(dir!.FullName, "packs");
+    }
+
+    private static List<string> Sddls(string root) =>
+        Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Prepend(root).Order(StringComparer.OrdinalIgnoreCase)
+            .Select(p => Directory.Exists(p) ? new DirectoryInfo(p).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access) : new FileInfo(p).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access))
+            .ToList();
+
+    [Fact]
+    public void RefusesSystemLocations()
+    {
+        Assert.True(ItemSecurityCommand.IsProtected(@"C:\"));
+        Assert.True(ItemSecurityCommand.IsProtected(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32")));
+        Assert.True(ItemSecurityCommand.IsProtected(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)));
+        Assert.False(ItemSecurityCommand.IsProtected(Path.GetTempPath()));
+    }
+
+    [Fact]
+    public void TakesOwnershipFromAnotherPcAndUndoesItExactly()
+    {
+        if (!Agent.Core.Insight.Elevation.IsElevated())
+            return; // owners can only be set as administrator
+
+        // An "old drive" folder: owned by an account this PC doesn't know; administrators and SYSTEM have access.
+        var root = Path.Combine(scratch, "OldDrive");
+        Directory.CreateDirectory(Path.Combine(root, "Photos"));
+        File.WriteAllText(Path.Combine(root, "notes.txt"), "x");
+        File.WriteAllText(Path.Combine(root, "Photos", "a.jpg"), "y");
+        ItemSecurityCommand.Apply(root, $"O:{ForeignOwner}D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;{ForeignOwner})");
+        foreach (var child in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories))
+            ItemSecurityCommand.Apply(child, $"O:{ForeignOwner}D:");
+        var before = Sddls(root);
+        Assert.Equal("(unknown)", PermissionsCollector.Collect(root).OwnerUnknown ? "(unknown)" : "known");
+
+        var engine = new TransactionEngine(ActionCatalog.Load(Packs()), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
+        var run = engine.Run("permissions.ownership.take", new Dictionary<string, string> { ["path"] = root }, new RunRequest { Approved = true });
+
+        Assert.True(run.Outcome == Outcomes.Committed, string.Join("\n", run.Steps.Select(s => $"{s.Phase} {s.Name} {s.Ok}: {s.Detail}")));
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
+        Assert.All(Sddls(root), s => Assert.StartsWith($"O:{me}", s, StringComparison.Ordinal));
+
+        var undo = engine.Undo(run.Id, new RunRequest { Approved = true });
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.Equal(before, Sddls(root));
+    }
+
+    [Fact]
+    public void RefusesSystemFoldersBeforeAnythingChanges()
+    {
+        var engine = new TransactionEngine(ActionCatalog.Load(Packs()), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+
+        var run = engine.Run("permissions.ownership.take", new Dictionary<string, string> { ["path"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") }, new RunRequest { Approved = true });
+
+        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
+        Assert.True(run.Error!.Contains("system folder", StringComparison.Ordinal), run.Error);
+    }
+
+    [Fact]
+    public void ReportsOwnerAndRulesOfAFolder()
+    {
+        Directory.CreateDirectory(scratch);
+
+        var report = PermissionsCollector.Collect(scratch);
+
+        Assert.True(report.Exists && report.Folder && report.CanList);
+        Assert.False(report.OwnerUnknown);
+        Assert.NotEmpty(report.Rules);
+    }
+
+    [Fact]
+    public void ExplainsAccessDeniedFromAnotherPc()
+    {
+        var report = new PermissionsReport { Path = @"D:\Old", Exists = true, Folder = true, Owner = ForeignOwner, OwnerUnknown = true, CanList = false };
+
+        var finding = Assert.Single(PermissionsCollector.Findings(report));
+        Assert.Contains(@"permissions.ownership.take path=""D:\Old""", finding, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0x10000000u, "full control (for new items)")]
+    [InlineData(0xE0010000u, "modify (for new items)")]
+    [InlineData(0xA0000000u, "read (for new items)")]
+    public void TranslatesGenericRights(uint bits, string text) => Assert.Equal(text, PermissionsCollector.Rights(unchecked((FileSystemRights)(int)bits)));
+}

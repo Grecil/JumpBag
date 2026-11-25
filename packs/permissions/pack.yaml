@@ -1,0 +1,10 @@
+name: permissions
+version: 0.1.0
+title: File ownership and permissions
+description: >-
+  Take ownership of a folder or file whose owner is an account from another PC or an earlier Windows
+  install, and give your account full access, saving every item's owner and permissions so undo puts
+  them back exactly. System folders, drive roots and other people's profiles on this PC are refused.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045
