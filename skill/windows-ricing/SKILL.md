@@ -70,7 +70,8 @@ Built-in: **fjord** (cool dark blues), **ember** (warm dark browns, orange accen
 
 - Built-in themes don't set `tiling` or `bar` (they'd be refused where the tools aren't installed). To theme them, copy a built-in into the user's themes folder under a new name and add `"spacing"`, `"tiling": true` and/or `"bar": true`.
 - Only colours, gaps, borders, corners and the bar font change. Keybindings, workspaces, rules and widgets are the user's. A config of an unexpected shape (another version) is refused rather than guessed at.
-- **After applying:** YASB reloads by itself. GlazeWM: press Alt+Shift+R (its "reload config" key in the default config). komorebi: restart it (`komorebic stop`, then `komorebic start`) so it reads komorebi.json again.
+- **After applying:** a running GlazeWM is reloaded by the action, and YASB reloads by itself. komorebi: restart it (`komorebic stop`, then `komorebic start`) so it reads komorebi.json again.
+- Fresh installs: GlazeWM writes its config the first time it starts (and starts Zebar, which comes with it; GlazeWM's config can drop that startup command). YASB 2.x writes its config only after its "Welcome to YASB" window is completed by the user. Starting GlazeWM tiles every open window at once, so say that first.
 - Zebar isn't themed yet: its widgets are HTML and its data API isn't confirmed for this version.
 
 Coming next in phase 8: Rainmeter skins written from a description, with a screenshot check.
