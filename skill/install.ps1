@@ -26,6 +26,10 @@
     folders a normal account can change. -Service includes it, and an elevated install keeps an
     existing machine install current. -RemoveMachine removes it (the journal is kept for undo).
 
+    Run from a packaged app's terminal (the Claude desktop app's), whose writes to new AppData folders and
+    to HKCU Run stay private to that app, it creates the install folder and sets the Run value from a
+    process started outside the app, and moves anything an earlier install left in the private copy.
+
     -Tray also installs the watcher's tray icon for the current user (<InstallDir>\tray) and starts it
     at sign-in (HKCU Run). It only reads the service's findings. -RemoveTray removes both.
 #>
@@ -62,6 +66,66 @@ function Invoke-Native([scriptblock] $Command) {
     }
 }
 
+# ----- Running inside a packaged app (the Claude desktop app) -----
+# Programs a packaged app starts see a private copy of AppData: a folder they create there, and the HKCU
+# Run value, exist only for that app. Installed from Claude Code's terminal, the CLI, the journal and the
+# tray's start at sign-in would be invisible to a normal terminal and to Windows. Writes into a folder
+# that already exists outside go to the real one, so the install folder is created (and anything already
+# in the private copy moved there) by a process started outside the app: Win32_Process.Create via WMI.
+
+function Get-PrivateAppData {
+    # The private copy of %LOCALAPPDATA% this process writes to, or $null when writes are real.
+    $probe = 'agent-install-probe-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $path = Join-Path $env:LOCALAPPDATA $probe
+    New-Item -ItemType Directory -Path $path | Out-Null
+    try {
+        $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "LocalCache\Local\$probe") } | Select-Object -First 1
+        if ($found) { return Join-Path $found.FullName 'LocalCache\Local' }
+        return $null
+    }
+    finally {
+        Remove-Item -LiteralPath $path -Force
+    }
+}
+
+function Invoke-Outside([string] $CommandLine, [switch] $NoWait) {
+    # Starts a process outside the packaged app, as this user, and waits for it unless -NoWait.
+    $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $CommandLine }
+    if ($result.ReturnValue -ne 0) { throw "Couldn't start '$CommandLine' outside the app (WMI returned $($result.ReturnValue))." }
+    if ($NoWait) { return }
+    while (Get-Process -Id $result.ProcessId -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }
+}
+
+function New-RealFolder([string] $Path) {
+    # A folder this process creates while a private copy of its parent exists (a file in use kept it)
+    # would be private too, so folders the install writes into are created from outside first.
+    if ($privateAppData -and $Path.StartsWith($env:LOCALAPPDATA + '\', 'OrdinalIgnoreCase')) {
+        # Not skipped when the folder seems to exist: this process may be seeing only the private copy.
+        Invoke-Outside "cmd.exe /d /c if not exist `"$Path\`" mkdir `"$Path`""
+    }
+    else {
+        New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    }
+}
+
+$privateAppData = Get-PrivateAppData
+if ($privateAppData -and $InstallDir.StartsWith($env:LOCALAPPDATA + '\', 'OrdinalIgnoreCase')) {
+    Write-Host 'Running inside an app that keeps its own copy of AppData; installing to the real folder instead.'
+    New-RealFolder $InstallDir
+    $privateCopy = Join-Path $privateAppData $InstallDir.Substring($env:LOCALAPPDATA.Length + 1)
+    if (Test-Path -LiteralPath $privateCopy) {
+        # Earlier installs (and the journal, which undo needs) move to the real folder. A file in use,
+        # such as a running MCP server, stays behind until the next install.
+        Write-Host "Moving the earlier install from $privateCopy"
+        Get-Process -Name 'agent-tray' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir\*" } | Stop-Process -Force
+        Invoke-Outside "robocopy.exe `"$privateCopy`" `"$InstallDir`" /E /MOVE /R:1 /W:1 /NP /NFL /NDL /NJH /NJS"
+        if (Test-Path -LiteralPath $privateCopy) {
+            Write-Host "Some files were in use and stay in $privateCopy until the next install."
+        }
+    }
+}
+
 function Find-Claude {
     $onPath = Get-Command claude -ErrorAction SilentlyContinue
     if ($onPath) { return $onPath.Source }
@@ -89,6 +153,8 @@ if (-not $SkipMcp) {
     }
 
     Write-Host "Publishing the MCP server to $bin"
+    New-RealFolder $mcpRoot
+    New-RealFolder $bin
     Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Mcp') --configuration Release --output $bin --nologo } | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the MCP server failed.' }
 
@@ -116,12 +182,15 @@ if (-not $SkipMcp) {
 }
 
 Write-Host "Publishing the CLI to $cli"
+New-RealFolder $cli
 Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --output $cli --nologo } | Write-Host
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the CLI failed.' }
 
+# The folder is emptied rather than replaced, so it stays the real one (see New-RealFolder).
 Write-Host "Copying packs to $packs"
-if (Test-Path $packs) { Remove-Item -LiteralPath $packs -Recurse -Force }
-Copy-Item -Path (Join-Path $repo 'packs') -Destination $packs -Recurse
+if (Test-Path $packs) { Get-ChildItem -LiteralPath $packs -Force | Remove-Item -Recurse -Force }
+New-RealFolder $packs
+Copy-Item -Path (Join-Path $repo 'packs\*') -Destination $packs -Recurse
 
 $skills = Join-Path $env:USERPROFILE '.claude\skills'
 Write-Host "Copying skills to $skills"
@@ -242,20 +311,37 @@ function Stop-Tray {
     Get-Process -Name 'agent-tray' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$trayDir*" } | Stop-Process -Force
 }
 
+# Inside a packaged app the Run value would be the app's private copy, so reg.exe sets it from outside.
+function Set-TrayAutostart([string] $TrayExe) {
+    Remove-ItemProperty -Path $runKey -Name $trayValue -ErrorAction SilentlyContinue
+    if ($privateAppData) {
+        if ($TrayExe) {
+            Invoke-Outside "reg.exe add `"HKCU\Software\Microsoft\Windows\CurrentVersion\Run`" /v $trayValue /t REG_SZ /d `"\`"$TrayExe\`"`" /f"
+        }
+        else {
+            Invoke-Outside "reg.exe delete `"HKCU\Software\Microsoft\Windows\CurrentVersion\Run`" /v $trayValue /f"
+        }
+    }
+    elseif ($TrayExe) {
+        Set-ItemProperty -Path $runKey -Name $trayValue -Value ('"' + $TrayExe + '"')
+    }
+}
+
 if ($RemoveTray) {
     Stop-Tray
-    Remove-ItemProperty -Path $runKey -Name $trayValue -ErrorAction SilentlyContinue
+    Set-TrayAutostart $null
     if (Test-Path $trayDir) { Remove-Item -LiteralPath $trayDir -Recurse -Force }
     Write-Host 'Removed the tray icon and its start at sign-in.'
 }
 elseif ($Tray) {
     Stop-Tray
     Write-Host "Publishing the tray icon to $trayDir"
+    New-RealFolder $trayDir
     Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Tray') --configuration Release --output $trayDir --nologo } | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the tray app failed.' }
     $trayExe = Join-Path $trayDir 'agent-tray.exe'
-    Set-ItemProperty -Path $runKey -Name $trayValue -Value ('"' + $trayExe + '"')
-    Start-Process -FilePath $trayExe
+    Set-TrayAutostart $trayExe
+    if ($privateAppData) { Invoke-Outside "`"$trayExe`"" -NoWait } else { Start-Process -FilePath $trayExe }
     Write-Host 'The tray icon is running and starts at sign-in. Windows may tuck it under the ^ next to the clock.'
 }
 
