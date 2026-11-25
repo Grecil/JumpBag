@@ -7,6 +7,7 @@ description: Diagnose battery, sleep and power problems with powercfg - battery 
 
 ## Rules
 
+- **Look first:** `get_power_status` (read-only) answers most questions without reports: which sleep states work (including Modern Standby), the plan's processor caps and wake timer settings plugged in and on battery, how fast the processor runs and whether Windows is limiting it, temperatures where the PC reports them, the last two weeks of wakes and what caused each, the devices and scheduled tasks allowed to wake the PC, and what keeps it awake right now. Its findings explain the usual causes. Use the reports below for detail (battery wear, Modern Standby drain per app).
 - **Read-only reports run freely.** Most need administrator rights.
 - **Changes** (plans, hibernation, wake timers, device wake settings) are Confirm tier, and the system-tuning pack (phase 3) will make them reversible. Until then, show the exact command, get a yes, run it, and note the original value so it can be put back.
 - Reports are written as HTML files. Save them to a folder the user can open, read the key numbers out, and don't paste personal details from them.
