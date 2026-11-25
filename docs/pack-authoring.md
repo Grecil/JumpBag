@@ -59,8 +59,8 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | List | Built-in names |
 | --- | --- |
 | `preconditions` | `adapter_exists`, `os_build_at_least`, `registry_key_exists`, `service_exists`, `wsl_distro_exists` |
-| `capture` | `adapter_settings`, `appx_package`, `dns_servers`, `driver_package`, `file`, `registry_key`, `registry_value`, `scheduled_task`, `service_state`, `windows_feature`, `wsl_config`, `wsl_distro` |
-| `verify` | `appx_package_absent`, `dns_answers`, `dns_servers_equal`, `driver_version_is`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is`, `windows_feature_is`, `wsl_config_is` |
+| `capture` | `audio_defaults`, `display_mode`, `dns_servers`, `registry_value`, `service_state`, `windows_feature`, `wsl_config`, `wsl_distro`, `script` |
+| `verify` | `audio_default_is`, `component_store_healthy`, `display_active`, `display_confirmed`, `display_mode_is`, `dns_answers`, `dns_servers_equal`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `recycle_bin_empty`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is`, `windows_feature_is`, `wsl_config_is`, `script` |
 
 The names are reserved in phase 0 and implemented as phases need them; `agent pack validate` reports any that a pack uses before they exist. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
 
@@ -160,6 +160,10 @@ The core saves every value first, writes them, checks each one reads back, and o
 A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `agent safety-stop clear`.
 
 `agent undo <entry>` runs the same rollback-and-compare later, from the journal. Each change can be undone once.
+
+Undo refuses while a later change, still in effect, saved state covering the same thing, because writing the older saved state back would throw that later change away. Two changes cover the same thing when they captured the same registry value (by path and name, whichever actions they come from), the same other capture with the same arguments, or the same script capture function with the same values for the parameters that function takes. So give a script capture function the parameters that name its target (a folder path, an account), and share one capture function between actions that change the same thing. The refusal names the later change; undo it first.
+
+Undo also treats the journal as data: protected registry keys are refused, a declarative tweak restores only the values its manifest writes, and the action's `registry_write_allowed` and `service_change_allowed` preconditions run again on the saved parameters.
 
 Only one change runs at a time; a second `agent run` waits for nothing and is refused while another is in progress. If the process dies mid-change (a crash, a power cut, a killed window), its entry is left at `applying`. The next `agent run`, `agent undo` or `agent journal` marks it **interrupted**, and new changes are refused until a person either undoes it (`agent undo <entry>`) or reviews it and keeps the state it left (`agent journal resolve <entry>`).
 

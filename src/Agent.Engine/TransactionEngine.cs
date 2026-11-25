@@ -304,6 +304,17 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (Major(action.Manifest.Version) != Major(original.ActionVersion))
             throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}; undo needs the same major version.");
 
+        // Undo writes back the state saved before the change. If a later change touched the same thing,
+        // that would silently wipe it (two PATH edits: undoing the first would drop the second).
+        var later = NewerChangesToSameTarget(original);
+        if (later.Count > 0)
+        {
+            throw new EngineException(
+                $"{string.Join(", ", later.Select(e => $"{e.Id} ({e.ActionId})"))} changed the same thing after {original.Id}. " +
+                $"Undoing {original.Id} now would also throw away {(later.Count == 1 ? "that change" : "those changes")}. " +
+                $"Undo {(later.Count == 1 ? "it" : "them, newest first,")} before this one: agent undo {later[^1].Id}.");
+        }
+
         var entry = journal.Create(action);
         entry.UndoOf = original.Id;
         entry.Parameters = original.Parameters;
@@ -350,6 +361,62 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         journal.SetSafetyStop($"{entry.Id}: undo of {original.Id} ({original.ActionId}) did not restore the saved state");
         return Finish(entry, Outcomes.RollbackFailed, "The earlier state could not be fully restored.");
+    }
+
+    /// <summary>Later changes, still in effect, whose saved state covers something this one's does.</summary>
+    internal List<JournalEntry> NewerChangesToSameTarget(JournalEntry original)
+    {
+        var targets = Targets(original).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (targets.Count == 0)
+            return [];
+
+        return journal.List(int.MaxValue)
+            .Where(e => e.Id != original.Id && e.Started > original.Started
+                && e.UndoOf is null && e.UndoneBy is null
+                && e.Outcome is Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved
+                && Targets(e).Any(targets.Contains))
+            .OrderBy(e => e.Started)
+            .ToList();
+    }
+
+    /// <summary>
+    /// What a change's saved state covers, as comparable keys. A registry value is its path and name, so
+    /// different actions writing the same value match (every PATH action captures HKCU\Environment\Path).
+    /// A script capture is its pack, script function and the parameters that function receives, so actions
+    /// sharing one capture function match when they aim at the same thing. Other captures are their
+    /// provider and arguments.
+    /// </summary>
+    internal IEnumerable<string> Targets(JournalEntry entry)
+    {
+        foreach (var captured in entry.Captured)
+        {
+            switch (captured.Provider)
+            {
+                case "registry_value":
+                    var path = ProtectedRegistry.Normalize(captured.Args?["path"]?.ToString() ?? "") ?? captured.Args?["path"]?.ToString();
+                    yield return $"registry_value:{path}|{captured.Args?["name"]}";
+                    break;
+
+                case "script":
+                    var reference = captured.Args is JsonValue value ? value.ToString() : captured.Args?.ToJsonString() ?? "";
+                    var (file, function) = StepRunner.SplitReference(reference);
+                    var saved = new Dictionary<string, string>(entry.Parameters, StringComparer.OrdinalIgnoreCase);
+                    IEnumerable<string> names = saved.Keys;
+                    if (catalog.Find(entry.ActionId) is { } action && File.Exists(Path.Combine(action.ActionsDirectory, file)))
+                        names = ScriptHost.DeclaredParameters(Path.Combine(action.ActionsDirectory, file), function);
+                    var arguments = names
+                        .Where(saved.ContainsKey)
+                        .Select(n => n.ToLowerInvariant())
+                        .Order(StringComparer.Ordinal)
+                        .Select(n => $"{n}={saved[n]}");
+                    yield return $"script:{entry.Pack}/{file}#{function}|{string.Join(";", arguments)}";
+                    break;
+
+                default:
+                    yield return $"{captured.Provider}:{captured.Args?.ToJsonString()}";
+                    break;
+            }
+        }
     }
 
     private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)

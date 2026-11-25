@@ -60,6 +60,11 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         if (provider == "windows_feature")
             return Same(current["enabled"], captured["enabled"]);
 
+        // A value that didn't exist is restored when it's gone again. Its key may stay, because a later
+        // change put other values in it; removing that key would remove them too.
+        if (provider == "registry_value" && captured["valueExists"]?.GetValue<bool>() == false)
+            return current["valueExists"]?.GetValue<bool>() != true;
+
         // Entries saved before existingParent was recorded still match on the value itself.
         if (provider == "registry_value" && captured["existingParent"] is null && current is JsonObject now)
             now.Remove("existingParent");
