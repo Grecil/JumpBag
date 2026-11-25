@@ -42,11 +42,7 @@ internal static class RegistryWriter
                 key?.DeleteValue(name, throwOnMissingValue: false);
 
             if (!keyExisted)
-            {
-                using var check = root.OpenSubKey(subkey);
-                if (check is { ValueCount: 0, SubKeyCount: 0 })
-                    root.DeleteSubKey(subkey, throwOnMissingSubKey: false);
-            }
+                RemoveCreatedKeys(root, subkey, state["existingParent"]?.ToString());
 
             return;
         }
@@ -63,6 +59,31 @@ internal static class RegistryWriter
 
         using var target = root.CreateSubKey(subkey, writable: true);
         target.SetValue(name, data, kind);
+    }
+
+    /// <summary>
+    /// Removes the key a write created and any parents it created along the way, up to the deepest key that
+    /// existed before (older saved states don't name it: then only the key itself). Keys that hold anything
+    /// else are left alone.
+    /// </summary>
+    internal static void RemoveCreatedKeys(RegistryKey root, string subkey, string? existingParent)
+    {
+        var stop = existingParent ?? subkey[..Math.Max(subkey.LastIndexOf('\\'), 0)];
+        var current = subkey;
+        while (current.Length > stop.Length && current.StartsWith(stop, StringComparison.OrdinalIgnoreCase))
+        {
+            using (var check = root.OpenSubKey(current))
+            {
+                if (check is not null && (check.ValueCount > 0 || check.SubKeyCount > 0))
+                    return;
+            }
+
+            root.DeleteSubKey(current, throwOnMissingSubKey: false);
+            var cut = current.LastIndexOf('\\');
+            if (cut <= 0)
+                return;
+            current = current[..cut];
+        }
     }
 
     private static (RegistryValueKind Kind, object Data) Convert(string type, string value) => type switch

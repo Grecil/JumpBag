@@ -60,6 +60,10 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         if (provider == "windows_feature")
             return Same(current["enabled"], captured["enabled"]);
 
+        // Entries saved before existingParent was recorded still match on the value itself.
+        if (provider == "registry_value" && captured["existingParent"] is null && current is JsonObject now)
+            now.Remove("existingParent");
+
         return JsonNode.DeepEquals(current, captured);
     }
 
@@ -155,7 +159,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
         using var key = root.OpenSubKey(subkey, writable: false);
         if (key is null)
-            return new JsonObject { ["keyExists"] = false, ["valueExists"] = false };
+            return new JsonObject { ["keyExists"] = false, ["valueExists"] = false, ["existingParent"] = DeepestExisting(root, subkey) };
 
         var value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         if (value is null)
@@ -175,6 +179,21 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 _ => JsonValue.Create(value.ToString()),
             },
         };
+    }
+
+    /// <summary>The deepest ancestor of a missing key that exists, so undo can remove the keys a write created below it.</summary>
+    internal static string DeepestExisting(RegistryKey root, string subkey)
+    {
+        var parent = subkey;
+        while (parent.LastIndexOf('\\') is var cut and > 0)
+        {
+            parent = parent[..cut];
+            using var key = root.OpenSubKey(parent);
+            if (key is not null)
+                return parent;
+        }
+
+        return "";
     }
 
     private static CheckResult RegistryKeyExists(string path)

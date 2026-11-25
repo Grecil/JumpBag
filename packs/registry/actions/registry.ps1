@@ -69,16 +69,27 @@ function RestoreValue {
 
     if (-not $Captured.KeyExists) {
         # The edit created the key. Remove it again, unless something else was added to it since,
-        # in which case only our value goes. (An empty parent key created along the way may remain.)
+        # in which case only our value goes.
         if (Test-Path -LiteralPath $Path) {
             $key = Get-Item -LiteralPath $Path
             $otherValues = @($key.Property | Where-Object { $_ -ne $Name })
-            if ($otherValues.Count -eq 0 -and $key.SubKeyCount -eq 0) {
-                Remove-Item -LiteralPath $Path -Force
-            }
-            else {
+            if ($otherValues.Count -gt 0 -or $key.SubKeyCount -gt 0) {
                 Remove-ItemProperty -LiteralPath $Path -Name $Name
+                return
             }
+            Remove-Item -LiteralPath $Path -Force
+        }
+
+        # Then the empty parents created along the way, down to the deepest key that existed before
+        # (states saved before that was recorded don't name it; then only the key itself goes).
+        if ($null -eq $Captured.existingParent) { return }
+        $hive = $Path.Substring(0, $Path.IndexOf(':\') + 2)
+        $parent = Split-Path -Parent $Path
+        while ($parent.Length -gt ($hive + $Captured.existingParent).Length -and (Test-Path -LiteralPath $parent)) {
+            $key = Get-Item -LiteralPath $parent
+            if (@($key.Property).Count -gt 0 -or $key.SubKeyCount -gt 0) { return }
+            Remove-Item -LiteralPath $parent -Force
+            $parent = Split-Path -Parent $parent
         }
         return
     }
