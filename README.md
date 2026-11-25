@@ -4,7 +4,7 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 7 (sharing and access) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), and now file sharing and Remote Desktop (phase 7).
+> **Status: phase 8 (ricing) in progress.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), share files and fix sign-in and permissions (phase 7), and now theme Windows coherently with one undo (phase 8).
 
 ## What works today
 
@@ -15,6 +15,12 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - The **windows-sharing** skill.
 - Accounts: `get_accounts` (local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles) and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin), with the **windows-accounts** skill.
 - Ownership and permissions: `get_permissions` explains "Access denied", and `permissions.ownership.take` makes you the owner of data from another PC or an old drive. Every item's owner and permissions are saved, and undo restores them exactly, including owners this PC can't name.
+
+**Phase 8: ricing** (in progress, [guide](docs/ricing.md))
+
+- `get_appearance` and `agent appearance`, read-only: dark or light mode, accent colour and where it shows, transparency, wallpaper, cursor scheme, Windows Terminal's scheme and font, the themes ready to apply (each checked), and the ricing tools (Rainmeter, Windhawk, GlazeWM, komorebi, Zebar, YASB, Flow Launcher and more) with their running RAM and CPU cost.
+- Theme files: one palette and font for mode, accent, transparency, wallpaper and Windows Terminal. **theme** pack: `theme.apply` applies one as a single change, and one undo brings the whole previous look back, Terminal's settings byte for byte. Built-in themes fjord, ember and paper.
+- The **windows-ricing** skill, including designing a theme from a description.
 
 **Everyday settings** (beside the phases, [guide](docs/settings.md))
 
@@ -105,6 +111,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
 | [windows-accounts](skill/windows-accounts/SKILL.md) | PIN and Windows Hello, Microsoft vs local account, admins, UAC, profiles |
 | [windows-sharing](skill/windows-sharing/SKILL.md) | Sharing between PCs, NAS access, Remote Desktop |
+| [windows-ricing](skill/windows-ricing/SKILL.md) | Themes from a description, mode, accent, wallpaper, Terminal, ricing tools and their cost |
 | [windows-settings](skill/windows-settings/SKILL.md) | Update restarts and pausing, time zone and clock, keyboard layouts, Print Screen |
 | [windows-dev](skill/windows-dev/SKILL.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
 | [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
