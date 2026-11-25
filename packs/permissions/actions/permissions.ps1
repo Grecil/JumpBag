@@ -51,12 +51,16 @@ function CanTake {
 
 function GetSecurity {
     param([string] $Path)
+    # Gone entirely (deleted after the change): nothing left to compare. Before a change, CanTake refuses this.
+    if (-not (Test-Path -LiteralPath $Path.Trim().Trim('"'))) { return @{ root = $Path; items = @(); compare = 'by-path' } }
     $full = Assert-Target -Path $Path
     $list = @()
     foreach ($item in (Get-Items -Full $full | Sort-Object -Property FullName)) {
         $list += @{ path = "$($item.FullName)"; sddl = "$(Get-ItemSecurity -Path $item.FullName)" }
     }
-    return @{ root = $full; items = $list }
+    # by-path: undo counts as complete when every saved item that still exists is back as it was;
+    # files deleted or created since the change aren't part of it.
+    return @{ root = $full; items = $list; compare = 'by-path' }
 }
 
 function Take {
@@ -83,6 +87,9 @@ function RestoreSecurity {
     param([hashtable] $Captured)
     # Parents first, so inherited permissions are worked out from restored parents.
     foreach ($item in @($Captured.items | Sort-Object -Property { "$($_.path)".Length })) {
-        Set-ItemSecurity -Path $item.path -Sddl $item.sddl
+        # A file deleted since the change has nothing to restore.
+        if (Test-Path -LiteralPath $item.path) {
+            Set-ItemSecurity -Path $item.path -Sddl $item.sddl
+        }
     }
 }

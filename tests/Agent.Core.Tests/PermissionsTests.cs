@@ -81,6 +81,36 @@ public sealed class PermissionsTests : IDisposable
     }
 
     [Fact]
+    public void UndoesOwnershipWhenAFileWasDeletedSince()
+    {
+        if (!Agent.Core.Insight.Elevation.IsElevated())
+            return;
+
+        var root = Path.Combine(scratch, "OldDrive");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "keep.txt"), "x");
+        File.WriteAllText(Path.Combine(root, "gone.txt"), "y");
+        ItemSecurityCommand.Apply(root, $"O:{ForeignOwner}D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;{ForeignOwner})");
+        foreach (var child in Directory.EnumerateFileSystemEntries(root))
+            ItemSecurityCommand.Apply(child, $"O:{ForeignOwner}D:");
+
+        var engine = new TransactionEngine(ActionCatalog.Load(Packs()), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
+        var run = engine.Run("permissions.ownership.take", new Dictionary<string, string> { ["path"] = root }, new RunRequest { Approved = true });
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        File.Delete(Path.Combine(root, "gone.txt")); // the user tidies up before undoing
+        File.WriteAllText(Path.Combine(root, "new.txt"), "z"); // and adds something
+
+        var undo = engine.Undo(run.Id, new RunRequest { Approved = true });
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        var rootAfter = new DirectoryInfo(root).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access);
+        var keepAfter = new FileInfo(Path.Combine(root, "keep.txt")).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access);
+        Assert.StartsWith($"O:{ForeignOwner}", rootAfter, StringComparison.Ordinal);
+        Assert.StartsWith($"O:{ForeignOwner}", keepAfter, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RefusesSystemFoldersBeforeAnythingChanges()
     {
         var engine = new TransactionEngine(ActionCatalog.Load(Packs()), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));

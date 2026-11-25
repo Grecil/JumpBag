@@ -69,7 +69,28 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         if (provider == "registry_value" && captured["existingParent"] is null && current is JsonObject now)
             now.Remove("existingParent");
 
+        if (provider == "script" && captured["compare"]?.ToString() == "by-path")
+            return SameByPath(current, captured);
+
         return SameState(current, captured);
+    }
+
+    /// <summary>
+    /// For script captures of many files (compare: by-path, with items of {path, ...}): restored means every
+    /// item that still exists matches what was saved. Files deleted since, and files created since, aren't
+    /// part of what the change touched, so they don't count against it.
+    /// </summary>
+    internal static bool SameByPath(JsonNode? current, JsonNode captured)
+    {
+        static Dictionary<string, JsonNode?> Items(JsonNode? state) =>
+            (state?["items"] as JsonArray ?? [])
+                .Where(i => i?["path"] is not null)
+                .GroupBy(i => i!["path"]!.ToString(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var now = Items(current);
+        var saved = Items(captured);
+        return saved.Where(s => now.ContainsKey(s.Key)).All(s => SameState(now[s.Key], s.Value));
     }
 
     /// <summary>
