@@ -3,6 +3,7 @@ using System.Management;
 using System.Text.Json.Nodes;
 using Agent.Core.Insight;
 using Agent.Core.Packs;
+using Agent.Core.Safety;
 
 namespace Agent.Engine;
 
@@ -316,17 +317,29 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
+        // Steps that guard which registry key or service an action may touch run again on the saved
+        // parameters: the journal is data, and undo must not write where the action itself couldn't.
+        var guards = action.Manifest.Preconditions.Where(step => step.ContainsKey("registry_write_allowed") || step.ContainsKey("service_change_allowed")).ToList();
         IReadOnlyDictionary<string, object> parameters;
         try
         {
             parameters = Parameters.Bind(action.Manifest.Params, original.Parameters);
         }
-        catch (EngineException)
+        catch (EngineException ex)
         {
+            if (guards.Count > 0)
+                return Finish(entry, Outcomes.Refused, $"The saved parameters no longer pass the action's checks ({ex.Message}), so it isn't undone. Nothing was changed.");
             parameters = new Dictionary<string, object>(); // rollback still gets -Captured, which is what matters
         }
 
         using var runner = new StepRunner(action, parameters);
+        foreach (var (name, args) in Steps(guards, parameters))
+        {
+            var result = runner.Check(name, args);
+            entry.Record("undo-guard", name, result.Ok, result.Detail);
+            if (!result.Ok)
+                return Finish(entry, Outcomes.Refused, $"{name} refused the saved target: {result.Detail.TrimEnd('.')}. Nothing was changed.");
+        }
         var restored = Restore(entry, original.Captured, action, runner, "undo");
         if (restored)
         {
@@ -376,7 +389,14 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 // Restore in reverse order, so values written later are undone first.
                 foreach (var state in captured.Reverse())
-                    RegistryWriter.Restore(state.Args, state.State);
+                {
+                    // Only values the action itself writes are put back, whatever the journal says.
+                    var path = ProtectedRegistry.Normalize(state.Args?["path"]?.ToString() ?? "");
+                    var name = state.Args?["name"]?.ToString() ?? "";
+                    if (path is null || !action.Manifest.SetRegistry.Any(w => ProtectedRegistry.Normalize(w.Path) == path && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                        throw new EngineException($"The saved state names a registry value {action.Manifest.Id} doesn't write ({path}\\{name}); it isn't restored.");
+                    RegistryWriter.Restore(state.Args, state.State, action.Manifest.Id);
+                }
             }
             else
             {

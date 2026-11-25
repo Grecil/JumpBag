@@ -26,10 +26,15 @@ internal static class RegistryWriter
     }
 
     /// <summary>Puts one value back the way registry_value captured it, removing a key the tweak created.</summary>
-    public static void Restore(JsonNode? args, JsonNode state)
+    public static void Restore(JsonNode? args, JsonNode state, string? actionId = null)
     {
         var path = args?["path"]?.ToString() ?? throw new EngineException("Saved state has no path.");
-        var name = ValueName(args["name"]?.ToString() ?? "");
+        var rawName = args["name"]?.ToString() ?? "";
+
+        // Saved state comes from the journal; it gets the same protected-key check as a write.
+        if (ProtectedRegistry.Check(path, rawName, actionId) is { } refused)
+            throw new EngineException(refused);
+        var name = ValueName(rawName);
         var (hive, subkey) = StepRunner.ParseRegistryPath(path);
         using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
 
