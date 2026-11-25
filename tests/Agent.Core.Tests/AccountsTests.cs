@@ -122,4 +122,23 @@ public sealed class AccountsTests : IDisposable
 
         Assert.True(engine.Plan(actionId, parameters).CanRun);
     }
+
+    [Fact]
+    public void ListsEnabledAdministratorsOneByOne()
+    {
+        // The live revoke test found Get-AdminNames' list reaching Where-Object as one item, so no one
+        // counted as an administrator. Run the real helper in the engine's constrained session.
+        if (!Agent.Core.Insight.Elevation.IsElevated())
+            return; // only an administrator is sure to be in the list
+
+        using var session = new ScriptSession();
+        var script = Path.Combine(Packs(), "accounts", "actions", "accounts.ps1");
+        var names = session.Invoke(script, "Get-EnabledAdminNames", new Dictionary<string, object?>(), ["Get-CimInstance", "Where-Object", "ForEach-Object"])
+            .SelectMany(o => o is System.Collections.IEnumerable list and not string ? list.Cast<object>() : [o!])
+            .Select(o => o.ToString()!)
+            .ToList();
+
+        Assert.Contains(Environment.UserName, names, StringComparer.OrdinalIgnoreCase);
+        Assert.All(names, n => Assert.DoesNotContain(" ", n.Trim(), StringComparison.Ordinal));
+    }
 }

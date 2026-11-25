@@ -13,6 +13,16 @@ function Get-AdminNames {
     return , @($members | Where-Object { "$($_.Domain)" -eq $env:COMPUTERNAME } | ForEach-Object { "$($_.Name)" })
 }
 
+function Get-EnabledAdminNames {
+    # Get-AdminNames returns its list as one object (so an empty list stays a list); assigning it first
+    # unwraps it. Piping it straight into Where-Object would hand over the whole list as a single item.
+    $admins = Get-AdminNames
+    return , @($admins | Where-Object {
+            $member = $_
+            @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount = TRUE AND Name = '$member' AND Disabled = FALSE").Count -gt 0
+        })
+}
+
 function Get-Account {
     param([string] $Name)
     if ($Name -notmatch '^[^"/\\\[\]:;|=,+*?<>@]{1,20}$') { throw "'$Name' isn't a local account name." }
@@ -33,10 +43,7 @@ function CanRevoke {
     param([string] $Name)
     $account = Get-Account -Name $Name
     if ($Name -eq $env:USERNAME) { throw "That's the account you're signed in with; removing its admin rights would lock you out of admin tasks. Do it from another admin account." }
-    $enabledAdmins = @(Get-AdminNames | Where-Object {
-            $member = $_
-            @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount = TRUE AND Name = '$member' AND Disabled = FALSE").Count -gt 0
-        })
+    $enabledAdmins = Get-EnabledAdminNames
     if ($enabledAdmins -notcontains $Name) { throw "$Name isn't an administrator." }
     if ($enabledAdmins.Count -le 1) { throw "$Name is the only enabled administrator; the PC needs at least one." }
     return $true
