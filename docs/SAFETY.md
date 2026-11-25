@@ -87,7 +87,7 @@ Defined in [`src/Agent.Core/Safety/ProtectedServices.cs`](../src/Agent.Core/Safe
 - Packs with only `auto` and `auto-undo` actions need one maintainer approval.
 - Any `confirm` action needs two maintainer approvals.
 - Changes to the policy engine, the Never list or this document need a maintainer vote.
-- Packs are signed at release (phase 11). Unsigned third-party packs run at the `confirm` tier until a user promotes them.
+- Packs are signed at release (phase 10). Unsigned third-party packs run at the `confirm` tier until a user promotes them.
 
 ## Reporting a safety problem
 

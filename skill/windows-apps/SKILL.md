@@ -33,7 +33,7 @@ description: Find, install, update and remove apps with winget, the Windows pack
 2. Review the list with the user and remove what they don't want.
 3. On the new PC: `winget import -i apps.json` (Confirm tier: it installs everything listed).
 
-This becomes part of declarative state and migration in phase 10.
+This becomes part of declarative state and migration in phase 9.
 
 ## Microsoft Store apps
 

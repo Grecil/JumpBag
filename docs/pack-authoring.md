@@ -12,7 +12,7 @@ packs/<name>/
   actions/
     <area>.<verb>.yaml      one manifest per action
     <script>.ps1            the action's functions
-  rules/                    watcher rules (phase 9)
+  rules/                    watcher rules (phase 8)
   playbooks/                markdown guidance the model reads (phase 1)
   tests/
     <script>.Tests.ps1      Pester 5 tests
@@ -140,6 +140,7 @@ The core saves every value first, writes them, checks each one reads back, and o
 - Scripts must not catch and hide errors. Let them throw; the engine rolls back. The engine runs with `$ErrorActionPreference = 'Stop'`.
 - Scripts may only call the commands listed in `commands` (aliases don't count: write `ForEach-Object`, not `%`), plus functions the script itself defines. Calling a command by a computed name (`& $name`) is refused.
 - Scripts run in PowerShell's ConstrainedLanguage mode: no arbitrary .NET calls, no `Add-Type`.
+- Scripts are run as text, so `$PSScriptRoot` is empty. `$PackFolder` holds the pack's own folder, for data files the pack ships.
 - Nothing on the [Never list](SAFETY.md#the-never-list).
 
 ## How the engine runs an action
