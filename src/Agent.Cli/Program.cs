@@ -377,6 +377,8 @@ internal static class Cli
         writer.WriteLine("  agent journal resolve <entry>     Keep the state an interrupted change left.");
         writer.WriteLine("  agent safety-stop [clear]         Show or clear the stop set after a failed rollback.");
         writer.WriteLine("      Common: --packs <folder>, --journal <folder>");
+        writer.WriteLine("      Elevated runs use only admin-only locations (Program Files packs,");
+        writer.WriteLine("      ProgramData journal); --allow-untrusted overrides that for pack development.");
         writer.WriteLine("  agent pack validate <folder>...   Check packs against the safety checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
         writer.WriteLine("  agent version                     Show the version.");

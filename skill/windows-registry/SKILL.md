@@ -46,7 +46,11 @@ agent journal
 agent undo <entry-id>
 ```
 
-If `agent` isn't on PATH, it is installed at `%LOCALAPPDATA%\Agent\cli\agent.exe`, for example `& "$env:LOCALAPPDATA\Agent\cli\agent.exe" journal`.
+Which `agent.exe` to run:
+
+- **From an elevated terminal** (any action marked `elevation: required`, or when Claude Code runs as administrator): `& "C:\Program Files\Agent\cli\agent.exe" ...`. It's the only copy that will run elevated; the one in the user's folder refuses, because other programs the user runs could change it. Its journal is `%ProgramData%\Agent\journal`. If it isn't installed, the user runs `skill\install.ps1 -Machine` from an elevated prompt.
+- **Without administrator rights**: `& "$env:LOCALAPPDATA\Agent\cli\agent.exe" ...`, with a per-user journal.
+- Undo with the same copy that made the change, since each keeps its own journal. Changes made elevated before the machine install are in the per-user journal; undo those with `--journal "$env:LOCALAPPDATA\Agent\journal" --allow-untrusted` only after telling the user why that flag exists.
 
 ## Reference
 

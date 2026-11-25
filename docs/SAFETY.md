@@ -62,7 +62,17 @@ Only HKCU and HKLM can be written; other hives are refused. Changing this list n
 
 **Sanctioned exceptions.** A few protected settings are legitimate trade-offs that people choose on purpose. For those, `ProtectedRegistry.SanctionedExceptions` names the exact action IDs allowed past one rule. Each must be a dedicated, Confirm-tier action whose description explains the trade-off. The only entry today is `device-guard`, for `gaming.memory-integrity.disable` and `gaming.memory-integrity.enable`. The generic registry pack is never on this list. Adding an entry needs a maintainer vote.
 
-Pack scripts are inspected for this too: a literal protected registry path in a script is refused before it runs, and a script that writes registry values at a path computed at run time must declare a `registry_write_allowed` precondition.
+Pack scripts are inspected for this too: a literal protected registry path in a script is refused before it runs, and a script that writes the registry at a path computed at run time (values at any computed path, keys at a computed path that starts with a registry drive) must declare a `registry_write_allowed` precondition.
+
+## Elevated runs
+
+Anything a normal account can change can be changed by any program that account runs. If an elevated run used such a file, that program would get administrator rights through it. So when `agent.exe` runs elevated:
+
+- **It runs only from, and reads only from, locations administrators alone can change.** That covers the program itself (`%ProgramFiles%\Agent\cli`), the packs whose scripts it runs (`%ProgramFiles%\Agent\packs`) and the journal whose saved state undo writes back (`%ProgramData%\Agent\journal`, created admin-only). Every file and folder in them is checked for its owner and for write rights held by anyone other than SYSTEM, Administrators and TrustedInstaller, and the folders above them for rights to replace them. `install.ps1 -Machine` puts the CLI and packs there. The copy in `%LOCALAPPDATA%` refuses to run elevated. `AGENT_PACKS` and `AGENT_JOURNAL` are ignored, because environment variables live in the user's own registry hive. `--allow-untrusted` overrides this, for developing packs only.
+- **Pack scripts never auto-load modules.** `PSModulePath` includes folders the user can write (Documents), so a planted module could answer to a command name. Packs use built-in cmdlets, the engine's own cmdlets, and Windows modules imported from System32 by full path (DnsClient, NetSecurity, NetAdapter, NetConnection, NetTCPIP, PrintManagement, International, CimCmdlets, Appx).
+- **Undo treats the journal as data.** Registry restores apply the protected-key list, a declarative tweak restores only the values its manifest writes, and the action's `registry_write_allowed` and `service_change_allowed` guards run again on the saved parameters. A tampered entry is refused before anything is written.
+
+The watcher service follows the same rule: it runs as LocalSystem from `%ProgramFiles%\Agent\service`, and its findings folder is writable only by SYSTEM and administrators.
 
 ## Protected services
 

@@ -126,6 +126,14 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 
 Then start a new Claude Code session and ask "explain my PC". See the [insight guide](docs/insight.md) for details, including what needs administrator rights.
 
+Changes that need administrator rights run with the machine install, from an elevated prompt:
+
+```powershell
+./skill/install.ps1 -Machine
+```
+
+It puts the CLI and packs in `%ProgramFiles%\Agent`. An elevated `agent.exe` refuses to run from, or load packs or a journal from, folders a normal account can change ([why](docs/SAFETY.md#elevated-runs)), and keeps its journal in `%ProgramData%\Agent\journal`.
+
 ## Repository layout
 
 ```
