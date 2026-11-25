@@ -1,0 +1,41 @@
+---
+name: windows-accounts
+description: Help with Windows accounts and sign-in - removing or resetting a PIN (Remove greyed out), Windows Hello, signing in with a password again, Microsoft account versus local account, who is an administrator and making someone a standard user, UAC prompts, "You've been signed in with a temporary profile", and leftover profile folders such as defaultuser0. Use when the user mentions their PIN, password, sign-in options, Windows Hello, admin rights, UAC, a temporary profile, or accounts on the PC.
+---
+
+# Accounts and sign-in
+
+## Rules
+
+- **Look first:** `get_accounts`. It's read-only and shows local accounts (local or Microsoft, admin, password, last sign-in), sign-in settings, UAC and profiles. **Passwords and PINs are never read, set or reset by the agent.** Resetting them is always the user's own step.
+- **Changes go through the accounts pack** (Confirm tier, undo):
+  - `accounts.hello-only.disable`: turns off "only allow Windows Hello sign-in for Microsoft accounts", so the PIN can be removed and the password option comes back.
+  - `accounts.admin.grant name="<account>"` and `accounts.admin.revoke name="<account>"`. Revoking is refused for the signed-in account and the last enabled admin. Built-in accounts aren't touched. Takes effect at that account's next sign-in.
+- **Never** turn UAC off, enable the built-in Administrator account, or create accounts for the user without asking. Creating accounts and family settings stay in Settings, Accounts.
+
+## PIN and Windows Hello
+
+| Question | Answer |
+| --- | --- |
+| Remove under PIN is greyed out | "Only allow Windows Hello sign-in for Microsoft accounts" is on (`signIn.helloOnlyForMicrosoftAccounts`): `accounts.hello-only.disable`, sign out and in, then Settings, Accounts, Sign-in options, PIN, Remove |
+| Forgot the PIN | "I forgot my PIN" on the sign-in screen (needs the Microsoft account password or the local account's security questions) |
+| PIN "isn't available" / error 0x80090016 or similar | Windows Hello's key store is damaged. Settings, Accounts, Sign-in options, PIN, "I forgot my PIN" re-creates it. If that fails, the user (as admin) can clear `C:\Windows\ServiceProfiles\LocalService\AppData\Local\Microsoft\Ngc` from an elevated prompt, which resets every PIN on the PC. Explain that before they do it |
+| Face or fingerprint stopped working | `signIn.biometricService` off: the Windows Biometric Service must run. Then remove and set up the face or finger again; check the camera or reader in `get_devices` |
+| Sign in with a password instead of the PIN | After `accounts.hello-only.disable`: "Sign-in options" on the sign-in screen, then the key icon |
+
+## Microsoft account or local account
+
+- A **Microsoft account** syncs settings, OneDrive and the BitLocker recovery key. Its password is the online one, and network sharing and Remote Desktop use the email and that password, not the PIN.
+- Switching to a **local account**: Settings, Accounts, Your info, "Sign in with a local account instead". Warn first: OneDrive and Store sign-in need a separate sign-in, and **BitLocker / Device Encryption recovery keys** stay saved in the Microsoft account (windows-bitlocker skill). Make sure the key is accessible before switching.
+- Setting up a new PC without a Microsoft account happens before the agent can run (see the demand notes). Explain the options but don't try to drive Setup.
+
+## Administrators and UAC
+
+- Daily use as a **standard user**, with a separate admin account, is safer for children or shared PCs: `accounts.admin.revoke` for the others.
+- A UAC prompt with no "Yes" button, only a password box, means the account is a standard user. An admin's credentials are needed, or `accounts.admin.grant` run by an admin.
+- UAC level is reported (`uac.level`). Lowering it is the user's own decision in Control Panel. The agent never changes it.
+
+## Profiles
+
+- **Temporary profile** ("You've been signed in with a temporary profile"): files saved there vanish at sign-out. Usually the profile's registry entry (`HKLM\...\ProfileList\<SID>` with a `.bak` twin) or a disk error. Steps: restart once; check the disk (windows-repair skill, chkdsk); if it persists, the fix is renaming the `.bak` entry in ProfileList. That key is protected from the agent, so guide the user through regedit, with a backup export first.
+- **Leftover folders** (`defaultuser0`, `defaultuser100000` from Setup, or deleted accounts): `get_accounts` lists profiles with no account. Copy out anything wanted, then remove them in System Properties, Advanced, User Profiles, Settings, Delete, which also removes the registry entry. Never delete a profile folder by hand.

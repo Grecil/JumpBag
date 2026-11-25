@@ -13,6 +13,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - `get_sharing_status` and `agent sharing`, read-only: each network's firewall profile, whether the file sharing, discovery and Remote Desktop firewall rules are on and for which profiles, shares and mapped drives, SMB signing and guest settings (why a NAS stops working on Windows 11 24H2), SMB1, and Remote Desktop (edition, NLA, port, Credential Guard and saved passwords).
 - **sharing** pack: set a network Private or Public, turn on discovery and file sharing for Private networks only, and turn Remote Desktop on (NLA kept, never open on Public networks) or off, all with undo. SMB1 is never turned on.
 - The **windows-sharing** skill.
+- Accounts: `get_accounts` (local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles) and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin), with the **windows-accounts** skill.
 
 **Phase 6: WSL, VMs and developer** (in progress, [guide](docs/wsl.md))
 
@@ -95,6 +96,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-network](skill/windows-network/SKILL.md) | Network diagnosis layer by layer |
 | [windows-drivers](skill/windows-drivers/SKILL.md) | Problem devices, driver rollback with undo, backups |
 | [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
+| [windows-accounts](skill/windows-accounts/SKILL.md) | PIN and Windows Hello, Microsoft vs local account, admins, UAC, profiles |
 | [windows-sharing](skill/windows-sharing/SKILL.md) | Sharing between PCs, NAS access, Remote Desktop |
 | [windows-dev](skill/windows-dev/SKILL.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
 | [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |

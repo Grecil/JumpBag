@@ -33,3 +33,26 @@ SMB1 is never turned on. Guest logons and SMB signing are explained, not changed
 - Live on 2026-11-24, with the user's go-ahead:
   - **Remote Desktop:** `sharing.rdp.enable` turned it on with NLA kept and the two user-mode rules narrowed to Domain and Private. Port 3389 listened, and the router check passed. Undo restored the setting, NLA and all three rules exactly.
   - **File sharing:** the first run found that this Windows build ships its File and Printer Sharing rules as single "Private, Public" rules, so turning them on would have opened file sharing on Public networks too. The check after the change failed, and the engine rolled back by itself. Enabling now also narrows each rule to Private (discovery too), the check names any rule that is off or open on Public, and `get_sharing_status` flags groups open on Public. The rerun turned on 15 rules for Private only, and undo restored every rule exactly.
+
+## Accounts and sign-in
+
+`get_accounts` (`agent accounts`) lists:
+- local accounts: enabled, local, Microsoft or work account, administrator, password required, last sign-in;
+- whether the current user is an administrator and running elevated;
+- "only allow Windows Hello sign-in for Microsoft accounts" (why the PIN can't be removed) and the biometric service;
+- the UAC level;
+- user profiles, flagging temporary and corrupt ones and folders whose account was deleted.
+
+Accounts come from Windows PowerShell's LocalAccounts module, the only reliable source for local versus Microsoft account. Account names are shown, because acting on an account needs its name. Passwords and PINs are never read or set.
+
+The **accounts** pack (Confirm tier, undo):
+
+| Action | Notes |
+| --- | --- |
+| `accounts.hello-only.disable` | Sets `DevicePasswordLessBuildVersion` to 0 so the PIN can be removed and password sign-in returns |
+| `accounts.admin.grant name` | Adds an enabled, non-built-in local account to Administrators (found by SID, so any display language) |
+| `accounts.admin.revoke name` | Refused for the signed-in account and the last enabled administrator |
+
+Account names are checked before they reach a WMI filter or `net localgroup`. On the PC this was built on, the tool found the setting that greys out removing the PIN, and a `defaultuser100000` folder left by Windows Setup with no account behind it.
+
+Not yet live: the PIN setting round trip, and granting or revoking admin rights (which needs a second account).
