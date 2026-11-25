@@ -21,6 +21,9 @@ public sealed record RepairReport
     public Dictionary<string, string> UpdateServices { get; init; } = [];
     public List<UpdateFailure> UpdateFailures { get; init; } = [];
     public double? UpdateCacheGb { get; init; }
+
+    /// <summary>Windows RE and the EFI, System Reserved and recovery partitions, with their free space.</summary>
+    public RecoveryEnvironment? Recovery { get; init; }
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -46,6 +49,7 @@ public static class RepairCollector
         var failures = UpdateFailures(days, notes);
         var files = SystemFiles(notes);
         var cache = FolderGb(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download"));
+        var recovery = BootPartitions.Collect(notes);
 
         return new RepairReport
         {
@@ -56,7 +60,8 @@ public static class RepairCollector
             UpdateServices = services,
             UpdateFailures = failures,
             UpdateCacheGb = cache,
-            Findings = Findings(store, files, reasons, services, failures, cache),
+            Recovery = recovery,
+            Findings = [.. Findings(store, files, reasons, services, failures, cache), .. BootPartitions.Findings(recovery)],
             Notes = notes,
         };
     }
