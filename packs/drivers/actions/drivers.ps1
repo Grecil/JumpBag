@@ -116,7 +116,7 @@ function TestRolledBack {
     if (-not $node) { throw "'$Device' didn't start again after the rollback." }
     $now = @(Get-Packages -Node $node | Where-Object { $_.Installed })[0]
     $folder = Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)
-    $newer = @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | Where-Object { [version] $_.Name -gt [version] $now.Version })
+    $newer = @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | Where-Object { ($_.Name -as [version]) -and ($_.Name -as [version]) -gt ($now.Version -as [version]) })
     if ($newer.Count -eq 0) { throw "'$Device' still uses $($now.Version)." }
     return $true
 }

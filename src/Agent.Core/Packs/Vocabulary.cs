@@ -40,12 +40,11 @@ public static class Vocabulary
         "wsl_distro_exists", "script");
 
     public static IReadOnlySet<string> CaptureProviders { get; } = Set(
-        "adapter_settings", "appx_package", "audio_defaults", "display_mode", "dns_servers", "driver_package", "file",
-        "registry_key", "registry_value", "scheduled_task", "service_state",
+        "audio_defaults", "display_mode", "dns_servers", "registry_value", "service_state",
         "windows_feature", "wsl_config", "wsl_distro", "script");
 
     public static IReadOnlySet<string> Checks { get; } = Set(
-        "appx_package_absent", "audio_default_is", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "dns_answers", "dns_servers_equal", "driver_version_is", "file_absent", "file_exists",
+        "audio_default_is", "component_store_healthy", "display_active", "display_confirmed", "display_mode_is", "dns_answers", "dns_servers_equal", "file_absent", "file_exists",
         "gateway_reachable", "internet_reachable", "recycle_bin_empty", "registry_value_absent", "registry_value_equals",
         "resolve", "service_state_is", "windows_feature_is", "wsl_config_is", "script");
 
