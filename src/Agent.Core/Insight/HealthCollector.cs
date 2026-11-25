@@ -33,6 +33,9 @@ public sealed record ReliabilitySummary
     /// <summary>Microsoft Store app updates that failed. Usually harmless: the app was open, and Windows retries.</summary>
     public int FailedAppUpdates { get; init; }
     public List<CrashCount> MostCrashingApps { get; init; } = [];
+
+    /// <summary>Crashes grouped by app, faulting module and exception code, with what each usually means.</summary>
+    public List<AppCrashCause> CrashCauses { get; init; } = [];
     public List<ReliabilityEvent> Recent { get; init; } = [];
 }
 
@@ -166,6 +169,7 @@ public static partial class HealthCollector
             .Where(r => r.Kind is not null)
             .ToList();
 
+        var causes = records.Any(r => r.Kind == "app crash") ? AppCrashCauses.Collect(days, notes) : [];
         if (stability.Index is null && records.Count == 0)
             return null;
 
@@ -173,6 +177,7 @@ public static partial class HealthCollector
         {
             StabilityIndex = stability.Index is { } index ? Math.Round(index, 1) : null,
             AppCrashes = records.Count(r => r.Kind == "app crash"),
+            CrashCauses = causes,
             AppHangs = records.Count(r => r.Kind == "app hang"),
             BlueScreens = records.Count(r => r.Kind == "blue screen"),
             UnexpectedShutdowns = records.Count(r => r.Kind == "unexpected shutdown"),
