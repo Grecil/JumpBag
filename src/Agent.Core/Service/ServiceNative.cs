@@ -39,13 +39,23 @@ public static class ServiceNative
         if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var session))
             throw new Win32Exception(Marshal.GetLastWin32Error());
 
-        var admin = false;
-        pipe.RunAsClient(() =>
+        // Only the token is taken while acting as the caller. Anything more (.NET loading an assembly from
+        // disk, say) would run with the caller's identification-only token, which can't open files.
+        var token = IntPtr.Zero;
+        var opened = false;
+        pipe.RunAsClient(() => opened = OpenThreadToken(GetCurrentThread(), (int)TokenAccessLevels.Query, openAsSelf: true, out token));
+        if (!opened)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+
+        try
         {
-            using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-            admin = IsAdministrator(identity);
-        });
-        return new ServiceCaller((int)session, admin);
+            using var identity = new WindowsIdentity(token);
+            return new ServiceCaller((int)session, IsAdministrator(identity));
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
     }
 
     /// <summary>
@@ -69,13 +79,12 @@ public static class ServiceNative
         return new WindowsPrincipal(identity).IsInRole(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
     }
 
-    /// <summary>The Windows session of the process serving a pipe; services run in session 0.</summary>
-    public static int ServerSession(NamedPipeClientStream pipe)
-    {
-        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid) || !ProcessIdToSessionId(pid, out var session))
-            return -1;
-        return (int)session;
-    }
+    /// <summary>
+    /// The Windows session of the process serving a pipe; services run in session 0. Asked of the pipe
+    /// itself: looking the server's process up instead needs access a normal account lacks to a SYSTEM process.
+    /// </summary>
+    public static int ServerSession(NamedPipeClientStream pipe) =>
+        GetNamedPipeServerSessionId(pipe.SafePipeHandle, out var session) ? (int)session : -1;
 
     [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "WTSSendMessageW")]
     private static extern bool WTSSendMessage(IntPtr hServer, int sessionId, string pTitle, int titleLength, string pMessage, int messageLength, int style, int timeout, out int pResponse, bool bWait);
@@ -84,10 +93,16 @@ public static class ServiceNative
     private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+    private static extern bool GetNamedPipeServerSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenThreadToken(IntPtr thread, int access, bool openAsSelf, out IntPtr token);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentThread();
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
+    private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool GetTokenInformation(IntPtr token, int infoClass, IntPtr info, int length, out int returnLength);

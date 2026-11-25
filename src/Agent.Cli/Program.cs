@@ -381,7 +381,8 @@ internal static class Cli
         writer.WriteLine("  agent actions                     List the actions in valid packs.");
         writer.WriteLine("  agent plan <action> [name=value]  Show what an action would do. Changes nothing.");
         writer.WriteLine("  agent run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");
-        writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). --yes approves Confirm-tier actions.");
+        writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). With the agent service, a dialog at");
+        writer.WriteLine("                                    the desktop approves; without it, --yes approves Confirm tier.");
         writer.WriteLine("  agent undo <entry> [--yes]        Restore the state saved before a change.");
         writer.WriteLine("  agent journal [entry] [--last N]  List changes, or show one in detail.");
         writer.WriteLine("  agent journal resolve <entry>     Keep the state an interrupted change left.");

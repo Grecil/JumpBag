@@ -47,7 +47,7 @@ public sealed class ActionServer(ILogger<ActionServer> logger) : BackgroundServi
             }
             catch (Exception ex)
             {
-                logger.LogWarning("Action request failed: {Message}", ex.Message);
+                logger.LogWarning("Action request failed: {Error}", ex.ToString());
                 await Task.Delay(200, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
