@@ -150,13 +150,9 @@ public static partial class ScriptHost
             }
         }
 
-        var lines = File.ReadAllLines(scriptPath);
-        for (var i = 0; i < lines.Length; i++)
-        {
-            foreach (var rule in NeverList.Match(lines[i]))
-                problems.Add($"{Path.GetFileName(scriptPath)}:{i + 1}: uses an operation on the Never list: {rule.Description}.");
-        }
-
+        // The Never list on parsed commands: split lines and splatted parameters can't hide an operation,
+        // and comments or strings that only mention one don't count.
+        problems.AddRange(NeverCheck.Problems(scriptPath));
         return problems;
     }
 
