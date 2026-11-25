@@ -162,13 +162,24 @@ function Assert-Elevated {
 function Install-MachineFiles {
     $machineCli = Join-Path $serviceRoot 'cli'
     Write-Host "Publishing the CLI for elevated use to $machineCli"
-    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --output $machineCli --nologo } | Write-Host
+    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --output $machineCli --nologo --disable-build-servers } | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the machine CLI failed.' }
 
     $machinePacks = Join-Path $serviceRoot 'packs'
     Write-Host "Copying packs to $machinePacks"
     if (Test-Path $machinePacks) { Remove-Item -LiteralPath $machinePacks -Recurse -Force }
     Copy-Item -Path (Join-Path $repo 'packs') -Destination $machinePacks -Recurse
+    Protect-MachineFolder
+}
+
+# Files keep the owner of whatever process wrote them (a reused build server can run without admin
+# rights), and an owner can change a file's permissions. So the whole machine folder is given to
+# Administrators and reset to inherit Program Files' permissions, which only administrators can change.
+function Protect-MachineFolder {
+    Invoke-Native { icacls.exe $serviceRoot /setowner '*S-1-5-32-544' /T /C /Q } | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't give $serviceRoot to Administrators." }
+    Invoke-Native { icacls.exe $serviceRoot /reset /T /C /Q } | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't reset the permissions of $serviceRoot." }
 }
 
 function Stop-Watcher {
@@ -197,7 +208,7 @@ elseif ($Service) {
     Install-MachineFiles
     $serviceBin = Join-Path $serviceRoot 'service'
     Write-Host "Publishing the watcher service to $serviceBin"
-    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Service') --configuration Release --output $serviceBin --nologo } | Write-Host
+    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Service') --configuration Release --output $serviceBin --nologo --disable-build-servers } | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the service failed.' }
 
     if (-not $existing) {
@@ -208,6 +219,7 @@ elseif ($Service) {
         Invoke-Native { sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000// } | Out-Null
     }
 
+    Protect-MachineFolder
     Start-Service -Name $serviceName
     Write-Host "The watcher service is running. Findings: $serviceFindings (agent findings shows them)."
 }
