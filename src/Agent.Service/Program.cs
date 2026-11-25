@@ -1,8 +1,8 @@
 using Agent.Service;
 
-// The elevated Windows service. In phase 0 it only proves the service host builds and runs.
-// The transaction engine arrives in phase 2; collectors and the rules engine in phase 8.
+// The watcher: a Windows service (LocalSystem) that turns event log events into explained findings
+// using the packs' rules. Installed with skill/install.ps1 -Service.
 var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddWindowsService(options => options.ServiceName = "AgentService");
+builder.Services.AddWindowsService(options => options.ServiceName = Agent.Core.Watcher.WatcherScan.ServiceName);
 builder.Services.AddHostedService<Worker>();
 builder.Build().Run();

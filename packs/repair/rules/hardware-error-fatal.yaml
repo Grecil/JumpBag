@@ -1,0 +1,17 @@
+id: repair.hardware-error-fatal
+title: The hardware reported a fatal error
+kind: events
+severity: critical
+when:
+  log: System
+  provider: Microsoft-Windows-WHEA-Logger
+  ids: [18]
+  count: 1
+  within_hours: 168
+explain: >-
+  The processor or a device reported a fatal hardware error {count} time(s) in the last {window},
+  latest {last}. These usually end in a crash and come from the CPU, memory, overclocking or
+  undervolting, or overheating.
+next: >-
+  Undo any overclock or undervolt first. get_hardware_health for temperatures; a memory test (Windows
+  Memory Diagnostic) if it repeats.

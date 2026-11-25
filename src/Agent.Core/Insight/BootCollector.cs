@@ -155,7 +155,7 @@ public static class BootCollector
             ? Math.Round(ms / 1000, 1)
             : 0;
 
-    private static string KindOf(int eventId) => eventId switch
+    internal static string KindOf(int eventId) => eventId switch
     {
         101 => "app",
         102 => "driver",

@@ -1,0 +1,8 @@
+id: repair.update-installed
+title: An update was installed
+kind: change
+severity: info
+when:
+  log: System
+  provider: Microsoft-Windows-WindowsUpdateClient
+  ids: [19]

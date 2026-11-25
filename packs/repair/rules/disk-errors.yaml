@@ -1,0 +1,17 @@
+id: repair.disk-errors
+title: The disk reported errors
+kind: events
+severity: critical
+when:
+  log: System
+  provider: disk
+  ids: [7, 51, 153]
+  count: 1
+  within_hours: 168
+explain: >-
+  The disk reported {count} error(s) in the last {window} (bad blocks, paging errors or retried reads
+  and writes), latest {last}. On an ageing drive this can come before failure; a loose cable or a USB
+  drive being unplugged also causes it.
+next: >-
+  Back up what matters first. get_hardware_health shows the drive's SMART health and wear; the
+  windows-repair skill covers chkdsk.

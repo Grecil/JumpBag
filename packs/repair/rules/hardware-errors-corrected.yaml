@@ -1,0 +1,17 @@
+id: repair.hardware-errors-corrected
+title: The hardware keeps correcting errors
+kind: events
+severity: warning
+when:
+  log: System
+  provider: Microsoft-Windows-WHEA-Logger
+  ids: [17, 19, 47]
+  count: 20
+  within_hours: 24
+explain: >-
+  Hardware corrected {count} errors in the last {window} (latest {last}). Corrected errors do no harm
+  by themselves, but this many usually means a PCIe device with power saving problems, an unstable
+  overclock, or a part starting to fail.
+next: >-
+  The event messages name the device. PCIe link power management (the power pack) and a BIOS or
+  chipset driver update are the usual fixes; get_devices for the device.

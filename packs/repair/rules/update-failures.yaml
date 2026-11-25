@@ -1,0 +1,16 @@
+id: repair.update-failures
+title: Windows updates keep failing
+kind: events
+severity: warning
+when:
+  log: System
+  provider: Microsoft-Windows-WindowsUpdateClient
+  ids: [20]
+  count: 2
+  within_hours: 168
+  # A Store app that was open while it updated; the Store retries it on its own.
+  unless_message: ["0x80073D02"]
+explain: >-
+  Windows Update failed to install updates {count} times in the last {window}, latest {last}. The
+  message names the update and the error code.
+next: get_repair_status, then the windows-repair skill (DISM and SFC in order, then Windows Update repair).

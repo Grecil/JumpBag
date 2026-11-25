@@ -1,0 +1,14 @@
+id: repair.ntfs-corruption
+title: The file system found damage
+kind: events
+severity: warning
+when:
+  log: System
+  provider: Microsoft-Windows-Ntfs
+  ids: [55]
+  count: 1
+  within_hours: 168
+explain: >-
+  NTFS found damage on a volume {count} time(s) in the last {window}, latest {last}. Windows usually
+  repairs it in the background; repeated reports point at the disk or at power cuts during writes.
+next: get_repair_status, then chkdsk through the windows-repair skill; check the disk with get_hardware_health.

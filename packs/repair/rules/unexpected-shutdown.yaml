@@ -1,0 +1,16 @@
+id: repair.unexpected-shutdown
+title: Windows restarted without shutting down cleanly
+kind: events
+severity: warning
+when:
+  log: System
+  provider: Microsoft-Windows-Kernel-Power
+  ids: [41]
+  count: 1
+  within_hours: 24
+explain: >-
+  Windows restarted without a clean shutdown {count} time(s) in the last {window} (latest {last}): a
+  freeze, a blue screen, a power cut, holding the power button, or the power supply or battery giving out.
+next: >-
+  get_crash_history tells these apart (a bugcheck code means a blue screen); several a week on a
+  desktop point at power or overheating (get_hardware_health).

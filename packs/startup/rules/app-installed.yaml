@@ -1,0 +1,8 @@
+id: startup.app-installed
+title: An app was installed or removed
+kind: change
+severity: info
+when:
+  log: Application
+  provider: MsiInstaller
+  ids: [1033, 1034]

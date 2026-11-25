@@ -74,6 +74,22 @@ public static partial class PackValidator
             ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
         }
 
+        // Watcher rules: the same checks the watcher applies when it loads them.
+        var rulesDir = Path.Combine(dir, "rules");
+        if (Directory.Exists(rulesDir))
+        {
+            var ruleIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in Directory.GetFiles(rulesDir, "*.yaml").Order(StringComparer.Ordinal))
+            {
+                if (YamlLoader.Load<Agent.Core.Watcher.WatchRule>(file, issues) is not { } rule)
+                    continue;
+                foreach (var problem in rule.Problems(pack.Name))
+                    issues.Add(Error("rule.invalid", file, problem));
+                if (!ruleIds.Add(rule.Id))
+                    issues.Add(Error("rule.duplicate", file, $"The rule id {rule.Id} is used twice in this pack."));
+            }
+        }
+
         // Declarative tweaks are tested once, in the core; packs with scripts test their own scripts.
         if (usesScripts)
             ValidateTestsExist(dir, issues);

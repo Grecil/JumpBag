@@ -1,0 +1,8 @@
+id: services.service-installed
+title: A service was installed
+kind: change
+severity: info
+when:
+  log: System
+  provider: Service Control Manager
+  ids: [7045]

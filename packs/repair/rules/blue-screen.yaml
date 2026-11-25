@@ -1,0 +1,14 @@
+id: repair.blue-screen
+title: Windows stopped with a blue screen
+kind: events
+severity: critical
+when:
+  log: System
+  provider: Microsoft-Windows-WER-SystemErrorReporting
+  ids: [1001]
+  count: 1
+  within_hours: 24
+explain: >-
+  Windows stopped with a blue screen (a bugcheck) {count} time(s) in the last {window}, latest {last}.
+  The stop code and the crash dump name the cause.
+next: get_crash_history, then the windows-bsod skill to read the dump.

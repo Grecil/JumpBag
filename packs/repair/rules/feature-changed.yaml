@@ -1,0 +1,8 @@
+id: repair.feature-changed
+title: A Windows feature was turned on or off
+kind: change
+severity: info
+when:
+  log: Setup
+  provider: Microsoft-Windows-Servicing
+  ids: [9]

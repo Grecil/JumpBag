@@ -1,0 +1,16 @@
+id: services.service-crashes
+title: A service keeps crashing
+kind: events
+severity: warning
+when:
+  log: System
+  provider: Service Control Manager
+  ids: [7031, 7034]
+  count: 3
+  within_hours: 24
+explain: >-
+  Services stopped unexpectedly {count} times in the last {window}, latest {last}. The messages name
+  the services; one crashing over and over can slow the PC and fill the logs.
+next: >-
+  get_services for the service and what it belongs to; reinstall or update that app, or set the
+  service to manual with services.start-type.set if it isn't needed.
