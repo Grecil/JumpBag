@@ -1,6 +1,6 @@
 ---
 name: windows-accounts
-description: Help with Windows accounts and sign-in - removing or resetting a PIN (Remove greyed out), Windows Hello, signing in with a password again, Microsoft account versus local account, who is an administrator and making someone a standard user, UAC prompts, "You've been signed in with a temporary profile", and leftover profile folders such as defaultuser0. Use when the user mentions their PIN, password, sign-in options, Windows Hello, admin rights, UAC, a temporary profile, or accounts on the PC.
+description: Help with Windows accounts, sign-in and file permissions - "Access denied" on folders from another PC or an old drive (taking ownership with undo), removing or resetting a PIN (Remove greyed out), Windows Hello, signing in with a password again, Microsoft account versus local account, who is an administrator and making someone a standard user, UAC prompts, "You've been signed in with a temporary profile", and leftover profile folders such as defaultuser0. Use when the user mentions their PIN, password, sign-in options, Windows Hello, admin rights, UAC, a temporary profile, or accounts on the PC.
 ---
 
 # Accounts and sign-in
@@ -34,6 +34,15 @@ description: Help with Windows accounts and sign-in - removing or resetting a PI
 - Daily use as a **standard user**, with a separate admin account, is safer for children or shared PCs: `accounts.admin.revoke` for the others.
 - A UAC prompt with no "Yes" button, only a password box, means the account is a standard user. An admin's credentials are needed, or `accounts.admin.grant` run by an admin.
 - UAC level is reported (`uac.level`). Lowering it is the user's own decision in Control Panel. The agent never changes it.
+
+## Access denied on files and folders
+
+- **Look first:** `get_permissions path="<folder>"` shows the owner, each rule (account, rights, allow or deny, inherited), whether your account can open it, and whether the owner is an account this PC doesn't know.
+- **Data from another PC, an old drive or an earlier Windows install:** the owner and permissions name accounts that no longer exist. `permissions.ownership.take path="<folder>"` (Confirm, admin) makes your account the owner and gives you full control. It saves every item's previous owner and permissions first, and `agent undo` puts them back exactly, including owners this PC can't name.
+- It refuses Windows, Program Files and ProgramData, drive roots, other people's profiles on this PC (ask them to share instead), and folders over 2,000 items (do subfolders one at a time).
+- Explorer's own "You don't currently have permission… Continue" button does a similar thing without undo. Prefer the action.
+- **Deny rules** win over Allow rules. If `get_permissions` shows one, removing it is the user's step in the folder's Properties, Security, Advanced.
+- Never change permissions under Windows, Program Files or ProgramData to "fix" an app. That's a repair problem (windows-repair skill), not a permissions one.
 
 ## Profiles
 

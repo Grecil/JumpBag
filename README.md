@@ -14,6 +14,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - **sharing** pack: set a network Private or Public, turn on discovery and file sharing for Private networks only, and turn Remote Desktop on (NLA kept, never open on Public networks) or off, all with undo. SMB1 is never turned on.
 - The **windows-sharing** skill.
 - Accounts: `get_accounts` (local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles) and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin), with the **windows-accounts** skill.
+- Ownership and permissions: `get_permissions` explains "Access denied", and `permissions.ownership.take` makes you the owner of data from another PC or an old drive. Every item's owner and permissions are saved, and undo restores them exactly, including owners this PC can't name.
 
 **Phase 6: WSL, VMs and developer** (in progress, [guide](docs/wsl.md))
 

@@ -56,3 +56,17 @@ The **accounts** pack (Confirm tier, undo):
 Account names are checked before they reach a WMI filter or `net localgroup`. On the PC this was built on, the tool found the setting that greys out removing the PIN, and a `defaultuser100000` folder left by Windows Setup with no account behind it.
 
 Not yet live: the PIN setting round trip, and granting or revoking admin rights (which needs a second account).
+
+## Ownership and permissions
+
+`get_permissions path` (`agent permissions <path>`) shows an item's owner (flagged when it's an account this PC doesn't know), each permission rule with its rights in plain words (including the "for new items" rules Windows stores as generic bits), and whether your account can open it.
+
+`permissions.ownership.take path` (Confirm, admin) makes the signed-in account the owner of a folder tree or file and grants it full control, using icacls. Before that, the engine's `Get-ItemSecurity` saves every item's owner and permissions as SDDL. Undo writes them back with `Set-ItemSecurity`, which enables the restore privilege for the call. That privilege is needed because owners from another PC can't be named, and icacls refuses to set them ("No mapping between account names and security IDs"). Parents are restored before children, so inherited permissions come out identical.
+
+Refused:
+- Windows, Program Files and ProgramData (also inside `Set-ItemSecurity` itself);
+- drive roots, System Volume Information and the Recycle Bin;
+- the folder that holds all profiles, and other accounts' profiles on this PC;
+- trees over 2,000 items.
+
+Tested: a scratch tree owned by a made-up account from "another PC" was taken over and undone through the engine, and every item's owner and permissions came back byte for byte. That test caught a structure-packing bug in the privilege code and an empty `Get-Acl` SDDL in ConstrainedLanguage, both fixed.
