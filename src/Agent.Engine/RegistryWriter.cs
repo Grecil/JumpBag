@@ -50,10 +50,12 @@ internal static class RegistryWriter
         var kind = Enum.Parse<RegistryValueKind>(state["kind"]!.ToString());
         object data = kind switch
         {
-            RegistryValueKind.Binary => state["value"]!.AsArray().Select(b => (byte)b!.GetValue<int>()).ToArray(),
+            // Numbers are read from their text, so a state that passed through a script (where a number may
+            // have become text, or a long) restores the same.
+            RegistryValueKind.Binary => state["value"]!.AsArray().Select(b => byte.Parse(Text(b), CultureInfo.InvariantCulture)).ToArray(),
             RegistryValueKind.MultiString => state["value"]!.AsArray().Select(s => s!.ToString()).ToArray(),
-            RegistryValueKind.DWord => state["value"]!.GetValue<int>(),
-            RegistryValueKind.QWord => state["value"]!.GetValue<long>(),
+            RegistryValueKind.DWord => unchecked((int)long.Parse(Text(state["value"]), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
+            RegistryValueKind.QWord => long.Parse(Text(state["value"]), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture),
             _ => state["value"]!.ToString(),
         };
 
@@ -96,6 +98,10 @@ internal static class RegistryWriter
         "Binary" => (RegistryValueKind.Binary, value.Split(',').Select(b => byte.Parse(b, CultureInfo.InvariantCulture)).ToArray()),
         _ => throw new EngineException($"Unsupported registry type '{type}'."),
     };
+
+    private static string Text(JsonNode? node) => node is JsonValue value && value.GetValueKind() == System.Text.Json.JsonValueKind.String
+        ? value.GetValue<string>()
+        : node?.ToJsonString() ?? throw new EngineException("Saved state has no value.");
 
     private static string ValueName(string name) => name.Equals("(default)", StringComparison.OrdinalIgnoreCase) ? "" : name;
 }

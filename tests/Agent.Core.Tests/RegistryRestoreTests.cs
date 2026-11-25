@@ -46,6 +46,37 @@ public sealed class RegistryRestoreTests : IDisposable
     }
 
     [Fact]
+    public void RestoresNumbersSavedAsText()
+    {
+        // A theme capture passed through PowerShell once saved DWORDs as "0" and bytes as "153".
+        var key = $@"HKCU:\{root}\Numbers";
+        RegistryWriter.Restore(new System.Text.Json.Nodes.JsonObject { ["path"] = key, ["name"] = "Dword" },
+            System.Text.Json.Nodes.JsonNode.Parse("""{ "keyExists": true, "valueExists": true, "kind": "DWord", "value": "-2675036" }""")!);
+        RegistryWriter.Restore(new System.Text.Json.Nodes.JsonObject { ["path"] = key, ["name"] = "Bytes" },
+            System.Text.Json.Nodes.JsonNode.Parse("""{ "keyExists": true, "valueExists": true, "kind": "Binary", "value": ["153", 235, "0"] }""")!);
+
+        using var written = Registry.CurrentUser.OpenSubKey($@"{root}\Numbers");
+        Assert.Equal(-2675036, written!.GetValue("Dword"));
+        Assert.Equal(new byte[] { 153, 235, 0 }, written.GetValue("Bytes"));
+    }
+
+    [Fact]
+    public void PassesBuiltNumbersToScriptsAsNumbers()
+    {
+        Assert.Equal(5L, ScriptHost.ToPowerShell(System.Text.Json.Nodes.JsonValue.Create(5)));
+        Assert.Equal(true, ScriptHost.ToPowerShell(System.Text.Json.Nodes.JsonValue.Create(true)));
+        Assert.Equal("0", ScriptHost.ToPowerShell(System.Text.Json.Nodes.JsonValue.Create("0")));
+    }
+
+    [Fact]
+    public void ANumberAndTheSameNumberAsTextAreTheSameState()
+    {
+        Assert.True(StepRunner.SameState(System.Text.Json.Nodes.JsonNode.Parse("""{ "a": [0, "x"] }"""), System.Text.Json.Nodes.JsonNode.Parse("""{ "a": ["0", "x"] }""")));
+        Assert.False(StepRunner.SameState(System.Text.Json.Nodes.JsonNode.Parse("""{ "a": 0 }"""), System.Text.Json.Nodes.JsonNode.Parse("""{ "a": 1 }""")));
+        Assert.False(StepRunner.SameState(System.Text.Json.Nodes.JsonNode.Parse("""{ "a": 0 }"""), System.Text.Json.Nodes.JsonNode.Parse("""{ "a": 0, "b": 0 }""")));
+    }
+
+    [Fact]
     public void OlderSavedStatesRemoveOnlyTheKeyItself()
     {
         var write = Write($@"{root}\Old\Key");

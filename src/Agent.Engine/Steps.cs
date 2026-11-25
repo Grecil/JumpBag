@@ -64,8 +64,24 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         if (provider == "registry_value" && captured["existingParent"] is null && current is JsonObject now)
             now.Remove("existingParent");
 
-        return JsonNode.DeepEquals(current, captured);
+        return SameState(current, captured);
     }
+
+    /// <summary>
+    /// Deep equality where a number and the same number written as text are equal: state that passes
+    /// through a script can come back either way (and older journal entries saved some numbers as text).
+    /// </summary>
+    internal static bool SameState(JsonNode? a, JsonNode? b) => (a, b) switch
+    {
+        (null, null) => true,
+        (JsonObject x, JsonObject y) => x.Count == y.Count && x.All(pair => y.TryGetPropertyValue(pair.Key, out var other) && SameState(pair.Value, other)),
+        (JsonArray x, JsonArray y) => x.Count == y.Count && x.Zip(y).All(pair => SameState(pair.First, pair.Second)),
+        (JsonValue x, JsonValue y) => ScalarText(x) == ScalarText(y),
+        _ => false,
+    };
+
+    private static string ScalarText(JsonValue value) =>
+        value.GetValueKind() == System.Text.Json.JsonValueKind.String ? value.GetValue<string>() : value.ToJsonString();
 
     // ----- checks and preconditions -----
 

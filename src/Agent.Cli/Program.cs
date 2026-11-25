@@ -143,6 +143,10 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Sharing.SharingCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
 
+            case ["appearance", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Appearance.AppearanceCollector.Collect(Path.Combine(ActionCommands.DefaultPacksRoot(), "theme", "themes")), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["settings", .. var rest]:
             {
                 var find = rest.SkipWhile(a => a != "--find-layout").Skip(1).FirstOrDefault();
@@ -348,6 +352,7 @@ internal static class Cli
         writer.WriteLine("  agent events [--log L] [--level a,b] [--provider P] [--id 1,2] [--days N] [--contains T]");
         writer.WriteLine("      [--max N] [--list]            Read an event log, repeats grouped. Read-only; not Security.");
         writer.WriteLine("  agent sharing                     File sharing, network discovery, SMB and Remote Desktop. Read-only.");
+        writer.WriteLine("  agent appearance                  Mode, accent, wallpaper, Terminal, themes, ricing tools and their cost. Read-only.");
         writer.WriteLine("  agent settings [--find-layout X]  Update restarts, time zone and clock, keyboards, Print Screen. Read-only.");
         writer.WriteLine("  agent accounts                    Accounts, admins, sign-in options, UAC and profiles. Read-only.");
         writer.WriteLine("  agent permissions <path>          Owner and permissions of a file or folder. Read-only.");

@@ -30,6 +30,9 @@ public sealed class ScriptSession : IDisposable
         state.Commands.Add(new SessionStateCmdletEntry("Set-ItemSecurity", typeof(ItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-ItemSecurity", typeof(GetItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Edit-KeyboardLayout", typeof(KeyboardLayoutCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Get-DesktopTheme", typeof(GetDesktopThemeCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Set-DesktopTheme", typeof(SetDesktopThemeCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Restore-DesktopTheme", typeof(RestoreDesktopThemeCommand), null));
         runspace = RunspaceFactory.CreateRunspace(state);
         runspace.Open();
         runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
@@ -43,6 +46,9 @@ public sealed class ScriptSession : IDisposable
             throw new ScriptFailedException(string.Join(" ", problems));
 
         ImportTrustedModules(commands);
+
+        // Scripts run as text, so $PSScriptRoot is empty; $PackFolder names the pack's own folder (for its data files).
+        runspace.SessionStateProxy.SetVariable("PackFolder", Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(scriptPath))));
         using var shell = PowerShell.Create(runspace);
         if (loaded.Add(scriptPath))
         {
@@ -337,10 +343,13 @@ public static class ScriptHost
             return table;
         }),
         JsonArray array => array.Select(ToPowerShell).ToArray(),
-        JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
-        JsonValue value when value.TryGetValue<long>(out var number) => number,
-        JsonValue value when value.TryGetValue<double>(out var real) => real,
-        _ => node.ToString(),
+        // By kind, not by TryGetValue<long>: a value built from an int (rather than parsed) doesn't convert to long.
+        JsonValue value when value.GetValueKind() is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False => value.GetValueKind() == System.Text.Json.JsonValueKind.True,
+        JsonValue value when value.GetValueKind() == System.Text.Json.JsonValueKind.Number =>
+            long.TryParse(value.ToJsonString(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                ? (object)number
+                : double.Parse(value.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture),
+        _ => node.GetValueKind() == System.Text.Json.JsonValueKind.String ? node.GetValue<string>() : node.ToString(),
     };
 
     /// <summary>Converts a script's output into JSON for the journal.</summary>

@@ -1,0 +1,9 @@
+name: theme
+version: 0.1.0
+title: Themes
+description: >-
+  Applies a theme file (one palette and font for dark or light mode, the accent colour, transparency,
+  the wallpaper and Windows Terminal) as one change, and puts the previous look back with one undo.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045
