@@ -49,6 +49,9 @@ Built-in: **fjord** (cool dark blues), **ember** (warm dark browns, orange accen
 | `accentOnTaskbar` | Start and taskbar in the accent colour; Windows only allows it in dark mode |
 | `wallpaper` | `{ "color": "#..." }`, or `{ "image": "C:\\full\\path.jpg", "fit": "fill" }` (fill, fit, stretch, center, tile, span). Refused while the background is a slideshow or Spotlight, which undo couldn't bring back |
 | `font` | Used for Windows Terminal now. Must be installed; Cascadia Code and Cascadia Mono come with Terminal. Nerd Fonts (icons for prompts) are installed per font, e.g. from nerdfonts.com or `winget search nerd` |
+| `spacing` | `{ "gap": 8, "corners": "rounded", "border": 3 }`: pixels between tiled windows and at the screen edges (GlazeWM leaves its top gap alone, since it usually makes room for a bar), corners square, rounded or small_rounded (GlazeWM, Windows 11), border thickness (komorebi) |
+| `tiling` | Colours window borders (focused = accent, others = muted) and applies `spacing` in GlazeWM's `.glzr\glazewm\config.yaml` and/or `komorebi.json`, whichever exist. Needs one of them installed and run once. A komorebi.json with a named `"theme"` is refused, since that overrides border colours |
+| `bar` | Adds a marked block at the end of YASB's `styles.css`: bar background, text, widget backgrounds, the accent for active items, menus and tooltips, and the font (must be installed system-wide). YASB reloads it on its own |
 | `terminal` | Adds the scheme "Agent - <name>" and makes it and the font the default for every profile. Needs `ansi`, `background` and `foreground`. Comments in Terminal's settings aren't kept while the theme is on; undo restores the file exactly |
 
 ## Ricing tools
@@ -63,4 +66,11 @@ Built-in: **fjord** (cool dark blues), **ember** (warm dark browns, orange accen
 | TranslucentTB | Transparent taskbar | Small |
 | Lively Wallpaper | Animated wallpapers | Video and web wallpapers cost GPU and battery; pause on battery |
 
-Coming next in phase 8: Rainmeter skins written from a description with a screenshot check, and status bar and tiling configs that use the theme's palette and font.
+### Bar and tiling
+
+- Built-in themes don't set `tiling` or `bar` (they'd be refused where the tools aren't installed). To theme them, copy a built-in into the user's themes folder under a new name and add `"spacing"`, `"tiling": true` and/or `"bar": true`.
+- Only colours, gaps, borders, corners and the bar font change. Keybindings, workspaces, rules and widgets are the user's. A config of an unexpected shape (another version) is refused rather than guessed at.
+- **After applying:** YASB reloads by itself. GlazeWM: press Alt+Shift+R (its "reload config" key in the default config). komorebi: restart it (`komorebic stop`, then `komorebic start`) so it reads komorebi.json again.
+- Zebar isn't themed yet: its widgets are HTML and its data API isn't confirmed for this version.
+
+Coming next in phase 8: Rainmeter skins written from a description, with a screenshot check.
