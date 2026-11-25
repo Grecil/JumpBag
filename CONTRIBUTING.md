@@ -5,7 +5,7 @@ Thanks for helping. The most useful contributions are action packs: they are how
 ## Before you start
 
 - Read the [safety policy](docs/SAFETY.md). It decides what can merge.
-- For a new pack, read the [pack authoring guide](docs/pack-authoring.md) and copy `packs/example`.
+- For a new pack, read the [pack authoring guide](docs/pack-authoring.md) and copy `docs/examples/example`.
 - For changes to the core (engine, policy, service, MCP server), open an issue with a short design note first.
 
 ## Development setup

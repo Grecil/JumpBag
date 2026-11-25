@@ -86,7 +86,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - The .NET 10 solution: core library, Windows service host (stub), MCP server and CLI.
 - The action-pack format and a validator that enforces the safety checklist: `agent pack validate`.
 - The Never list: operations no pack may perform, checked in CI.
-- An example pack with a harmless action and Pester tests for apply and rollback.
+- An example pack to copy ([docs/examples/example](docs/examples/example)), with a harmless action and Pester tests for apply and rollback. It isn't installed.
 - CI on a fresh Windows VM: build, unit tests, pack validation, pack tests.
 
 ## Skills

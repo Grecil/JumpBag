@@ -54,6 +54,14 @@ public partial class SkillTests
     }
 
     [Fact]
+    public void TheExamplePackToCopyStillPassesValidation()
+    {
+        var report = Agent.Core.Packs.PackValidator.Validate(Path.Combine(Root(), "docs", "examples", "example"));
+
+        Assert.False(report.HasErrors, string.Join("\n", report.Issues.Select(i => i.Message)));
+    }
+
+    [Fact]
     public void TheRouterListsEveryPlaybook()
     {
         var skill = Path.Combine(Root(), "skill", "windows");

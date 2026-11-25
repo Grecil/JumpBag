@@ -2,7 +2,7 @@
 
 An action pack is a folder of typed, reversible actions for one area of Windows. The engine (C#) loads packs and runs their PowerShell scripts in a restricted session. You only need PowerShell to write a pack.
 
-Start by copying [`packs/example`](../packs/example).
+Start by copying [`docs/examples/example`](examples/example) into `packs/` under your pack's name.
 
 ## Layout
 
