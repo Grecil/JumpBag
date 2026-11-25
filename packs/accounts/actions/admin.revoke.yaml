@@ -1,0 +1,33 @@
+id: accounts.admin.revoke
+version: 1.0.0
+title: Make an administrator a standard user
+description: >-
+  Removes an account from the Administrators group, so it asks an administrator to approve changes.
+  Refused for the account you're signed in with and for the last enabled administrator. Takes effect
+  at its next sign-in. Undo gives the rights back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: sign-out
+touches: [registry]
+commands: [Get-CimInstance, Where-Object, ForEach-Object, net.exe, Out-String]
+
+params:
+  name:
+    type: string
+    required: true
+    max_length: 20
+
+preconditions:
+  - script: accounts.ps1#CanRevoke
+
+capture:
+  - script: accounts.ps1#GetAdmin
+
+apply: accounts.ps1#Revoke
+
+verify:
+  - script: accounts.ps1#TestNotAdmin
+
+rollback: accounts.ps1#RestoreAdmin

@@ -1,0 +1,20 @@
+id: accounts.hello-only.disable
+version: 1.0.0
+title: Allow removing the PIN (and password sign-in)
+description: >-
+  Turns off "For improved security, only allow Windows Hello sign-in for Microsoft accounts on this
+  device". While it's on, the PIN's Remove button is greyed out and the password option is hidden.
+  Afterwards the PIN can be removed in Settings > Accounts > Sign-in options, and the account's
+  password works at the sign-in screen. Undo turns the setting back on.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: sign-out
+touches: [registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device'
+    name: 'DevicePasswordLessBuildVersion'
+    type: DWord
+    value: '0'

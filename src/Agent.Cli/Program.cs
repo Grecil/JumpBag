@@ -131,6 +131,10 @@ internal static class Cli
                 }
             }
 
+            case ["accounts", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Accounts.AccountsCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["sharing", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Sharing.SharingCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -333,6 +337,7 @@ internal static class Cli
         writer.WriteLine("  agent events [--log L] [--level a,b] [--provider P] [--id 1,2] [--days N] [--contains T]");
         writer.WriteLine("      [--max N] [--list]            Read an event log, repeats grouped. Read-only; not Security.");
         writer.WriteLine("  agent sharing                     File sharing, network discovery, SMB and Remote Desktop. Read-only.");
+        writer.WriteLine("  agent accounts                    Accounts, admins, sign-in options, UAC and profiles. Read-only.");
         writer.WriteLine("  agent dev                         PATH, which copy of each dev tool runs, GPU and CUDA,");
         writer.WriteLine("                                    long paths, Dev Drive. Read-only.");
         writer.WriteLine("  agent devices [--windows-update]  Problem devices and drivers, with older and newer versions");

@@ -1,0 +1,11 @@
+name: accounts
+version: 0.1.0
+title: Accounts and sign-in
+description: >-
+  Allow removing the PIN and signing in with a password again ("only allow Windows Hello sign-in for
+  Microsoft accounts"), and give or take a local account's administrator rights, all with undo. The
+  account you're signed in with and the last enabled administrator are never demoted, and built-in
+  accounts aren't changed. Passwords and PINs are never read or set.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045
