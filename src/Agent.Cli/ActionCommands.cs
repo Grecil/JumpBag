@@ -1,3 +1,4 @@
+using Agent.Core.Safety;
 using Agent.Engine;
 
 /// <summary>CLI commands that list, plan, run and undo actions, and read the journal.</summary>
@@ -12,7 +13,17 @@ internal static class ActionCommands
             return 2;
         }
 
-        var journal = new Journal(options.Journal ?? Journal.DefaultDirectory);
+        Journal journal;
+        try
+        {
+            journal = new Journal(ResolveLocations(options, stderr));
+        }
+        catch (EngineException ex)
+        {
+            stderr.WriteLine(ex.Message);
+            return 1;
+        }
+
         try
         {
             return command switch
@@ -31,6 +42,47 @@ internal static class ActionCommands
             stderr.WriteLine(ex.Message);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Picks the journal (and, through options.Packs, the packs) and, when this process is elevated,
+    /// refuses anything a normal account could change: this program's own folder, the packs and the
+    /// journal. Elevated runs default to the machine install (%ProgramFiles%\Agent) and the machine
+    /// journal (%ProgramData%\Agent\journal). --allow-untrusted overrides it, for developing packs.
+    /// </summary>
+    private static string ResolveLocations(Options options, TextWriter stderr)
+    {
+        if (!Agent.Core.Insight.Elevation.IsElevated())
+        {
+            options.Packs ??= DefaultPacksRoot();
+            return options.Journal ?? Journal.DefaultDirectory;
+        }
+
+        // Environment variables live in the user's own registry hive, so they can't choose locations here.
+        options.Packs ??= TrustedLocations.MachinePacks;
+        var journal = options.Journal ?? TrustedLocations.MachineJournal;
+        if (options.Journal is null && !Directory.Exists(journal))
+            TrustedLocations.CreateAdminOnly(journal);
+
+        if (options.AllowUntrusted)
+        {
+            stderr.WriteLine("Warning: --allow-untrusted: running elevated with locations a normal account may be able to change.");
+            return journal;
+        }
+
+        var checks = new[]
+        {
+            ("This copy of agent.exe", AppContext.BaseDirectory, $"Run the machine install instead: {Path.Combine(TrustedLocations.MachineCli, "agent.exe")} (install.ps1 -Machine)."),
+            ("The packs folder", options.Packs, "Use the machine install's packs (install.ps1 -Machine), or pass --allow-untrusted while developing packs."),
+            ("The journal", journal, "Use the machine journal (the default when elevated)."),
+        };
+        foreach (var (what, path, fix) in checks)
+        {
+            if (TrustedLocations.WhyNotAdminOnly(path) is { } why)
+                throw new EngineException($"{what} isn't safe to use with administrator rights: {why} {fix}");
+        }
+
+        return journal;
     }
 
     private static ActionCatalog Catalog(Options options, TextWriter stderr)
@@ -180,8 +232,9 @@ internal static class ActionCommands
         public List<string> Positional { get; } = [];
         public Dictionary<string, string> Parameters { get; } = new(StringComparer.Ordinal);
         public bool Yes { get; private set; }
+        public bool AllowUntrusted { get; private set; }
         public string? Reason { get; private set; }
-        public string? Packs { get; private set; }
+        public string? Packs { get; set; }
         public string? Journal { get; private set; }
         public int Last { get; private set; } = 20;
         public string? Error { get; private set; }
@@ -196,6 +249,9 @@ internal static class ActionCommands
                 var arg = args[i];
                 switch (arg)
                 {
+                    case "--allow-untrusted":
+                        options.AllowUntrusted = true;
+                        break;
                     case "--yes":
                         options.Yes = true;
                         break;

@@ -20,6 +20,11 @@
     only administrators can change. Needs an elevated prompt. -RemoveService stops and removes it,
     with its program folder and findings.
 
+    -Machine (elevated) also publishes the CLI and packs to %ProgramFiles%\Agent, for changes that need
+    administrator rights: an elevated agent.exe refuses to run from, or load packs or a journal from,
+    folders a normal account can change. -Service includes it, and an elevated install keeps an
+    existing machine install current. -RemoveMachine removes it (the journal is kept for undo).
+
     -Tray also installs the watcher's tray icon for the current user (<InstallDir>\tray) and starts it
     at sign-in (HKCU Run). It only reads the service's findings. -RemoveTray removes both.
 #>
@@ -30,7 +35,9 @@ param(
     [switch] $Service,
     [switch] $RemoveService,
     [switch] $Tray,
-    [switch] $RemoveTray
+    [switch] $RemoveTray,
+    [switch] $Machine,
+    [switch] $RemoveMachine
 )
 
 $ErrorActionPreference = 'Stop'
@@ -128,11 +135,29 @@ $serviceName = 'AgentWatcher'
 $serviceRoot = Join-Path $env:ProgramFiles 'Agent'
 $serviceFindings = Join-Path $env:ProgramData 'Agent\watcher'
 
-function Assert-Elevated {
+function Test-Elevated {
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'Installing or removing the watcher service needs an elevated (administrator) prompt.'
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Assert-Elevated {
+    if (-not (Test-Elevated)) {
+        throw 'The machine install (CLI, packs and watcher service in Program Files) needs an elevated (administrator) prompt.'
     }
+}
+
+# The machine install: the CLI and packs where only administrators can change them. Elevated runs
+# refuse anything else, because a normal account's programs could swap files in its own folders.
+function Install-MachineFiles {
+    $machineCli = Join-Path $serviceRoot 'cli'
+    Write-Host "Publishing the CLI for elevated use to $machineCli"
+    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --output $machineCli --nologo } | Write-Host
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the machine CLI failed.' }
+
+    $machinePacks = Join-Path $serviceRoot 'packs'
+    Write-Host "Copying packs to $machinePacks"
+    if (Test-Path $machinePacks) { Remove-Item -LiteralPath $machinePacks -Recurse -Force }
+    Copy-Item -Path (Join-Path $repo 'packs') -Destination $machinePacks -Recurse
 }
 
 function Stop-Watcher {
@@ -144,27 +169,25 @@ function Stop-Watcher {
     return $existing
 }
 
-if ($RemoveService) {
+if ($RemoveService -or $RemoveMachine) {
     Assert-Elevated
     if (Stop-Watcher) {
         Invoke-Native { sc.exe delete $serviceName } | Write-Host
     }
-    foreach ($folder in $serviceRoot, $serviceFindings) {
+    $remove = if ($RemoveMachine) { @($serviceRoot, $serviceFindings) } else { @((Join-Path $serviceRoot 'service'), $serviceFindings) }
+    foreach ($folder in $remove) {
         if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
     }
-    Write-Host 'Removed the watcher service, its program folder and its findings.'
+    Write-Host ($(if ($RemoveMachine) { 'Removed the machine install (CLI, packs, watcher service and its findings). The journal in ProgramData\Agent\journal is kept for undo.' } else { 'Removed the watcher service and its findings.' }))
 }
 elseif ($Service) {
     Assert-Elevated
     $existing = Stop-Watcher
+    Install-MachineFiles
     $serviceBin = Join-Path $serviceRoot 'service'
     Write-Host "Publishing the watcher service to $serviceBin"
     Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Service') --configuration Release --output $serviceBin --nologo } | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the service failed.' }
-
-    $servicePacks = Join-Path $serviceRoot 'packs'
-    if (Test-Path $servicePacks) { Remove-Item -LiteralPath $servicePacks -Recurse -Force }
-    Copy-Item -Path (Join-Path $repo 'packs') -Destination $servicePacks -Recurse
 
     if (-not $existing) {
         $binPath = '"' + (Join-Path $serviceBin 'agent-service.exe') + '"'
@@ -176,6 +199,15 @@ elseif ($Service) {
 
     Start-Service -Name $serviceName
     Write-Host "The watcher service is running. Findings: $serviceFindings (agent findings shows them)."
+}
+elseif ($Machine -or ((Test-Elevated) -and (Test-Path (Join-Path $serviceRoot 'cli')))) {
+    # -Machine, or an elevated run with a machine install already there: keep it current.
+    Assert-Elevated
+    $running = Get-Service -Name $serviceName -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running'
+    if ($running) { Stop-Watcher | Out-Null }
+    Install-MachineFiles
+    if ($running) { Start-Service -Name $serviceName }
+    Write-Host "Elevated changes run with $(Join-Path $serviceRoot 'cli\agent.exe')."
 }
 
 $trayDir = Join-Path $InstallDir 'tray'
