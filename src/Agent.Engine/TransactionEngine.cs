@@ -20,6 +20,9 @@ public sealed record EngineOptions
     public Func<string, CheckResult>? DeadmanCheck { get; init; }
     public Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
 
+    /// <summary>True in agent.exe started by the agent service (SYSTEM, session 0), which can't act as the signed-in person.</summary>
+    public bool InService { get; init; }
+
     /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
     public Func<string, CheckResult> CreateRestorePoint { get; init; } = RestorePoints.TryCreate;
 
@@ -66,8 +69,14 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         problems.AddRange(StaticProblems(action));
 
-        if (manifest.Elevation == "required" && !options.IsElevated())
-            problems.Add("This action needs administrator rights. Run it from an elevated terminal.");
+        if (manifest.Elevation == "required" && manifest.RunsAsUser && options.InService)
+            problems.Add("This action works on your own account or apps, so the agent service (which runs as SYSTEM) can't run it. Run it from an elevated terminal.");
+        else if (manifest.Elevation == "required" && !options.IsElevated())
+        {
+            problems.Add(manifest.RunsAsUser
+                ? "This action needs administrator rights and works on your own account or apps. Run it from an elevated terminal."
+                : "This action needs administrator rights. Install the agent service (install.ps1 -Machine -Service) so you can approve it at the desktop, or run it from an elevated terminal.");
+        }
 
         var steps = new List<string>();
         try

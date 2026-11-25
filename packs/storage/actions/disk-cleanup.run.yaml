@@ -14,6 +14,7 @@ irreversible_reason: >-
   Removed files can't be restored. Update Cleanup means older updates can no longer be uninstalled,
   and Previous Installations means the last Windows upgrade can no longer be rolled back.
 elevation: required
+runs_as_user: true
 reboot: none
 applies: immediately
 touches: [files, updates]

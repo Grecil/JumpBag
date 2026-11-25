@@ -10,6 +10,7 @@ description: >-
 
 tier: confirm
 elevation: required
+runs_as_user: true
 reboot: none
 applies: immediately
 touches: [files]

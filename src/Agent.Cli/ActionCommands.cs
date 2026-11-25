@@ -90,10 +90,58 @@ internal static class ActionCommands
     private static TransactionEngine Engine(ActionCatalog catalog, Journal journal, Options options, TextWriter? stderr = null) =>
         new(catalog, journal, new EngineOptions
         {
+            InService = InService,
             DeadmanBackstop = options.Trusted && Environment.ProcessPath is { } exe
                 ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, options.Packs!, message => stderr?.WriteLine(message))
                 : null,
         });
+
+    /// <summary>Started by the agent service, which passes --yes only after a person approved at the desktop.</summary>
+    private static bool InService => Agent.Core.Service.ActionServiceClient.InServiceSession();
+
+    private static bool Elevated => Agent.Core.Insight.Elevation.IsElevated();
+
+    private static string RequestedBy => InService ? "service" : "cli";
+
+    /// <summary>
+    /// Hands a change that needs administrator rights to the agent service, which asks the person at the
+    /// desktop and runs it. Null when the service isn't running.
+    /// </summary>
+    private static int? Forward(Agent.Core.Service.ServiceRequest request, TextWriter stdout)
+    {
+        if (!Agent.Core.Service.ActionServiceClient.IsRunning())
+            return null;
+
+        stdout.WriteLine("Asking for approval in a Windows dialog on the desktop (the agent service runs it once approved)...");
+        stdout.Flush();
+        var response = Agent.Core.Service.ActionServiceClient.Send(request, connectMs: 5000)
+            ?? new Agent.Core.Service.ServiceResponse(1, "The agent service stopped answering. Nothing was changed by this request; check 'agent journal'.");
+        stdout.WriteLine(response.Output);
+        return response.Exit;
+    }
+
+    /// <summary>
+    /// Approval for a Confirm-tier change agent.exe runs itself. With the agent service running, it comes
+    /// from a dialog on the desktop and --yes counts for nothing; without it, --yes (given after the person
+    /// agreed in chat) is all there is. In the service's own agent.exe, --yes means the dialog said Yes.
+    /// </summary>
+    private static bool? Approve(string summary, Options options, TextWriter stdout)
+    {
+        if (InService)
+            return options.Yes;
+
+        if (!Agent.Core.Service.ActionServiceClient.IsRunning())
+            return options.Yes;
+
+        stdout.WriteLine("Asking for approval in a Windows dialog on the desktop...");
+        stdout.Flush();
+        var response = Agent.Core.Service.ActionServiceClient.Send(new Agent.Core.Service.ServiceRequest("approve", Text: summary), connectMs: 5000);
+        if (response?.Exit == 0)
+            return true;
+
+        stdout.WriteLine(response?.Output ?? "The approval dialog couldn't be shown. Nothing was changed.");
+        return null; // declined: stop without running
+    }
 
     private static ActionCatalog Catalog(Options options, TextWriter stderr)
     {
@@ -131,13 +179,15 @@ internal static class ActionCommands
 
     private static int Plan(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
-        var plan = new TransactionEngine(catalog, journal).Plan(options.Target(), options.Parameters);
+        var plan = Engine(catalog, journal, options).Plan(options.Target(), options.Parameters);
         stdout.WriteLine($"{plan.Action.Id}: {plan.Action.Manifest.Title}");
         foreach (var step in plan.Steps)
             stdout.WriteLine($"  {step}");
 
         if (plan.CanRun)
         {
+            if (journal.SafetyStop is { } stop)
+                stdout.WriteLine($"A safety stop is active ({stop}); approving runs this anyway.");
             stdout.WriteLine("Nothing has been changed. Use 'agent run' with the same arguments to apply it.");
             return 0;
         }
@@ -150,7 +200,27 @@ internal static class ActionCommands
 
     private static int RunAction(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
-        var entry = Engine(catalog, journal, options, stdout).Run(options.Target(), options.Parameters, new RunRequest(options.Yes, "cli", options.Reason));
+        var id = options.Target();
+        var manifest = catalog.Find(id)?.Manifest;
+
+        // Administrator rights come from the agent service, approved at the desktop, not from this terminal.
+        if (manifest is { Elevation: "required", RunsAsUser: false } && !Elevated && !InService
+            && Forward(new Agent.Core.Service.ServiceRequest("run", id, new Dictionary<string, string>(options.Parameters), options.Reason), stdout) is { } exit)
+        {
+            return exit;
+        }
+
+        var engine = Engine(catalog, journal, options, stdout);
+        var approved = options.Yes;
+        if (manifest?.Tier == "confirm" && engine.Plan(id, options.Parameters) is { CanRun: true } plan)
+        {
+            var summary = string.Join("\n", new[] { $"{plan.Action.Id}: {plan.Action.Manifest.Title}" }.Concat(plan.Steps));
+            if (Approve(summary, options, stdout) is not { } yes)
+                return 1;
+            approved = yes;
+        }
+
+        var entry = engine.Run(id, options.Parameters, new RunRequest(approved, RequestedBy, options.Reason));
         PrintEntry(entry, stdout, detailed: true);
         if (entry.Outcome == Outcomes.Committed && !entry.Irreversible)
             stdout.WriteLine($"Undo with: agent undo {entry.Id}");
@@ -159,10 +229,33 @@ internal static class ActionCommands
 
     private static int Undo(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
-        var entry = Engine(catalog, journal, options, stdout).Undo(options.Target(), new RunRequest(options.Yes, "cli", options.Reason));
+        var id = options.Target();
+        var original = journal.Load(id);
+
+        // Not in this account's journal: a change made with administrator rights, undone by the service.
+        if (original is null && !Elevated && !InService
+            && Forward(new Agent.Core.Service.ServiceRequest("undo", id), stdout) is { } exit)
+        {
+            return exit;
+        }
+
+        var approved = options.Yes;
+        if (original is { Tier: "confirm" })
+        {
+            var parameters = string.Join(", ", original.Parameters.Select(p => $"{p.Key}={p.Value}"));
+            if (Approve($"Undo {original.Id}: {original.ActionId} ({original.Title})\n{parameters}".TrimEnd(), options, stdout) is not { } yes)
+                return 1;
+            approved = yes;
+        }
+
+        var entry = Engine(catalog, journal, options, stdout).Undo(id, new RunRequest(approved, RequestedBy, options.Reason));
         PrintEntry(entry, stdout, detailed: true);
         return entry.Outcome == Outcomes.Undone ? 0 : 1;
     }
+
+    /// <summary>The machine journal, read-only, for a terminal without administrator rights.</summary>
+    private static Journal? MachineJournal() =>
+        !Elevated && Directory.Exists(TrustedLocations.MachineJournal) ? new Journal(TrustedLocations.MachineJournal) : null;
 
     private static int ShowJournal(Journal journal, Options options, TextWriter stdout)
     {
@@ -184,6 +277,12 @@ internal static class ActionCommands
 
         if (options.Positional is ["resolve", var id])
         {
+            if (journal.Load(id) is null && !Elevated && !InService
+                && Forward(new Agent.Core.Service.ServiceRequest("resolve", id), stdout) is { } exit)
+            {
+                return exit;
+            }
+
             var engine = new TransactionEngine(ActionCatalog.Load(options.Packs ?? DefaultPacksRoot()), journal);
             PrintEntry(engine.ResolveInterrupted(id), stdout, detailed: false);
             stdout.WriteLine("Marked as resolved: the state it left was kept.");
@@ -201,9 +300,11 @@ internal static class ActionCommands
             stdout.WriteLine("A change is running right now.");
         }
 
+        var machine = MachineJournal();
         if (options.Positional.Count > 0)
         {
-            var entry = journal.Load(options.Positional[0]) ?? throw new EngineException($"No journal entry '{options.Positional[0]}'.");
+            var entry = journal.Load(options.Positional[0]) ?? machine?.Load(options.Positional[0])
+                ?? throw new EngineException($"No journal entry '{options.Positional[0]}'.");
             PrintEntry(entry, stdout, detailed: true);
             return 0;
         }
@@ -217,20 +318,54 @@ internal static class ActionCommands
             stdout.WriteLine($"SAFETY STOP active: {stop}");
         foreach (var entry in interrupted)
             stdout.WriteLine($"INTERRUPTED: {entry.Id} {entry.ActionId}. Undo it with 'agent undo {entry.Id}', or keep it with 'agent journal resolve {entry.Id}'.");
+
+        // Changes made with administrator rights (through the service, or an elevated terminal) are kept apart.
+        if (machine?.List(options.Last) is { Count: > 0 } elevated)
+        {
+            stdout.WriteLine();
+            stdout.WriteLine("Changes made with administrator rights:");
+            foreach (var entry in elevated)
+                PrintEntry(entry, stdout, detailed: false);
+            foreach (var entry in elevated.Where(e => e.Outcome == Outcomes.Interrupted))
+                stdout.WriteLine($"INTERRUPTED: {entry.Id} {entry.ActionId}. Undo it with 'agent undo {entry.Id}', or keep it with 'agent journal resolve {entry.Id}'.");
+        }
+
+        if (machine?.SafetyStop is { } machineStop)
+            stdout.WriteLine($"SAFETY STOP active for changes with administrator rights: {machineStop}");
         return 0;
     }
 
     private static int SafetyStop(Journal journal, Options options, TextWriter stdout)
     {
+        var machine = MachineJournal();
         if (options.Positional is ["clear"])
         {
-            journal.ClearSafetyStop();
-            stdout.WriteLine("Safety stop cleared.");
+            if (journal.SafetyStop is not null || machine?.SafetyStop is null)
+            {
+                journal.ClearSafetyStop();
+                stdout.WriteLine("Safety stop cleared.");
+            }
+
+            // The machine journal's stop needs administrator rights to clear: the service asks at the desktop.
+            if (machine?.SafetyStop is not null)
+            {
+                return Forward(new Agent.Core.Service.ServiceRequest("safety-stop-clear"), stdout)
+                    ?? Fail(stdout, "The safety stop for changes with administrator rights can only be cleared from an elevated terminal, or through the agent service.");
+            }
+
             return 0;
         }
 
         stdout.WriteLine(journal.SafetyStop is { } stop ? $"Safety stop active: {stop}" : "No safety stop is active.");
+        if (machine?.SafetyStop is { } machineStop)
+            stdout.WriteLine($"Safety stop active for changes with administrator rights: {machineStop}");
         return 0;
+    }
+
+    private static int Fail(TextWriter stdout, string message)
+    {
+        stdout.WriteLine(message);
+        return 1;
     }
 
     private static void PrintEntry(JournalEntry entry, TextWriter stdout, bool detailed)

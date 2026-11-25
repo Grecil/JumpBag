@@ -38,6 +38,12 @@ public sealed class ActionManifest
     /// <summary>none | required.</summary>
     public string Elevation { get; set; } = "";
 
+    /// <summary>
+    /// The action works on the signed-in person's own account or apps (their profile, their Store apps,
+    /// their WSL), so it must run in their elevated terminal: the agent service, as SYSTEM, can't run it.
+    /// </summary>
+    public bool RunsAsUser { get; set; }
+
     /// <summary>none | suggested | required.</summary>
     public string Reboot { get; set; } = "";
 

@@ -1,8 +1,10 @@
 using Agent.Service;
 
-// The watcher: a Windows service (LocalSystem) that turns event log events into explained findings
-// using the packs' rules. Installed with skill/install.ps1 -Service.
+// The agent service (LocalSystem), installed with skill/install.ps1 -Service. It hosts the watcher,
+// which turns event log events into explained findings using the packs' rules, and the action server,
+// which makes changes that need administrator rights once a person approves them at the desktop.
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(options => options.ServiceName = Agent.Core.Watcher.WatcherScan.ServiceName);
 builder.Services.AddHostedService<Worker>();
+builder.Services.AddHostedService<ActionServer>();
 builder.Build().Run();
