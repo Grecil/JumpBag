@@ -55,7 +55,11 @@ The **accounts** pack (Confirm tier, undo):
 
 Account names are checked before they reach a WMI filter or `net localgroup`. On the PC this was built on, the tool found the setting that greys out removing the PIN, and a `defaultuser100000` folder left by Windows Setup with no account behind it.
 
-Not yet live: the PIN setting round trip, and granting or revoking admin rights (which needs a second account).
+Live on 2026-11-25, with the user's go-ahead:
+
+- `accounts.hello-only.disable`: the setting went from 2 to 0, `get_accounts` showed "only Windows Hello" off, and undo put 2 back.
+- Admin rights, on a temporary standard account (the user typed its password; it was deleted afterwards): grant and undo; then grant, revoke, undo the revoke and undo the grant, each read back from the Administrators group. Revoking the signed-in account and a name that could break out of a WMI filter were both refused before anything changed.
+- The first revoke was refused with "isn't an administrator" although it was one: the list of administrators reached `Where-Object` as one item, so no one counted, and the last-admin guard couldn't have counted either. Fixed (`Get-EnabledAdminNames`) with an engine test that runs it in the constrained session.
 
 ## Ownership and permissions
 

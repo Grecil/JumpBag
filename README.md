@@ -4,11 +4,11 @@ An open-source AI system administrator for Windows. It knows your PC in detail, 
 
 Safety comes from reversibility, not from trusting the model. The model never gets a raw admin shell. Every change is a typed action from an **action pack**, runs as a transaction (capture, apply, verify, then commit or roll back), and rolls back on its own when a check fails, even offline.
 
-> **Status: phase 7 (sharing and access) nearly done; phase 8 (the watcher) is next.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), and share files and fix sign-in and permissions (phase 7).
+> **Status: phase 7 (sharing and access) done; phase 8 (the watcher) is next.** The agent can explain your PC (phase 1), make reversible changes (phases 2 and 3), diagnose and fix network problems (phase 4), repair Windows, explain crashes and roll drivers back (phase 5), fix WSL, virtualization and developer setup (phase 6), and share files and fix sign-in and permissions (phase 7).
 
 ## What works today
 
-**Phase 7: sharing and access** (in progress, [guide](docs/sharing.md))
+**Phase 7: sharing and access** (done, [guide](docs/sharing.md))
 
 - `get_sharing_status` and `agent sharing`, read-only: each network's firewall profile, whether the file sharing, discovery and Remote Desktop firewall rules are on and for which profiles, shares and mapped drives, SMB signing and guest settings (why a NAS stops working on Windows 11 24H2), SMB1, and Remote Desktop (edition, NLA, port, Credential Guard and saved passwords).
 - **sharing** pack: set a network Private or Public, turn on discovery and file sharing for Private networks only, and turn Remote Desktop on (NLA kept, never open on Public networks) or off, all with undo. SMB1 is never turned on.
