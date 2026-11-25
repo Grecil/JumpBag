@@ -453,7 +453,10 @@ public static partial class NetworkDiagnoser
         }
 
         if (o.Proxy.MachineProxy is { } machine)
-            apps.Warn($"A machine-wide proxy is set for Windows services ({machine}). Windows Update and many services use it; if it's stale, 'netsh winhttp reset proxy' (as administrator) removes it.");
+        {
+            apps.Warn($"A machine-wide proxy is set for Windows services ({machine}). Windows Update and many services use it; if it's stale (left by a VPN or old corporate setup), it breaks updates and the Store.")
+                .Fix("network.proxy.winhttp-reset", "Remove the machine-wide WinHTTP proxy (netsh winhttp reset proxy). Confirm tier: an employer may have set it on purpose. Undo restores it.");
+        }
         if (o.Proxy.EnvironmentVariables.Count > 0)
             apps.Note($"Proxy environment variables are set ({string.Join(", ", o.Proxy.EnvironmentVariables.Keys)}). Command-line and developer tools follow them.");
 

@@ -1,0 +1,31 @@
+id: network.proxy.winhttp-reset
+version: 1.0.0
+title: Remove the machine-wide WinHTTP proxy
+description: >-
+  Runs 'netsh winhttp reset proxy', so Windows Update, the Store, BITS and other services connect
+  directly instead of through a machine-wide proxy. Use it when a stale proxy left by a VPN, an old
+  corporate setup or malware breaks updates (often 0x80072EFD, 0x8024402C or 0x80244022). Check
+  first that an employer didn't set it on purpose. The setting is saved for undo, and if the internet
+  isn't reachable shortly after the change, it is reverted on its own. This user's own proxy
+  (Settings) isn't touched; network.proxy.disable handles that.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [network, registry]
+commands: [netsh.exe, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Out-String]
+
+capture:
+  - script: network.ps1#GetWinHttpProxy
+
+apply: network.ps1#ResetWinHttpProxy
+
+verify:
+  - script: network.ps1#TestWinHttpDirect
+
+rollback: network.ps1#RestoreWinHttpProxy
+
+deadman:
+  window_s: 20
+  check: internet_reachable

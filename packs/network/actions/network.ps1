@@ -105,6 +105,45 @@ function RestoreProxy {
     }
 }
 
+# ----- WinHTTP proxy (machine-wide, netsh winhttp) -----
+# netsh keeps it in WinHttpSettings, laid out like DefaultConnectionSettings up to the bypass list:
+# byte 8 holds the flags, 0x02 meaning a proxy server is set. No value at all also means direct.
+
+function Test-WinHttpBlobDirect {
+    param([byte[]] $Blob)
+    return ($null -eq $Blob) -or ($Blob.Length -lt 12) -or (($Blob[8] -band 0x02) -eq 0)
+}
+
+function GetWinHttpProxy {
+    $connections = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -ErrorAction SilentlyContinue
+    $blob = if ($connections) { $connections.WinHttpSettings } else { $null }
+    return @{
+        exists = $null -ne $blob
+        settings = if ($null -ne $blob) { [Convert]::ToBase64String([byte[]] $blob) } else { '' }
+    }
+}
+
+function ResetWinHttpProxy {
+    $output = (& netsh.exe winhttp reset proxy 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "netsh winhttp reset proxy failed (exit $LASTEXITCODE): $output" }
+}
+
+function TestWinHttpDirect {
+    $connections = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -ErrorAction SilentlyContinue
+    $blob = if ($connections) { $connections.WinHttpSettings } else { $null }
+    return Test-WinHttpBlobDirect -Blob $blob
+}
+
+function RestoreWinHttpProxy {
+    param([hashtable] $Captured)
+    if ($Captured.exists) {
+        Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -Name WinHttpSettings -Value ([Convert]::FromBase64String($Captured.settings)) -Type Binary
+    }
+    else {
+        Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -Name WinHttpSettings -ErrorAction SilentlyContinue
+    }
+}
+
 # ----- IP address (IPv4) -----
 
 function GetIpConfig {

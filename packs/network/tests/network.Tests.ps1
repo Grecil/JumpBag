@@ -29,3 +29,16 @@ Describe 'firewall rule names' {
         { Test-RuleName -Rule '{0A1B2C3D-1111-2222-3333-444455556666}' } | Should -Not -Throw
     }
 }
+
+Describe 'WinHTTP proxy' {
+    It 'counts no setting, or no proxy flag, as direct' {
+        Test-WinHttpBlobDirect -Blob $null | Should -BeTrue
+        [byte[]] $direct = 0x28, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0
+        Test-WinHttpBlobDirect -Blob $direct | Should -BeTrue
+    }
+
+    It 'sees a proxy server' {
+        [byte[]] $proxy = 0x28, 0, 0, 0, 1, 0, 0, 0, 0x03, 0, 0, 0
+        Test-WinHttpBlobDirect -Blob $proxy | Should -BeFalse
+    }
+}
