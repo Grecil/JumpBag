@@ -1,5 +1,6 @@
 # Drivers: backups and rollbacks through pnputil. Devices are found by the name get_devices shows,
-# using pnputil's XML (the same in every display language). A rollback exports the installed
+# using pnputil's device XML (the same in every display language), which the engine's
+# Get-DriverInventory provides on every Windows version. A rollback exports the installed
 # package to %ProgramData%\Agent\driver-backups\<device>\<version> before removing it, so undo can
 # reinstall exactly that package.
 
@@ -15,8 +16,7 @@ function ConvertTo-SafeName {
 function Get-DeviceDrivers {
     param([string] $Device)
 
-    [xml] $doc = (pnputil.exe /enum-devices /drivers /format xml /connected) -join "`n"
-    if ($LASTEXITCODE -ne 0) { throw "pnputil couldn't list devices (exit code $LASTEXITCODE). Rollback needs Windows 11 24H2 or later." }
+    [xml] $doc = Get-DriverInventory -Device $Device
     # The comma keeps a one-device result an array; PowerShell would otherwise hand back the XML
     # element itself, and indexing an XML element with [0] looks for a child named "0".
     return , @($doc.PnpUtil.Device | Where-Object { $_.DeviceDescription -eq $Device })

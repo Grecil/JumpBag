@@ -84,10 +84,11 @@ public static class DevicesCollector
             .Where(p => p.Code != 0)
             .ToList();
 
-        var xml = PnpUtil("/enum-devices /drivers /format xml /connected", notes);
+        // pnputil's XML on Windows 11 24H2 and later; rebuilt from WMI and the INF files before that,
+        // for the classes this report looks at and any device with a problem.
+        var problemNames = problems.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var xml = DriverInventory.Xml(notes, (cls, name) => KeyClasses.Contains(cls) || problemNames.Contains(name));
         var devices = xml is null ? [] : Parse(xml);
-        if (xml is null)
-            notes.Add("This Windows version's pnputil can't list drivers as XML (it needs Windows 11 24H2 or later), so alternatives in the driver store aren't shown.");
 
         var problemDevices = problems
             .Select(p => devices.FirstOrDefault(d => d.Name == p.Name) is { } found
@@ -118,30 +119,7 @@ public static class DevicesCollector
         };
     }
 
-    private static string? PnpUtil(string arguments, List<string> notes)
-    {
-        try
-        {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), arguments)
-            {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-            };
-            using var process = Process.Start(start)!;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-            return process.ExitCode == 0 && output.TrimStart().StartsWith("<?xml", StringComparison.Ordinal) ? output : null;
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            notes.Add("pnputil could not be run.");
-            return null;
-        }
-    }
-
-    /// <summary>Parses pnputil's /enum-devices /drivers XML.</summary>
+    /// <summary>Parses pnputil's /enum-devices /drivers XML (or DriverInventory's rebuild of it).</summary>
     internal static List<DeviceDrivers> Parse(string xml)
     {
         var result = new List<DeviceDrivers>();
