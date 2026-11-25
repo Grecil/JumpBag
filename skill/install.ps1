@@ -19,13 +19,18 @@
     explained findings. It runs as LocalSystem, so it and the packs it reads go to Program Files, which
     only administrators can change. Needs an elevated prompt. -RemoveService stops and removes it,
     with its program folder and findings.
+
+    -Tray also installs the watcher's tray icon for the current user (<InstallDir>\tray) and starts it
+    at sign-in (HKCU Run). It only reads the service's findings. -RemoveTray removes both.
 #>
 param(
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Agent'),
     [string] $Claude,
     [switch] $SkipMcp,
     [switch] $Service,
-    [switch] $RemoveService
+    [switch] $RemoveService,
+    [switch] $Tray,
+    [switch] $RemoveTray
 )
 
 $ErrorActionPreference = 'Stop'
@@ -171,6 +176,31 @@ elseif ($Service) {
 
     Start-Service -Name $serviceName
     Write-Host "The watcher service is running. Findings: $serviceFindings (agent findings shows them)."
+}
+
+$trayDir = Join-Path $InstallDir 'tray'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$trayValue = 'AgentWatcherTray'
+
+function Stop-Tray {
+    Get-Process -Name 'agent-tray' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$trayDir*" } | Stop-Process -Force
+}
+
+if ($RemoveTray) {
+    Stop-Tray
+    Remove-ItemProperty -Path $runKey -Name $trayValue -ErrorAction SilentlyContinue
+    if (Test-Path $trayDir) { Remove-Item -LiteralPath $trayDir -Recurse -Force }
+    Write-Host 'Removed the tray icon and its start at sign-in.'
+}
+elseif ($Tray) {
+    Stop-Tray
+    Write-Host "Publishing the tray icon to $trayDir"
+    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Tray') --configuration Release --output $trayDir --nologo } | Write-Host
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the tray app failed.' }
+    $trayExe = Join-Path $trayDir 'agent-tray.exe'
+    Set-ItemProperty -Path $runKey -Name $trayValue -Value ('"' + $trayExe + '"')
+    Start-Process -FilePath $trayExe
+    Write-Host 'The tray icon is running and starts at sign-in. Windows may tuck it under the ^ next to the clock.'
 }
 
 Write-Host "Done. The CLI is $cli\agent.exe. Start a new Claude Code session to pick up the changes."

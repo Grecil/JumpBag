@@ -59,6 +59,16 @@ Rules never change anything. Acting on a finding is the model's or the user's ca
 - A live event (registering a dummy service, then deleting it) was recorded within seconds, for 47 ms of CPU.
 - Engine tests with made-up events cover thresholds, one finding per window, ignored messages, slow-boot explanations (including details that arrive after the boot), short history, and reloading the store.
 
+## Tray icon
+
+`Agent.Tray` (`agent-tray.exe`) shows the service's findings to the signed-in user without a terminal. It reads `findings.json`, never writes the service's folder, and needs no administrator rights.
+
+- A dot coloured by the worst finding the user hasn't seen: green (nothing new), blue (info), amber (warning), red (critical). Drawn at runtime, so the repository holds no image files. The tooltip says what's new.
+- A Windows notification when the service writes a new finding (one summary when several arrive, or at start for findings not yet seen).
+- Left click or "Show all findings": the list (new ones in bold) with the selected finding's explanation, evidence and next step. "Copy for Claude" puts a prompt with the finding on the clipboard; "Mark as seen" and "Mark all as seen" are kept per user in `%LOCALAPPDATA%\Agent\tray-seen.json`.
+- It wakes only when `findings.json` changes (a file system watcher, no timers): 0 ms of CPU over an idle minute, about 12 MB of private memory, on the test PC.
+- `skill/install.ps1 -Tray` publishes it to `%LOCALAPPDATA%\Agent\tray` and starts it at sign-in (the user's Run key); `-RemoveTray` removes both. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.
+
 ## Next
 
-The tray app (findings without opening a terminal) and the weekly check-up (one summary to the model, a short report).
+The weekly check-up (one summary to the model, a short report).

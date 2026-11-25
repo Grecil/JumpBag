@@ -13,6 +13,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - Watcher rules in each pack's `rules/` folder: events in a window, boots much slower than usual (explained by what slowed them and what changed since the boot before), and changes (drivers, services, apps, updates, Windows features). 14 rules so far, from unclean shutdowns and blue screens to disk and hardware errors.
 - The `AgentWatcher` service (`skill/install.ps1 -Service`): event log subscriptions, no polling (0 ms of CPU in 9 idle minutes on the test PC), findings only, never changes anything.
 - `get_watcher_findings`, `agent findings` and `agent watcher scan` (a read-only replay of the last 30 days through the rules).
+- The tray icon (`skill/install.ps1 -Tray`): coloured by the worst new finding, a notification for each new one, and a findings window with "Copy for Claude".
 
 **Phase 7: sharing and access** (done, [guide](docs/sharing.md))
 
@@ -139,7 +140,7 @@ tests/              unit tests
 docs/               insight guide, safety policy, pack authoring guide
 ```
 
-The tray app (`Agent.Tray`) arrives in phase 8.
+The tray app (`Agent.Tray`) shows the watcher's findings; see [the watcher guide](docs/watcher.md#tray-icon).
 
 ## Build and test
 
