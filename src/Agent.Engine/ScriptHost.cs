@@ -30,9 +30,6 @@ public sealed class ScriptSession : IDisposable
         state.Commands.Add(new SessionStateCmdletEntry("Set-ItemSecurity", typeof(ItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-ItemSecurity", typeof(GetItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Edit-KeyboardLayout", typeof(KeyboardLayoutCommand), null));
-        state.Commands.Add(new SessionStateCmdletEntry("Get-DesktopTheme", typeof(GetDesktopThemeCommand), null));
-        state.Commands.Add(new SessionStateCmdletEntry("Set-DesktopTheme", typeof(SetDesktopThemeCommand), null));
-        state.Commands.Add(new SessionStateCmdletEntry("Restore-DesktopTheme", typeof(RestoreDesktopThemeCommand), null));
         runspace = RunspaceFactory.CreateRunspace(state);
         runspace.Open();
         runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
