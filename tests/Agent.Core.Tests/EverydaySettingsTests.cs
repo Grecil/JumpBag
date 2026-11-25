@@ -168,4 +168,18 @@ public sealed class EverydaySettingsTests : IDisposable
         Assert.Equal("0409:00020409", KeyboardLayoutCommand.CheckSaved("0409:00020409"));
         Assert.Throws<InvalidOperationException>(() => KeyboardLayoutCommand.CheckSaved("0411:{x}"));
     }
+    [Fact]
+    public void CapturesEachLanguageSeparately()
+    {
+        // The capture runs Windows' own language list command in the constrained session; it must list
+        // languages one by one, as the registry does, or undo would put back a garbled list.
+        using var session = new ScriptSession();
+        var script = Path.Combine(Packs(), "keyboard", "actions", "keyboard.ps1");
+        var captured = ScriptHost.ToJson(Assert.Single(session.Invoke(script, "GetLayouts", new Dictionary<string, object?>(), ["Get-WinUserLanguageList", "ForEach-Object"])))!;
+
+        var tags = captured["languages"]!.AsArray().Select(l => l!["tag"]!.ToString()).ToList();
+        Assert.Equal(EverydaySettingsCollector.Languages().Select(l => l.Tag), tags);
+        var layouts = captured["languages"]!.AsArray().SelectMany(l => l!["layouts"]!.AsArray().Select(t => t!.ToString())).Order().ToList();
+        Assert.Equal(EverydaySettingsCollector.Languages().SelectMany(l => l.Layouts.Select(k => k.Id)).Order(), layouts);
+    }
 }

@@ -3,7 +3,9 @@
 
 function GetLayouts {
     $languages = @()
-    foreach ($language in @(Get-WinUserLanguageList)) {
+    # Get-WinUserLanguageList writes the whole list as one object; foreach enumerates it.
+    $list = Get-WinUserLanguageList
+    foreach ($language in $list) {
         $languages += @{ tag = "$($language.LanguageTag)"; layouts = @($language.InputMethodTips | ForEach-Object { "$_" }) }
     }
     return @{ languages = $languages }
