@@ -89,7 +89,27 @@ public sealed class Journal(string directory)
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(entry, Options));
         File.Move(temp, path, overwrite: true); // atomic replace, so a crash never leaves half an entry
+
+        // Entries still in progress, or interrupted and not yet dealt with, carry a marker, so the check
+        // for interrupted changes on every run reads only those instead of the whole journal.
+        var marker = MarkerOf(entry.Id);
+        if (IsOpen(entry))
+        {
+            System.IO.Directory.CreateDirectory(OpenDirectory);
+            File.WriteAllText(marker, "");
+        }
+        else if (File.Exists(marker))
+        {
+            File.Delete(marker);
+        }
     }
+
+    private static bool IsOpen(JournalEntry entry) =>
+        entry.UndoneBy is null && entry.Outcome is Outcomes.Applying or Outcomes.Interrupted;
+
+    private string OpenDirectory => Path.Combine(Directory, "open");
+
+    private string MarkerOf(string id) => Path.Combine(OpenDirectory, id);
 
     public JournalEntry? Load(string id)
     {
@@ -106,16 +126,50 @@ public sealed class Journal(string directory)
     /// </summary>
     public List<JournalEntry> List(int max = 50)
     {
-        if (!System.IO.Directory.Exists(Directory))
+        if (!System.IO.Directory.Exists(Directory) || max <= 0)
             return [];
 
-        return System.IO.Directory.GetFiles(Directory, "*.json")
-            .Select(path => JsonSerializer.Deserialize<JournalEntry>(File.ReadAllText(path), Options))
+        // Every entry is written when it starts, so its file's last write is never earlier than its start.
+        // Reading files newest-written first, once max entries are in hand, a file written before the
+        // oldest of them can't belong: the rest are skipped unread.
+        var best = new List<JournalEntry>();
+        foreach (var file in new DirectoryInfo(Directory).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc))
+        {
+            if (best.Count >= max && file.LastWriteTimeUtc < best[^1].Started.UtcDateTime.AddSeconds(-2))
+                break;
+            if (Read(file.FullName) is not { } entry)
+                continue;
+            best.Add(entry);
+            best = best.OrderByDescending(e => e.Started).ThenByDescending(e => e.Id, StringComparer.Ordinal).Take(max).ToList();
+        }
+
+        return best;
+    }
+
+    /// <summary>Entries that started after <paramref name="started"/>, read without opening older files.</summary>
+    public List<JournalEntry> Since(DateTimeOffset started)
+    {
+        if (!System.IO.Directory.Exists(Directory))
+            return [];
+        return new DirectoryInfo(Directory).GetFiles("*.json")
+            .Where(f => f.LastWriteTimeUtc >= started.UtcDateTime.AddSeconds(-2))
+            .Select(f => Read(f.FullName))
             .OfType<JournalEntry>()
-            .OrderByDescending(entry => entry.Started)
-            .ThenByDescending(entry => entry.Id, StringComparer.Ordinal)
-            .Take(max)
+            .Where(e => e.Started > started)
+            .OrderBy(e => e.Started)
             .ToList();
+    }
+
+    private static JournalEntry? Read(string path)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<JournalEntry>(File.ReadAllText(path), Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -141,7 +195,18 @@ public sealed class Journal(string directory)
     /// </summary>
     public List<JournalEntry> MarkInterrupted()
     {
-        var entries = List(int.MaxValue);
+        // Journals from before the markers existed are scanned once, which writes the markers.
+        if (!System.IO.Directory.Exists(OpenDirectory))
+        {
+            System.IO.Directory.CreateDirectory(OpenDirectory);
+            foreach (var old in List(int.MaxValue).Where(IsOpen))
+                Save(old);
+        }
+
+        var entries = System.IO.Directory.GetFiles(OpenDirectory)
+            .Select(marker => Load(Path.GetFileName(marker)))
+            .OfType<JournalEntry>()
+            .ToList();
         foreach (var entry in entries.Where(e => e.Outcome == Outcomes.Applying))
         {
             entry.Outcome = Outcomes.Interrupted;

@@ -370,7 +370,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (targets.Count == 0)
             return [];
 
-        return journal.List(int.MaxValue)
+        return journal.Since(original.Started)
             .Where(e => e.Id != original.Id && e.Started > original.Started
                 && e.UndoOf is null && e.UndoneBy is null
                 && e.Outcome is Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved

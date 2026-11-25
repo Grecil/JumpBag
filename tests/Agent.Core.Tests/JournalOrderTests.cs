@@ -25,4 +25,57 @@ public sealed class JournalOrderTests : IDisposable
 
         Assert.Equal("20261125-033929-bbbbbb", Assert.Single(entries).Id);
     }
+
+    private static JournalEntry Entry(string id, int minutesAgo, string outcome = Outcomes.Committed) => new()
+    {
+        Id = id,
+        ActionId = "demo.flag.set",
+        Outcome = outcome,
+        Started = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo),
+    };
+
+    [Fact]
+    public void StaysExactWhenAnOldEntryWasRewrittenLater()
+    {
+        var journal = new Journal(folder);
+        for (var i = 10; i >= 1; i--)
+        {
+            journal.Save(Entry($"e{i:00}", minutesAgo: i * 10));
+            File.SetLastWriteTimeUtc(Path.Combine(folder, $"e{i:00}.json"), DateTime.UtcNow.AddMinutes(-i * 10));
+        }
+
+        // The oldest entry is saved again now (as an undo does to the change it undid).
+        journal.Save(journal.Load("e10")!);
+
+        Assert.Equal(["e01", "e02", "e03"], journal.List(max: 3).Select(e => e.Id));
+        Assert.Equal(["e02", "e01"], journal.Since(DateTimeOffset.UtcNow.AddMinutes(-25)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public void FindsInterruptedChangesThroughMarkers()
+    {
+        var journal = new Journal(folder);
+        journal.Save(Entry("done", 20));
+        journal.Save(Entry("crashed", 10, Outcomes.Applying));
+
+        var interrupted = journal.MarkInterrupted();
+
+        Assert.Equal("crashed", Assert.Single(interrupted).Id);
+        Assert.Equal(Outcomes.Interrupted, journal.Load("crashed")!.Outcome);
+        var resolved = journal.Load("crashed")!;
+        resolved.Outcome = Outcomes.InterruptedResolved;
+        journal.Save(resolved);
+        Assert.Empty(journal.MarkInterrupted());
+    }
+
+    [Fact]
+    public void AJournalFromBeforeMarkersIsScannedOnce()
+    {
+        var journal = new Journal(folder);
+        journal.Save(Entry("crashed", 10, Outcomes.Applying));
+        Directory.Delete(Path.Combine(folder, "open"), recursive: true); // as an older version left it
+
+        Assert.Equal("crashed", Assert.Single(journal.MarkInterrupted()).Id);
+        Assert.True(File.Exists(Path.Combine(folder, "open", "crashed")));
+    }
 }
