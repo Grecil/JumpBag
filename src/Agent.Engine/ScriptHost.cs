@@ -21,8 +21,22 @@ public sealed class ScriptSession : IDisposable
 
     public ScriptSession()
     {
+        runspace = RunspaceFactory.CreateRunspace(CreateState());
+        runspace.Open();
+        runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
+    }
+
+    /// <summary>
+    /// The session's starting state. Module auto-loading is off: a command name a pack calls can never
+    /// pull in a module from PSModulePath, which includes folders a normal user can write (Documents),
+    /// so an elevated run can't be made to load someone's planted module. Packs use built-in cmdlets,
+    /// the engine's own, and the Windows modules imported from System32 by full path.
+    /// </summary>
+    public static InitialSessionState CreateState()
+    {
         var state = InitialSessionState.CreateDefault();
         state.Variables.Add(new SessionStateVariableEntry("ErrorActionPreference", ActionPreference.Stop, "Stop on the first error so the engine can roll back."));
+        state.Variables.Add(new SessionStateVariableEntry("PSModuleAutoLoadingPreference", PSModuleAutoLoadingPreference.None, "Never load modules by command name."));
 
         // Engine-provided cmdlets; a script still has to list them in its manifest's commands to call them.
         state.Commands.Add(new SessionStateCmdletEntry("Invoke-WslManagement", typeof(WslManagementCommand), null));
@@ -30,9 +44,7 @@ public sealed class ScriptSession : IDisposable
         state.Commands.Add(new SessionStateCmdletEntry("Set-ItemSecurity", typeof(ItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-ItemSecurity", typeof(GetItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Edit-KeyboardLayout", typeof(KeyboardLayoutCommand), null));
-        runspace = RunspaceFactory.CreateRunspace(state);
-        runspace.Open();
-        runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
+        return state;
     }
 
     public IReadOnlyList<object?> Invoke(string scriptPath, string function, IDictionary<string, object?> parameters, IEnumerable<string> allowedCommands)
@@ -106,7 +118,7 @@ public sealed class ScriptSession : IDisposable
 /// 2. It runs in PowerShell's ConstrainedLanguage mode, which blocks arbitrary .NET calls,
 ///    Add-Type and other ways around the list.
 /// </summary>
-public static class ScriptHost
+public static partial class ScriptHost
 {
     /// <summary>
     /// Checks the code that can run: top-level statements, plus <paramref name="entry"/> and every
@@ -148,16 +160,23 @@ public static class ScriptHost
     }
 
     /// <summary>
-    /// True when the reachable code writes registry values to a path computed at run time. Such
-    /// actions must declare a registry_write_allowed precondition, because the path can't be checked
-    /// against the protected list ahead of time.
+    /// True when the reachable code writes the registry at a path computed at run time: registry values
+    /// (Set-ItemProperty and the like) at any computed path, and keys (New-Item, Remove-Item and the
+    /// like) at a computed path that starts with a registry drive. Such actions must declare a
+    /// registry_write_allowed precondition, because the path can't be checked against the protected
+    /// list ahead of time.
     /// </summary>
     public static bool WritesComputedRegistryPaths(string scriptPath, string? entry)
     {
         var (_, reachable, _) = Analyze(scriptPath, entry);
         return reachable.Any(command =>
-            command.GetCommandName() is { } name && PropertyWriters.Contains(name) && PathArgument(command) is { Literal: false });
+            command.GetCommandName() is { } name
+            && PathArgument(command) is { Literal: false } target
+            && (PropertyWriters.Contains(name) || (ItemWriters.Contains(name) && target.Text is { } text && RegistryPrefix().IsMatch(text))));
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[""']?(HK(LM|CU|CR|U|CC):|HKEY_|Registry::)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RegistryPrefix();
 
     /// <summary>The in-box Windows module a command comes from, for the modules packs may use; null for others.</summary>
     internal static string? TrustedModuleFor(string command)
@@ -173,6 +192,10 @@ public static class ScriptHost
             return "NetConnection";
         if (noun.Equals("WinUserLanguageList", StringComparison.OrdinalIgnoreCase))
             return "International";
+        if (noun is "CimInstance" or "CimMethod" or "CimClass" or "CimSession" or "CimAssociatedInstance")
+            return "CimCmdlets";
+        if (noun.StartsWith("Appx", StringComparison.OrdinalIgnoreCase))
+            return "Appx";
         if (noun is "PrintJob" or "Printer" or "PrinterPort" or "PrinterDriver" or "PrintConfiguration" or "PrinterProperty")
             return "PrintManagement";
         if (noun is "NetIPAddress" or "NetIPInterface" or "NetRoute" or "NetIPConfiguration" or "NetNeighbor" or "NetTCPConnection" or "NetUDPEndpoint"
@@ -204,7 +227,7 @@ public static class ScriptHost
         path.StartsWith("HK", StringComparison.OrdinalIgnoreCase) || path.StartsWith("Registry::", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The -Path/-LiteralPath (or first positional) argument and the -Name argument, when written literally.</summary>
-    private static (string? Path, bool Literal, string? Name) PathArgument(CommandAst command)
+    private static (string? Path, bool Literal, string? Name, string? Text) PathArgument(CommandAst command)
     {
         CommandElementAst? pathElement = null;
         string? name = null;
@@ -226,9 +249,9 @@ public static class ScriptHost
         }
 
         if (pathElement is null)
-            return (null, false, name);
+            return (null, false, name, null);
         var literal = LiteralText(pathElement);
-        return (literal, literal is not null, name);
+        return (literal, literal is not null, name, pathElement.Extent.Text);
     }
 
     private static string? LiteralText(Ast? element) => element switch
