@@ -17,6 +17,8 @@ The CLI exposes the same data with `agent snapshot`.
 | `get_startup_items` | `startup` | Run keys, Startup folders, non-Windows scheduled tasks at boot or logon, enabled or disabled |
 | `get_boot_performance` | `boot` | Boot times and what slowed them (admin), last boot, Fast Startup, boots and unexpected shutdowns in 30 days |
 | `get_memory_usage` | `memory` | RAM and commit charge, top processes by memory and CPU, grouped by name |
+| `get_activity` | `agent activity` | What is busy now, over about a second: CPU and disk I/O per process, each disk's active % and queue, GPU engine use and video memory per process and GPU, and Windows' own background work actually running |
+| `get_power_status` | `agent power` | Sleep states (including Modern Standby), plan processor caps and wake timers, processor speed and limits, temperatures, two weeks of wakes and their sources, devices and tasks allowed to wake the PC, what blocks sleep now (admin) |
 | `get_installed_apps` | `apps` | Installed desktop apps with version, publisher, date and size |
 | `get_services` | `services` | Services with state, start mode and publisher (non-Microsoft by default) |
 | `get_security_status` | `security` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop, last Windows update |

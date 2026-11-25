@@ -3,12 +3,38 @@ using System.Runtime.InteropServices;
 namespace Agent.Core.Peripherals;
 
 /// <summary>A playback or recording device as Sound settings shows it. Defaults: "default" (most apps) and "communications" (calls).</summary>
-public sealed record AudioDevice(string Name, string Direction, string State, bool Default, bool CommunicationsDefault);
+public sealed record AudioDevice(string Name, string Direction, string State, bool Default, bool CommunicationsDefault)
+{
+    /// <summary>The shared-mode format Windows mixes to, such as "48000 Hz, 24-bit, 2 channels".</summary>
+    public string? Format { get; init; }
+
+    public int? SampleRate { get; init; }
+    public int? Channels { get; init; }
+
+    /// <summary>How it's connected: built-in, USB, HDMI or DisplayPort, Bluetooth stereo, Bluetooth hands-free, virtual.</summary>
+    public string? Connection { get; init; }
+
+    /// <summary>"Audio enhancements" turned off for this device (true), on (false), or not reported.</summary>
+    public bool? EnhancementsOff { get; init; }
+}
 
 public sealed record AudioReport
 {
     public List<AudioDevice> Playback { get; init; } = [];
     public List<AudioDevice> Recording { get; init; } = [];
+
+    /// <summary>Privacy setting: "allowed", or "off for this user" / "off for the PC" (then no app can record).</summary>
+    public string? MicrophoneAccess { get; init; }
+
+    /// <summary>Apps recording from a microphone right now.</summary>
+    public List<string> MicrophoneInUseBy { get; init; } = [];
+
+    /// <summary>Accessibility "Mono audio": both ears get the same mix.</summary>
+    public bool MonoAudio { get; init; }
+
+    /// <summary>What Windows does to other sounds during a call: "mute", "reduce by 80%" (Windows' default), "reduce by 50%" or "do nothing".</summary>
+    public string? CallDucking { get; init; }
+
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -39,7 +65,88 @@ public static class AudioCollector
             notes.Add($"Audio devices could not be read (0x{ex.HResult:X8}); is the Windows Audio service running?");
         }
 
-        return new AudioReport { Playback = playback, Recording = recording, Findings = Findings(playback, recording), Notes = notes };
+        var report = new AudioReport
+        {
+            Playback = playback,
+            Recording = recording,
+            MicrophoneAccess = MicrophoneAccess(),
+            MicrophoneInUseBy = MicrophoneUsers(),
+            MonoAudio = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Multimedia\Audio", "AccessibilityMonoMixState", 0) is 1,
+            CallDucking = (Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Multimedia\Audio", "UserDuckingPreference", null) as int?) switch
+            {
+                0 => "mute",
+                2 => "reduce by 50%",
+                3 => "do nothing",
+                _ => "reduce by 80%",
+            },
+            Notes = notes,
+        };
+        return report with { Findings = Findings(report) };
+    }
+
+    /// <summary>The device-list findings, then format, Bluetooth, microphone and accessibility ones.</summary>
+    internal static List<string> Findings(AudioReport r)
+    {
+        var findings = Findings(r.Playback, r.Recording);
+        var playback = r.Playback.Where(d => d.State == "active").ToList();
+
+        foreach (var device in playback.Where(d => (d.Default || d.CommunicationsDefault) && d.Connection == "Bluetooth hands-free"))
+        {
+            var stereo = playback.FirstOrDefault(d => d.Connection == "Bluetooth stereo");
+            findings.Add($"{device.Name} is the {(device.Default ? "default" : "calls")} playback device, and it's the headset's hands-free mode: mono, muffled, phone-call quality. It switches to this whenever an app opens the headset's microphone. {(stereo is not null ? $"For music and games choose {stereo.Name} (its stereo mode) as the default, and use another microphone (the laptop's or a USB one) if sound must stay good during calls." : "Choose the headset's stereo device as the default for playback.")} Turning off \"Hands-free telephony\" in the headset's Services (Control Panel, Devices and Printers) keeps it in stereo, but its microphone then stops working.");
+        }
+
+        foreach (var device in playback.Where(d => d.Default && d.SampleRate is < 32000 && d.Connection != "Bluetooth hands-free"))
+            findings.Add($"{device.Name} plays at {device.SampleRate} Hz, which sounds dull. Set 48000 Hz in Sound settings, the device's Properties, Output settings, Format.");
+
+        if (r.MicrophoneAccess is { } access && access != "allowed")
+            findings.Add($"Microphone access is {access} in privacy settings, so no app can record (calls hear nothing). Settings, Privacy & security, Microphone turns it back on.");
+        if (r.MicrophoneInUseBy.Count > 0)
+            findings.Add($"Recording from a microphone right now: {string.Join(", ", r.MicrophoneInUseBy)}. An app that holds the microphone can stop others from using it, and on a Bluetooth headset it forces hands-free mode.");
+        if (r.MonoAudio)
+            findings.Add("Mono audio is on (Settings, Accessibility, Audio): both ears get the same sound, so stereo music and positional game audio are lost.");
+        if (r.CallDucking == "mute")
+            findings.Add("Windows mutes all other sounds during calls (Sound control panel, Communications tab). \"Do nothing\" keeps music and games audible during voice chat.");
+        return findings;
+    }
+
+    /// <summary>HKCU then HKLM CapabilityAccessManager consent for the microphone ("Deny" turns it off).</summary>
+    private static string MicrophoneAccess()
+    {
+        const string Key = @"\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+        if (Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE" + Key, "Value", null) as string == "Deny")
+            return "off for the PC";
+        return Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER" + Key, "Value", null) as string == "Deny" ? "off for this user" : "allowed";
+    }
+
+    /// <summary>
+    /// Apps using a microphone now: in CapabilityAccessManager's consent store, an app whose
+    /// LastUsedTimeStart is set and LastUsedTimeStop is 0 is recording. Desktop apps sit under NonPackaged
+    /// (their path with # for \); Store apps by package family name.
+    /// </summary>
+    private static List<string> MicrophoneUsers()
+    {
+        var users = new List<string>();
+        using var store = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone");
+        if (store is null)
+            return users;
+
+        void Check(Microsoft.Win32.RegistryKey parent, string subkey, bool desktop)
+        {
+            using var app = parent.OpenSubKey(subkey);
+            if (app?.GetValue("LastUsedTimeStart") is long start && start > 0 && app.GetValue("LastUsedTimeStop") is long stop && stop == 0)
+                users.Add(desktop ? Path.GetFileName(subkey.Replace('#', '\\')) : subkey.Split('_')[0]);
+        }
+
+        foreach (var name in store.GetSubKeyNames().Where(n => n != "NonPackaged"))
+            Check(store, name, desktop: false);
+        using (var desktopApps = store.OpenSubKey("NonPackaged"))
+        {
+            foreach (var name in desktopApps?.GetSubKeyNames() ?? [])
+                Check(desktopApps!, name, desktop: true);
+        }
+
+        return users.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     internal static List<string> Findings(List<AudioDevice> playback, List<AudioDevice> recording)
@@ -91,7 +198,15 @@ public static class AudioCollector
                     device.GetState(out var state);
                     if (state == 4) // not present: drivers for hardware that's gone
                         continue;
-                    result.Add(new AudioDevice(FriendlyName(device) ?? "Unknown device", flow == Render ? "playback" : "recording", StateName(state), id == defaultId, id == callsId));
+                    var details = Details(device);
+                    result.Add(new AudioDevice(FriendlyName(device) ?? "Unknown device", flow == Render ? "playback" : "recording", StateName(state), id == defaultId, id == callsId)
+                    {
+                        Format = details.Format,
+                        SampleRate = details.Rate,
+                        Channels = details.Channels,
+                        Connection = details.Connection,
+                        EnhancementsOff = details.EnhancementsOff,
+                    });
                 }
                 finally
                 {
@@ -187,6 +302,82 @@ public static class AudioCollector
     };
 
     private static readonly PropertyKey FriendlyNameKey = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
+    private static readonly PropertyKey EnumeratorKey = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 24);
+    private static readonly PropertyKey FormFactorKey = new(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
+    private static readonly PropertyKey DisableSysFxKey = new(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 5);
+    private static readonly PropertyKey DeviceFormatKey = new(new Guid("f19f064d-082c-4e27-bc73-6882a1bb8e4c"), 0);
+
+    private sealed record EndpointDetails(string? Format, int? Rate, int? Channels, string? Connection, bool? EnhancementsOff);
+
+    /// <summary>The endpoint's mix format (a WAVEFORMATEX blob), bus, form factor and enhancements switch.</summary>
+    private static EndpointDetails Details(IMMDevice device)
+    {
+        if (device.OpenPropertyStore(0, out var store) != 0)
+            return new EndpointDetails(null, null, null, null, null);
+        try
+        {
+            string? format = null;
+            int? rate = null, channels = null;
+            if (Read(store, DeviceFormatKey) is byte[] { Length: >= 16 } wave)
+            {
+                channels = BitConverter.ToUInt16(wave, 2);
+                rate = (int)BitConverter.ToUInt32(wave, 4);
+                var bits = BitConverter.ToUInt16(wave, 14);
+                if (BitConverter.ToUInt16(wave, 0) == 0xFFFE && wave.Length >= 20 && BitConverter.ToUInt16(wave, 18) is > 0 and var valid)
+                    bits = valid; // WAVE_FORMAT_EXTENSIBLE: the meaningful bits
+                format = $"{rate} Hz, {bits}-bit, {channels} channel{(channels == 1 ? "" : "s")}";
+            }
+
+            var bus = Read(store, EnumeratorKey) as string;
+            var formFactor = Read(store, FormFactorKey) as uint?;
+            var connection = (bus?.ToUpperInvariant(), formFactor) switch
+            {
+                ("BTHHFENUM", _) => "Bluetooth hands-free",
+                ("BTHENUM", _) or ("BTHLEDEVICE", _) => "Bluetooth stereo",
+                ("USB", _) => "USB",
+                (_, 9) => "HDMI or DisplayPort",
+                ("ROOT", _) or ("SWD", _) => "virtual",
+                (null, _) => null,
+                _ => "built-in",
+            };
+            return new EndpointDetails(format, rate, channels, connection, Read(store, DisableSysFxKey) is uint off ? off == 1 : null);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(store);
+        }
+    }
+
+    /// <summary>A property as a string (VT_LPWSTR), number (VT_UI4) or bytes (VT_BLOB); null when absent.</summary>
+    private static object? Read(IPropertyStore store, PropertyKey key)
+    {
+        var k = key;
+        if (store.GetValue(ref k, out var value) != 0)
+            return null;
+        try
+        {
+            return value.Type switch
+            {
+                31 => Marshal.PtrToStringUni(value.Pointer),
+                19 => (uint)value.Pointer.ToInt64(),
+                65 when value.Padding != IntPtr.Zero => Blob(value),
+                _ => null,
+            };
+        }
+        finally
+        {
+            PropVariantClear(ref value);
+        }
+
+        static byte[] Blob(PropVariant v)
+        {
+            // BLOB: a 4-byte size where the pointer field starts, then the data pointer in the next field.
+            var size = (int)(v.Pointer.ToInt64() & 0xFFFFFFFF);
+            var bytes = new byte[size];
+            Marshal.Copy(v.Padding, bytes, 0, size);
+            return bytes;
+        }
+    }
 
     private static string? FriendlyName(IMMDevice device)
     {

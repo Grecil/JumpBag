@@ -31,10 +31,16 @@ description: Fix display, sound and printer problems on Windows - a monitor stuc
 | Headset or mic works in one app, not in calls | Calls use a different device (`get_audio_devices` flags it) | `audio.default.set ... role=all` to use one device everywhere |
 | No sound at all | No active playback device, a disabled one, or the wrong default | Enable it in Settings, System, Sound, All sound devices; then `audio.default.set` |
 | Sound from the wrong speaker after plugging in | The new device became the default | `audio.default.set` back, `role=apps` |
-| Crackling, dropouts | DPC latency from a driver, often Wi-Fi or graphics | windows-drivers skill |
+| Bluetooth headset sounds mono and muffled, worse in calls | The hands-free mode (`connection: "Bluetooth hands-free"`) is in use: any app opening the headset's microphone switches it | Default playback to the headset's stereo device and use another microphone; or turn off "Hands-free telephony" in its Services, losing its mic. `get_audio_devices` flags it |
+| Dull sound | A low mix format (`sampleRate` under 32000) | Device Properties, Advanced, Format: 48000 Hz |
+| Microphone silent in every app | Microphone access off in privacy settings (`microphoneAccess`) | Settings, Privacy & security, Microphone |
+| Microphone "in use" or busy | Another app holds it (`microphoneInUseBy`) | Close that app |
+| No stereo, both ears the same | Mono audio on (`monoAudio`) | Settings, Accessibility, Audio |
+| Music goes quiet during calls | Communications ducking (`callDucking`) | Sound control panel, Communications tab, "Do nothing" |
+| Crackling, dropouts | Often a driver holding the CPU too long (DPC latency; Wi-Fi, graphics and storage drivers are usual suspects), or audio enhancements | Try with enhancements off (device Properties); update or roll back the audio, Wi-Fi and graphics drivers (windows-drivers skill). Measuring DPC latency needs LatencyMon or a WPR trace; the agent doesn't measure it |
 | Device missing entirely | Driver problem | `get_devices`, windows-drivers skill |
 
-Apps can also choose their own device: Settings, System, Sound, Volume mixer.
+Apps can also choose their own device: Settings, System, Sound, Volume mixer. `get_audio_devices` also shows each device's mix format, connection (built-in, USB, HDMI, Bluetooth stereo or hands-free, virtual) and whether its enhancements are off.
 
 ## Printers
 
