@@ -367,6 +367,41 @@ public static class ThemeWriter
     /// <summary>For tests: don't touch the live desktop.</summary>
     internal static bool Quiet { get; set; }
 
+    /// <summary>
+    /// A running GlazeWM re-reads its config through its own command line (cli\glazewm.exe next to the
+    /// running program: "command wm-reload-config"). YASB watches its stylesheet; komorebi needs a restart.
+    /// </summary>
+    private static void ReloadGlazeWm()
+    {
+        foreach (var process in System.Diagnostics.Process.GetProcessesByName("glazewm"))
+        {
+            using (process)
+            {
+                string? cli;
+                try
+                {
+                    cli = Path.Combine(Path.GetDirectoryName(process.MainModule?.FileName) ?? "", "cli", "glazewm.exe");
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    continue;
+                }
+
+                if (!File.Exists(cli))
+                    continue;
+                using var reload = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(cli, ["command", "wm-reload-config"])
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                });
+                reload?.WaitForExit(10_000);
+                return;
+            }
+        }
+    }
+
     /// <summary>Sets the wallpaper (null leaves it, "" means a solid colour) and tells apps the colours changed.</summary>
     private static void Refresh(string? wallpaper)
     {
@@ -385,6 +420,8 @@ public static class ThemeWriter
             if (!SystemParametersInfo(SetDeskWallpaper, 0, wallpaper, UpdateIniFile | SendChange))
                 throw new ThemeException($"Windows didn't accept the wallpaper (error {Marshal.GetLastWin32Error()}).");
         }
+
+        ReloadGlazeWm();
 
         const int SettingChange = 0x001A, AbortIfHung = 0x0002;
         var broadcast = new IntPtr(0xFFFF);
