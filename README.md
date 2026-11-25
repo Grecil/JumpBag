@@ -16,6 +16,12 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - Accounts: `get_accounts` (local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles) and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin), with the **windows-accounts** skill.
 - Ownership and permissions: `get_permissions` explains "Access denied", and `permissions.ownership.take` makes you the owner of data from another PC or an old drive. Every item's owner and permissions are saved, and undo restores them exactly, including owners this PC can't name.
 
+**Everyday settings** (beside the phases, [guide](docs/settings.md))
+
+- `get_everyday_settings` and `agent settings`, read-only: Windows Update active hours, restart reminders, pauses and policies; the time zone and automatic time; the Print Screen key; languages and keyboards, with a search for layout ids.
+- **updates** pack (active hours, a warning before restarting, no restart while signed in, pausing for 1 to 5 weeks), **time** pack (time zone, automatic time zone, sync the clock now) and **keyboard** pack (add or remove a keyboard without touching the display language, what Print Screen does), all with undo.
+- The **windows-settings** skill.
+
 **Phase 6: WSL, VMs and developer** (in progress, [guide](docs/wsl.md))
 
 - `get_wsl_status` and `agent wsl [--error <text>]`, read-only and without starting WSL: firmware virtualization, the hypervisor and what keeps it on, the features WSL needs, each distro (version, disk size, a missing or compressed disk), `.wslconfig` mistakes WSL ignores silently, Docker's data disk, and VirtualBox, VMware and Android emulators that clash with Hyper-V. Pass an error code or message to get its meaning, causes and fixes, checked against this PC.
@@ -99,6 +105,7 @@ Each skill teaches the agent to use one area of Windows like an expert: read-onl
 | [windows-peripherals](skill/windows-peripherals/SKILL.md) | Displays, audio devices and printers |
 | [windows-accounts](skill/windows-accounts/SKILL.md) | PIN and Windows Hello, Microsoft vs local account, admins, UAC, profiles |
 | [windows-sharing](skill/windows-sharing/SKILL.md) | Sharing between PCs, NAS access, Remote Desktop |
+| [windows-settings](skill/windows-settings/SKILL.md) | Update restarts and pausing, time zone and clock, keyboard layouts, Print Screen |
 | [windows-dev](skill/windows-dev/SKILL.md) | PATH and which tool copy runs, CUDA for PyTorch, long paths, Dev Drive |
 | [windows-wsl](skill/windows-wsl/SKILL.md) | WSL errors, .wslconfig, distro disks, VirtualBox and VMware beside Hyper-V |
 | [windows-bitlocker](skill/windows-bitlocker/SKILL.md) | Encryption status, recovery keys, BIOS updates |
@@ -177,7 +184,7 @@ Invoke-Pester -Path packs
 | 11 | Community | Pack registry, signing, rice sharing |
 | 12 | Fleet | Managing many PCs |
 
-Phases 6 and 7 were chosen from what people ask most about Windows on Super User ([demand](docs/demand.md)). Small packs for single settings people often ask about (automatic restarts after updates, the Print Screen key, the time zone, keyboard layouts) ship beside whichever phase is in progress.
+Phases 6 and 7 were chosen from what people ask most about Windows on Super User ([demand](docs/demand.md)). Small packs for single settings people often ask about ship beside whichever phase is in progress; the first are update restarts, the time zone and clock, keyboard layouts and the Print Screen key ([guide](docs/settings.md)).
 
 ## License
 
