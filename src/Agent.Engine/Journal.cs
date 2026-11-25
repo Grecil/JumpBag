@@ -100,18 +100,21 @@ public sealed class Journal(string directory)
         return File.Exists(path) ? JsonSerializer.Deserialize<JournalEntry>(File.ReadAllText(path), Options) : null;
     }
 
-    /// <summary>Newest first.</summary>
+    /// <summary>
+    /// Newest first, by when each change started. Ids carry the local time, which jumps when the time zone
+    /// changes or daylight saving ends, so they aren't used for the order.
+    /// </summary>
     public List<JournalEntry> List(int max = 50)
     {
         if (!System.IO.Directory.Exists(Directory))
             return [];
 
         return System.IO.Directory.GetFiles(Directory, "*.json")
-            .Order(StringComparer.Ordinal)
-            .Reverse()
-            .Take(max)
             .Select(path => JsonSerializer.Deserialize<JournalEntry>(File.ReadAllText(path), Options))
             .OfType<JournalEntry>()
+            .OrderByDescending(entry => entry.Started)
+            .ThenByDescending(entry => entry.Id, StringComparer.Ordinal)
+            .Take(max)
             .ToList();
     }
 
