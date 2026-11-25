@@ -5,7 +5,7 @@ This policy overrides convenience. A pull request that breaks a rule needs an ex
 ## Design principles
 
 1. **Reversible by construction.** Every action ships with a rollback. Irreversible actions must say so, and are limited to regenerable data (caches, temp files) or forced into the Confirm tier.
-2. **Typed actions, never a raw admin shell.** The model can only call declared actions through the policy engine.
+2. **Typed actions, never a raw admin shell.** Changes are declared actions run by the transaction engine. Today the model calls them through `agent.exe` from its own terminal, and the engine enforces the tiers, the Never list and the protected keys and services itself; the target design moves actions behind the elevated service, with confirmation shown outside the model's terminal (see "How changes run today" below).
 3. **Code where possible, model where useful.** Collection, rules, verification and rollback are deterministic code. The model plans, chooses actions and explains.
 4. **Rollback works offline.** A change that breaks networking is undone locally, without the model.
 5. **Verify, don't assume.** Every action declares checks that run after it. A failed check triggers rollback.
@@ -63,6 +63,13 @@ Only HKCU and HKLM can be written; other hives are refused. Changing this list n
 **Sanctioned exceptions.** A few protected settings are legitimate trade-offs that people choose on purpose. For those, `ProtectedRegistry.SanctionedExceptions` names the exact action IDs allowed past one rule. Each must be a dedicated, Confirm-tier action whose description explains the trade-off. The only entry today is `device-guard`, for `gaming.memory-integrity.disable` and `gaming.memory-integrity.enable`. The generic registry pack is never on this list. Adding an entry needs a maintainer vote.
 
 Pack scripts are inspected for this too: a literal protected registry path in a script is refused before it runs, and a script that writes the registry at a path computed at run time (values at any computed path, keys at a computed path that starts with a registry drive) must declare a `registry_write_allowed` precondition.
+
+## How changes run today
+
+- The MCP server only reads. Changes run through `agent.exe`, which the model calls from its terminal; for elevated actions Claude Code itself runs as administrator. There is no action service, named pipe or separate policy engine yet; the engine checks tiers, the Never list, protected keys and services, and pack rules on every run.
+- A Confirm-tier action needs `--yes`. The model's instructions say to pass it only after the user agrees in chat, but nothing outside the model checks that; moving actions behind the service, with confirmation shown outside the model's terminal, is planned.
+- Restore points are a best-effort extra, not the safety net: Windows creates at most one a day and only with System Protection on. Per-action capture is what undo relies on, and a skipped restore point is noted in the journal.
+- Known gaps: the dead-man's switch runs inside `agent.exe`, so it doesn't survive that process dying; the journal is read in full on each run; the Never list matches command text rather than parsed commands; ownership undo fails if a file was deleted after the change.
 
 ## Elevated runs
 
