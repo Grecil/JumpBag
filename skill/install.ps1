@@ -14,11 +14,18 @@
     Needs the .NET 10 SDK and Claude Code. Uses "claude" from PATH, or the copy bundled with the
     Claude desktop app. Run it again to update; it only ever replaces its own earlier install.
     -SkipMcp leaves the MCP server alone.
+
+    -Service also installs (or updates) the watcher, a Windows service that turns event log events into
+    explained findings. It runs as LocalSystem, so it and the packs it reads go to Program Files, which
+    only administrators can change. Needs an elevated prompt. -RemoveService stops and removes it,
+    with its program folder and findings.
 #>
 param(
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Agent'),
     [string] $Claude,
-    [switch] $SkipMcp
+    [switch] $SkipMcp,
+    [switch] $Service,
+    [switch] $RemoveService
 )
 
 $ErrorActionPreference = 'Stop'
@@ -110,6 +117,60 @@ foreach ($skill in Get-ChildItem -Path $PSScriptRoot -Directory | Where-Object {
     $target = Join-Path $skills $skill.Name
     if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     Copy-Item -Path $skill.FullName -Destination $skills -Recurse
+}
+
+$serviceName = 'AgentWatcher'
+$serviceRoot = Join-Path $env:ProgramFiles 'Agent'
+$serviceFindings = Join-Path $env:ProgramData 'Agent\watcher'
+
+function Assert-Elevated {
+    $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Installing or removing the watcher service needs an elevated (administrator) prompt.'
+    }
+}
+
+function Stop-Watcher {
+    $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    if ($existing -and $existing.Status -ne 'Stopped') {
+        Stop-Service -Name $serviceName -Force
+        $existing.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+    }
+    return $existing
+}
+
+if ($RemoveService) {
+    Assert-Elevated
+    if (Stop-Watcher) {
+        Invoke-Native { sc.exe delete $serviceName } | Write-Host
+    }
+    foreach ($folder in $serviceRoot, $serviceFindings) {
+        if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    }
+    Write-Host 'Removed the watcher service, its program folder and its findings.'
+}
+elseif ($Service) {
+    Assert-Elevated
+    $existing = Stop-Watcher
+    $serviceBin = Join-Path $serviceRoot 'service'
+    Write-Host "Publishing the watcher service to $serviceBin"
+    Invoke-Native { dotnet publish (Join-Path $repo 'src\Agent.Service') --configuration Release --output $serviceBin --nologo } | Write-Host
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the service failed.' }
+
+    $servicePacks = Join-Path $serviceRoot 'packs'
+    if (Test-Path $servicePacks) { Remove-Item -LiteralPath $servicePacks -Recurse -Force }
+    Copy-Item -Path (Join-Path $repo 'packs') -Destination $servicePacks -Recurse
+
+    if (-not $existing) {
+        $binPath = '"' + (Join-Path $serviceBin 'agent-service.exe') + '"'
+        Invoke-Native { sc.exe create $serviceName binPath= $binPath start= delayed-auto DisplayName= 'Agent watcher' } | Write-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Creating the watcher service failed.' }
+        Invoke-Native { sc.exe description $serviceName 'Turns Windows event log events into explained findings (slow boots, crashes, disk errors). Reads only; changes nothing.' } | Out-Null
+        Invoke-Native { sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000// } | Out-Null
+    }
+
+    Start-Service -Name $serviceName
+    Write-Host "The watcher service is running. Findings: $serviceFindings (agent findings shows them)."
 }
 
 Write-Host "Done. The CLI is $cli\agent.exe. Start a new Claude Code session to pick up the changes."
