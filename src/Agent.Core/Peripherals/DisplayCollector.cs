@@ -24,9 +24,15 @@ public sealed record DisplayInfo(
     public bool TemporaryMode { get; init; }
 }
 
+/// <summary>A display Windows can see on a connector but isn't showing anything on.</summary>
+public sealed record InactiveDisplay(string Name, string Connection);
+
 public sealed record DisplaysReport
 {
     public List<DisplayInfo> Displays { get; init; } = [];
+
+    /// <summary>Connected displays Windows isn't using ("Display 2 isn't active", a monitor that stays black).</summary>
+    public List<InactiveDisplay> Inactive { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -38,10 +44,13 @@ public static class DisplayCollector
     {
         var notes = new List<string>();
         var displays = new List<DisplayInfo>();
+        var inactive = new List<InactiveDisplay>();
         var logical = LogicalWidths();
         try
         {
-            foreach (var path in ActivePaths())
+            var active = ActivePaths();
+            inactive = InactiveTargets(active.Select(p => (p.TargetAdapter, p.TargetId)).ToList());
+            foreach (var path in active)
             {
                 if (string.IsNullOrEmpty(path.Source))
                     continue;
@@ -79,12 +88,17 @@ public static class DisplayCollector
             notes.Add("Display configuration could not be read on this Windows version.");
         }
 
-        return new DisplaysReport { Displays = displays, Findings = Findings(displays), Notes = notes };
+        return new DisplaysReport { Displays = displays, Inactive = inactive, Findings = Findings(displays, inactive), Notes = notes };
     }
 
-    internal static List<string> Findings(List<DisplayInfo> displays)
+    internal static List<string> Findings(List<DisplayInfo> displays, List<InactiveDisplay>? inactive = null)
     {
         var findings = new List<string>();
+        foreach (var d in inactive ?? [])
+        {
+            // Windows sees it on the cable but shows nothing there: the projection mode or a per-display switch.
+            findings.Add($"{d.Name} ({d.Connection}) is connected but Windows isn't using it. Press Windows+P and choose Extend or Duplicate, or in Settings, System, Display select it and choose \"Extend desktop to this display\". If it still stays black, check the monitor's input source.");
+        }
         foreach (var d in displays)
         {
             if (d.TemporaryMode)
@@ -171,6 +185,51 @@ public static class DisplayCollector
 
         return result;
     }
+
+    private const int AllPaths = 1;
+
+    /// <summary>
+    /// Displays that are connected (the adapter reports the target available) but in no active path: turned
+    /// off in Windows' display settings, or left out by "PC screen only" / "Second screen only".
+    /// </summary>
+    internal static List<InactiveDisplay> InactiveTargets(IReadOnlyCollection<(long Adapter, int Id)> active)
+    {
+        var result = new List<InactiveDisplay>();
+        if (GetDisplayConfigBufferSizes(AllPaths, out var pathCount, out var modeCount) != 0)
+            return result;
+
+        var paths = Marshal.AllocHGlobal(pathCount * PathSize);
+        var modes = Marshal.AllocHGlobal(Math.Max(modeCount, 1) * ModeSize);
+        try
+        {
+            if (QueryDisplayConfig(AllPaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero) != 0)
+                return result;
+
+            var seen = new HashSet<(long, int)>(active);
+            for (var i = 0; i < pathCount; i++)
+            {
+                var path = paths + (i * PathSize);
+                var targetAdapter = Marshal.ReadInt64(path, 20);
+                var targetId = Marshal.ReadInt32(path, 28);
+                var technology = Marshal.ReadInt32(path, 36);
+                var available = Marshal.ReadInt32(path, 60) != 0;
+                if (!available || !seen.Add((targetAdapter, targetId)))
+                    continue; // all paths pair every source with every target: one entry per display
+
+                var name = DeviceInfo(2, targetAdapter, targetId, 420, packet => Marshal.PtrToStringUni(packet + 36) ?? "");
+                var connection = Connection(technology);
+                result.Add(new InactiveDisplay(string.IsNullOrWhiteSpace(name) ? (connection == "built-in" ? "Built-in display" : "A display") : name, connection));
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(paths);
+            Marshal.FreeHGlobal(modes);
+        }
+
+        return result;
+    }
+
 
     /// <summary>Calls DisplayConfigGetDeviceInfo with a header (type, size, adapter LUID, id) and reads the answer.</summary>
     internal static T DeviceInfo<T>(int type, long adapter, int id, int size, Func<IntPtr, T> read)

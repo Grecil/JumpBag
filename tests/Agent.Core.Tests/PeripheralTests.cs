@@ -28,6 +28,15 @@ public class PeripheralTests
         Assert.Empty(DisplayCollector.Findings([Display(hz: 165, hdrSupported: true, hdrOn: true)]));
 
     [Fact]
+    public void NamesAConnectedDisplayWindowsIsntUsing()
+    {
+        var finding = Assert.Single(DisplayCollector.Findings([Display(hz: 165, hdrSupported: true, hdrOn: true)], [new InactiveDisplay("DELL U2720Q", "DisplayPort")]));
+
+        Assert.Contains("DELL U2720Q (DisplayPort) is connected but Windows isn't using it", finding, StringComparison.Ordinal);
+        Assert.Contains("Windows+P", finding, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AGamesTemporaryModeIsntJudgedAsTheDisplaysSetting()
     {
         var gaming = Display(hz: 120, width: 1280) with { SavedMode = "2560x1440 at 165 Hz", TemporaryMode = true };
