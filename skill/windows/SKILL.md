@@ -35,7 +35,7 @@ The `agent` MCP server's tools describe this PC (read-only). Changes go through 
 | Accounts, PIN and Windows Hello, admins, UAC, "Access denied", profiles | [accounts](playbooks/accounts.md) |
 | Update restarts and pausing, time zone and clock, keyboard layouts, Print Screen | [settings](playbooks/settings.md) |
 | Registry keys and values, reversible edits | [registry](playbooks/registry.md) |
-| Greyed-out or reverting settings, Group Policy, Intune | [group-policy](playbooks/group-policy.md) |
+| Greyed-out or reverting settings, "managed by your organization", Group Policy, Intune | [group-policy](playbooks/group-policy.md) |
 | BitLocker, recovery keys | [bitlocker](playbooks/bitlocker.md) |
 | Partitions, diskpart, USB sticks, extending C: | [disks](playbooks/disks.md) |
 | Deleted or lost files | [file-recovery](playbooks/file-recovery.md) |
