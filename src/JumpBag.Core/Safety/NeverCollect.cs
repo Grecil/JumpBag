@@ -68,6 +68,42 @@ public static partial class NeverCollect
         return null;
     }
 
+    /// <summary>
+    /// Event providers whose events name Wi-Fi networks (SSID, profile name, network name). Their messages are
+    /// rebuilt from the event's data without those fields, wherever the event is read.
+    /// </summary>
+    public static bool IsWifiEventProvider(string? provider) =>
+        provider is not null && (provider.Contains("WLAN-AutoConfig", StringComparison.OrdinalIgnoreCase)
+            || provider.Contains("NetworkProfile", StringComparison.OrdinalIgnoreCase)
+            || provider.Contains("WiFiNetworkManager", StringComparison.OrdinalIgnoreCase)
+            || provider.Contains("NlaSvc", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>An event data field that names a network or identifies a device: left out of a rebuilt message.</summary>
+    public static bool IsHiddenEventField(string name) => IsHiddenName(name) || HiddenEventFields().IsMatch(name);
+
+    /// <summary>
+    /// Any event message, from any provider: lines that label a Wi-Fi name or a hardware address keep their label
+    /// without the value, and hardware addresses and token-like strings anywhere are replaced.
+    /// </summary>
+    public static string RedactMessage(string text)
+    {
+        text = LabelledLine().Replace(text, "${label}: (not shown)");
+        text = InlineHardwareAddress().Replace(text, "(hardware address)");
+        return InlineToken().Replace(text, "(not shown)");
+    }
+
+    [GeneratedRegex(@"(Profile|Mac$|Mac[A-Z]|Name$|Description$|Peer)", RegexOptions.CultureInvariant)]
+    private static partial Regex HiddenEventFields();
+
+    [GeneratedRegex(@"(?im)^[ \t]*(?<label>SSID|BSSID|Profile ?Name|Network ?Name|Network|Description|(Peer|Local) ?MAC ?Address|MAC ?Address)[ \t]*:[ \t]*[^\r\n]*", RegexOptions.CultureInvariant)]
+    private static partial Regex LabelledLine();
+
+    [GeneratedRegex(@"\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex InlineHardwareAddress();
+
+    [GeneratedRegex(@"\b(sk-|sk_live_|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza|eyJ)[A-Za-z0-9_\-.]{16,}", RegexOptions.CultureInvariant)]
+    private static partial Regex InlineToken();
+
     /// <summary>A registry value or CIM property whose name says it holds a secret, a Wi-Fi name or an identifier.</summary>
     public static bool IsHiddenName(string name) => HiddenNames().IsMatch(name);
 

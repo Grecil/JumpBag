@@ -161,6 +161,10 @@ public static class EventLogCollector
 
     private static string? Message(EventRecord record)
     {
+        // Wi-Fi events name networks: their text is never formatted, only rebuilt from the fields that don't.
+        if (JumpBag.Core.Safety.NeverCollect.IsWifiEventProvider(record.ProviderName))
+            return Describe(record.ProviderName, null, EventData(record));
+
         string? text;
         try
         {
@@ -171,14 +175,50 @@ public static class EventLogCollector
             text = null;
         }
 
-        // Without the provider's message file, show the raw values instead of nothing.
-        if (string.IsNullOrWhiteSpace(text))
+        return Describe(record.ProviderName, text, string.IsNullOrWhiteSpace(text) ? EventData(record) : []);
+    }
+
+    /// <summary>The event's named data fields (unnamed ones get their position).</summary>
+    private static List<(string Name, string Value)> EventData(EventRecord record)
+    {
+        try
         {
-            var values = record.Properties.Select(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture)).Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+            return [.. System.Xml.Linq.XDocument.Parse(record.ToXml()).Descendants()
+                .Where(e => e.Name.LocalName == "Data")
+                .Select((e, i) => ((string?)e.Attribute("Name") ?? $"Value{i + 1}", e.Value))];
+        }
+        catch (Exception ex) when (ex is EventLogException or System.Xml.XmlException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// What an event says, through the never-collect policy (see NeverCollect): a Wi-Fi provider's event is
+    /// rebuilt from its data without the fields that name a network or a device; any message has labelled Wi-Fi
+    /// names, hardware addresses and tokens removed. The 'contains' filter sees only this text, so it can't be
+    /// used to guess a hidden value.
+    /// </summary>
+    internal static string? Describe(string? provider, string? formatted, IReadOnlyList<(string Name, string Value)> data)
+    {
+        string? text;
+        if (JumpBag.Core.Safety.NeverCollect.IsWifiEventProvider(provider))
+        {
+            var fields = data.Where(d => !string.IsNullOrWhiteSpace(d.Value) && !JumpBag.Core.Safety.NeverCollect.IsHiddenEventField(d.Name)).Select(d => $"{d.Name}={d.Value.Trim()}").ToList();
+            text = "(Wi-Fi network names and device addresses not shown) " + string.Join("; ", fields);
+        }
+        else if (!string.IsNullOrWhiteSpace(formatted))
+        {
+            text = formatted;
+        }
+        else
+        {
+            // Without the provider's message file, show the raw values instead of nothing.
+            var values = data.Select(d => d.Value).Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
             text = values.Count == 0 ? null : "(no message text) " + string.Join(" | ", values);
         }
 
-        return text is null ? null : Shorten(text, 400);
+        return text is null ? null : Shorten(JumpBag.Core.Safety.NeverCollect.RedactMessage(text), 400);
     }
 
     internal static string Shorten(string text, int length)

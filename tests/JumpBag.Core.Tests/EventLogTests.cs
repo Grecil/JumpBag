@@ -68,4 +68,80 @@ public class EventLogTests
         Assert.True(report.Groups.Count <= 5);
         Assert.All(report.Groups, g => Assert.True(g.Count >= 1));
     }
+
+    // ----- never collected: Wi-Fi names, hardware addresses, tokens -----
+
+    [Fact]
+    public void AWifiEventIsRebuiltWithoutTheNetworkName()
+    {
+        var message = EventLogCollector.Describe("Microsoft-Windows-WLAN-AutoConfig", "WLAN AutoConfig service has successfully connected to a wireless network. SSID: FakeWifiName-7c1e",
+        [
+            ("InterfaceGuid", "{1234}"), ("InterfaceDescription", "Fake Adapter"), ("ConnectionMode", "Automatic connection with a profile"),
+            ("ProfileName", "FakeWifiName-7c1e"), ("SSID", "FakeWifiName-7c1e"), ("BSSType", "Infrastructure"),
+            ("PeerMac", "AA:BB:CC:DD:EE:FF"), ("Reason", "The network is disconnected by the user."),
+        ]);
+
+        Assert.DoesNotContain("FakeWifiName-7c1e", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("AA:BB:CC", message, StringComparison.Ordinal);
+        Assert.Contains("Reason=The network is disconnected by the user.", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NetworkProfileEventsDontNameTheNetwork()
+    {
+        var message = EventLogCollector.Describe("Microsoft-Windows-NetworkProfile", null, [("Name", "FakeWifiName-7c1e"), ("Description", "FakeWifiName-7c1e"), ("Category", "1")]);
+
+        Assert.DoesNotContain("FakeWifiName-7c1e", message, StringComparison.Ordinal);
+        Assert.Contains("Category=1", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnyMessageLosesLabelledWifiNamesAddressesAndTokens()
+    {
+        var message = EventLogCollector.Describe("Some-Other-Provider",
+            "Connected.\r\n  SSID: FakeWifiName-7c1e\r\n  Profile Name: FakeWifiName-7c1e\r\n  Peer MAC Address: AA-BB-CC-DD-EE-FF\r\nKey ghp_FAKEfakeFAKEfakeFAKEfake1234 rejected from 11:22:33:44:55:66.", []);
+
+        Assert.DoesNotContain("FakeWifiName-7c1e", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("ghp_", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("11:22:33", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("AA-BB-CC", message, StringComparison.Ordinal);
+        Assert.Contains("SSID: (not shown)", message, StringComparison.Ordinal);
+    }
+
+    // On this PC's real Wi-Fi log: no network name the events hold may come back, whatever the filter. Names are
+    // compared, never printed.
+    [Fact]
+    public void TheRealWifiLogReturnsNoNetworkNames()
+    {
+        const string log = "Microsoft-Windows-WLAN-AutoConfig/Operational";
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(new System.Diagnostics.Eventing.Reader.EventLogQuery(log, System.Diagnostics.Eventing.Reader.PathType.LogName) { ReverseDirection = true });
+            for (var (record, n) = (reader.ReadEvent(), 0); record is not null && n < 500; (record, n) = (reader.ReadEvent(), n + 1))
+            {
+                using (record)
+                {
+                    foreach (var data in System.Xml.Linq.XDocument.Parse(record.ToXml()).Descendants().Where(e => e.Name.LocalName == "Data"))
+                    {
+                        if (((string?)data.Attribute("Name")) is "SSID" or "ProfileName" && data.Value.Trim().Length >= 3)
+                            names.Add(data.Value.Trim());
+                    }
+                }
+            }
+        }
+        catch (System.Diagnostics.Eventing.Reader.EventLogException)
+        {
+            return; // no Wi-Fi log on this machine
+        }
+
+        foreach (var group in new[] { true, false })
+        {
+            var json = InsightJson.Serialize(EventLogCollector.Query(log, ["all"], days: 90, max: 200, group: group));
+            Assert.False(names.Any(name => json.Contains(name, StringComparison.Ordinal)), "a Wi-Fi network name came back from query_event_log");
+        }
+
+        foreach (var name in names.Take(5))
+            Assert.True(EventLogCollector.Query(log, ["all"], days: 90, contains: name).Matched == 0, "the contains filter matched a hidden Wi-Fi name");
+    }
 }
