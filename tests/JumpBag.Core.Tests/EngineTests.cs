@@ -427,4 +427,19 @@ public sealed class EngineTests : IDisposable
             PlanWarnings.ReadUpdateManagement = before;
         }
     }
+    // A non-elevated plan for an admin action isn't blocked when the service will run it after a Yes at the
+    // desktop; one that must run as the user still is, since the service can't act as them.
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("runs_as_user: true", false)]
+    public void APlanCountsOnTheServiceForAdminActions(string extra, bool canRun)
+    {
+        var manifest = Manifest(extra: extra).Replace("elevation: none", "elevation: required", StringComparison.Ordinal);
+        var (engine, _) = Setup(manifest, Script(), new EngineOptions { IsElevated = () => false, ServiceAvailable = true });
+
+        var plan = engine.Plan("test.flag.set", On);
+
+        Assert.Equal(canRun, plan.CanRun);
+        Assert.Equal(canRun, plan.Steps.Any(step => step.StartsWith("Approval: runs through the JumpBag service", StringComparison.Ordinal)));
+    }
 }

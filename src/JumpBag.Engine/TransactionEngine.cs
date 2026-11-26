@@ -23,6 +23,12 @@ public sealed record EngineOptions
     /// <summary>True in jumpbag.exe started by the JumpBag service (SYSTEM, session 0), which can't act as the signed-in person.</summary>
     public bool InService { get; init; }
 
+    /// <summary>
+    /// For plans shown to a non-elevated caller: the JumpBag service is installed, so a change that needs
+    /// administrator rights will go through it (after a Yes at the desktop) instead of being blocked.
+    /// </summary>
+    public bool ServiceAvailable { get; init; }
+
     /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
     public Func<string, CheckResult> CreateRestorePoint { get; init; } = RestorePoints.TryCreate;
 
@@ -74,7 +80,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         if (manifest.Elevation == "required" && manifest.RunsAsUser && options.InService)
             problems.Add("This action works on your own account or apps, so the JumpBag service (which runs as SYSTEM) can't run it. Run it from an elevated terminal.");
-        else if (manifest.Elevation == "required" && !options.IsElevated())
+        else if (manifest.Elevation == "required" && !options.IsElevated() && !(options.ServiceAvailable && !manifest.RunsAsUser))
         {
             problems.Add(manifest.RunsAsUser
                 ? "This action needs administrator rights and works on your own account or apps. Run it from an elevated terminal."
@@ -85,6 +91,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         try
         {
             steps = Describe(manifest, parameters);
+            if (manifest.Elevation == "required" && !options.IsElevated() && options.ServiceAvailable && !manifest.RunsAsUser)
+                steps.Add("Approval: runs through the JumpBag service, after a Yes in a Windows dialog on the desktop");
             if (manifest.SetWslConfig is { } wslConfig)
             {
                 // A value WSL would ignore is refused before anything changes.

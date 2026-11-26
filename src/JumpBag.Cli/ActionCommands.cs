@@ -87,10 +87,12 @@ internal static class ActionCommands
     }
 
     /// <summary>The engine, with the dead-man's switch backstop armed for trusted elevated runs.</summary>
-    private static TransactionEngine Engine(ActionCatalog catalog, Journal journal, Options options, TextWriter? stderr = null) =>
+    private static TransactionEngine Engine(ActionCatalog catalog, Journal journal, Options options, TextWriter? stderr = null, bool forPlan = false) =>
         new(catalog, journal, new EngineOptions
         {
             InService = InService,
+            // Only plans count on the service; run and undo hand admin changes to it themselves (Forward).
+            ServiceAvailable = forPlan && !InService && JumpBag.Core.Service.ActionServiceClient.IsInstalled(),
             DeadmanBackstop = options.Trusted && Environment.ProcessPath is { } exe
                 ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, options.Packs!, message => stderr?.WriteLine(message))
                 : null,
@@ -179,7 +181,7 @@ internal static class ActionCommands
 
     private static int Plan(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
-        var plan = Engine(catalog, journal, options).Plan(options.Target(), options.Parameters);
+        var plan = Engine(catalog, journal, options, forPlan: true).Plan(options.Target(), options.Parameters);
         stdout.WriteLine($"{plan.Action.Id}: {plan.Action.Manifest.Title}");
         foreach (var step in plan.Steps)
             stdout.WriteLine($"  {step}");
