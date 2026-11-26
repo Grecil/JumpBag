@@ -115,39 +115,7 @@ internal static class NetworkCommands
             }
 
             case "fix":
-            {
-                string? packs = null;
-                string? journalFolder = null;
-                for (var i = 0; i < options.Length; i++)
-                {
-                    if (options[i] == "--packs" && i + 1 < options.Length)
-                        packs = options[++i];
-                    else if (options[i] == "--journal" && i + 1 < options.Length)
-                        journalFolder = options[++i];
-                    else
-                        return Unknown(options[i], stderr);
-                }
-
-                var catalog = ActionCatalog.Load(packs ?? ActionCommands.DefaultPacksRoot());
-                foreach (var problem in catalog.Problems)
-                    stderr.WriteLine(problem);
-                var engine = new TransactionEngine(catalog, new Journal(journalFolder ?? Journal.DefaultDirectory));
-                var doctor = new NetworkDoctor(
-                    () => NetworkDiagnoser.Run(),
-                    fix => engine.Plan(fix.Action, fix.Parameters),
-                    fix => engine.Run(fix.Action, fix.Parameters, new RunRequest(Approved: true, RequestedBy: "agent network fix", Reason: "offline network fix")),
-                    Console.In,
-                    stdout);
-                try
-                {
-                    return doctor.Run();
-                }
-                catch (EngineException ex)
-                {
-                    stderr.WriteLine(ex.Message);
-                    return 1;
-                }
-            }
+                return DoctorCommands.Run("network", options, stdout, stderr);
 
             case "wifi":
             {

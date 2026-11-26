@@ -1,0 +1,80 @@
+using Agent.Core.Network;
+using Agent.Engine;
+
+/// <summary>
+/// 'agent network fix', 'agent repair fix' and 'agent drivers fix': the offline fixers. Each fix runs exactly as
+/// 'agent run' would: trusted locations when elevated, the agent service for changes that need administrator
+/// rights, and the service's desktop dialog for Confirm-tier changes. A "yes" typed here never approves a
+/// change on its own while the service is installed, so piping answers in can't stand in for the person.
+/// </summary>
+internal static class DoctorCommands
+{
+    public static int Run(string area, string[] options, TextWriter stdout, TextWriter stderr)
+    {
+        var passThrough = new List<string>();
+        string? packs = null;
+        for (var i = 0; i < options.Length; i++)
+        {
+            if (options[i] is "--packs" or "--journal" && i + 1 < options.Length)
+            {
+                if (options[i] == "--packs")
+                    packs = options[i + 1];
+                passThrough.AddRange([options[i], options[++i]]);
+            }
+            else
+            {
+                stderr.WriteLine($"Unknown option: {options[i]}");
+                return 2;
+            }
+        }
+
+        var catalog = ActionCatalog.Load(packs ?? ActionCommands.DefaultPacksRoot());
+        foreach (var problem in catalog.Problems)
+            stderr.WriteLine(problem);
+
+        // Planning only describes the change. With the agent service installed, a change needing administrator
+        // rights isn't refused here: the service asks at the desktop and runs it.
+        var serviceInstalled = Agent.Core.Service.ActionServiceClient.IsInstalled();
+        var planner = new TransactionEngine(catalog, new Journal(Journal.DefaultDirectory), new EngineOptions
+        {
+            IsElevated = () => serviceInstalled || Agent.Core.Insight.Elevation.IsElevated(),
+        });
+
+        ActionPlan Plan(SuggestedFix fix) => planner.Plan(fix.Action, fix.Parameters);
+        FixOutcome Fix(SuggestedFix fix) => RunFix(fix, $"offline {area} fix", passThrough);
+
+        var doctor = area switch
+        {
+            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout).Run,
+            "repair" => new Doctor(Doctors.RepairIntro, Doctors.RepairWorking, () => Doctors.Repair(Agent.Core.Insight.RepairCollector.Collect()), Plan, Fix, Console.In, stdout).Run,
+            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(Agent.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout).Run,
+            _ => throw new ArgumentOutOfRangeException(nameof(area)),
+        };
+
+        try
+        {
+            return doctor();
+        }
+        catch (EngineException ex)
+        {
+            stderr.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Runs the fix through 'agent run'. --yes stands for the answer typed here; with the service installed,
+    /// Confirm-tier and administrator changes are approved in its dialog regardless.
+    /// </summary>
+    private static FixOutcome RunFix(SuggestedFix fix, string reason, List<string> passThrough)
+    {
+        var args = new List<string> { fix.Action };
+        args.AddRange(fix.Parameters.Select(p => $"{p.Key}={p.Value}"));
+        args.AddRange(["--yes", "--reason", reason]);
+        args.AddRange(passThrough);
+
+        using var output = new StringWriter();
+        var exit = ActionCommands.Run("run", [.. args], output, output);
+        return new FixOutcome(exit == 0, output.ToString().TrimEnd());
+    }
+}

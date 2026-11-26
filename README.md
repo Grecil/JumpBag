@@ -52,6 +52,7 @@ Safety comes from reversibility, not from trusting the model. The model never ge
 - **network** pack: clear the DNS cache, set or reset DNS servers, turn off a broken proxy, switch an adapter back to DHCP, reconnect an adapter, and turn off a firewall block rule. Changes that could cut the connection have a dead-man's switch.
 - `benchmark_network` and `agent network benchmark`: Wi-Fi channel width and congestion, jitter and loss to the router and the internet, double NAT, DNS speed, and optionally speed and bufferbloat, with bottlenecks ranked by who can fix them and a before/after comparison.
 - `agent network fix`: when the internet is down and the coding agent can't be reached, the same diagnosis and fixes work offline, asking before each change.
+- `agent repair fix` and `agent drivers fix`: the same step-by-step fixing for a damaged Windows (restart, DISM, SFC, the Windows Update cache) and for devices broken by a driver update (rollback), without the model.
 - `agent network capture --consent`: Packet Monitor's packet and drop counters, with no packet contents kept.
 
 **Phase 2: transaction engine** (in progress, [how it works](docs/pack-authoring.md#how-the-engine-runs-an-action))

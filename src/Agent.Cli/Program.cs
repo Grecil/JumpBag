@@ -34,6 +34,9 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["repair" or "drivers", "fix", .. var rest]:
+                return DoctorCommands.Run(args[0], rest, stdout, stderr);
+
             case ["network", .. var rest]:
                 return NetworkCommands.Run(rest, stdout, stderr);
 
@@ -370,6 +373,9 @@ internal static class Cli
         writer.WriteLine("      --no-redact                   Keep user and computer names (off by default).");
         writer.WriteLine("  agent network fix                 Find what breaks the network and fix it, step by step.");
         writer.WriteLine("                                    Works offline; asks before every change.");
+        writer.WriteLine("  agent repair fix                  Restart, DISM, SFC and Windows Update problems, fixed in order, step by step.");
+        writer.WriteLine("  agent drivers fix                 Devices with a problem: roll a driver back, step by step. Both work without");
+        writer.WriteLine("                                    the model and ask before every change.");
         writer.WriteLine("  agent network diagnose [--deep]   Check the network layer by layer and suggest fixes");
         writer.WriteLine("      [--text]                      (JSON, or readable text with --text).");
         writer.WriteLine("  agent network benchmark [--speed] Measure Wi-Fi, latency, jitter, DNS and (with --speed)");

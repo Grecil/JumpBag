@@ -20,7 +20,7 @@
 
 The model can't be reached then, but the tools are local. Tell the user, in plain words:
 
-1. **`agent network fix`** in a terminal (as administrator for most fixes). It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `agent undo <id>`, also offline.
+1. **`agent network fix`** in a terminal. With the agent service installed, a normal terminal is enough: fixes that need administrator rights are approved in a dialog on the desktop; without it, use an elevated terminal. It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `agent undo <id>`, also offline.
 2. **A phone hotspot** (or tethering over USB) gets this session back online. The diagnosis then looks at the real adapter: run `diagnose_network` and read the adapter that isn't the hotspot. Fixes are made to that adapter by name.
 
 Changes made through this skill already protect the user: if one breaks the connection, the dead-man's switch reverts it within half a minute with no model involved, and the command reports why.

@@ -74,3 +74,7 @@ The `:1` is the image index; list them with `DISM /Get-WimInfo /WimFile:E:\sourc
 An **in-place upgrade repair** reinstalls Windows while keeping apps and files: Settings, System, Recovery, "Fix problems using Windows Update" (on recent builds), or run setup from a same-version ISO and choose "Keep personal files and apps". Recommend a backup first.
 
 **0x80070643 on a security update, or "We couldn't update the system reserved partition":** `get_repair_status` → `recovery` says which partition is too full. A recovery partition under about 250 MB free can't take WinRE updates (KB5034441); Microsoft's fix (KB5028997) shrinks the Windows partition and grows the recovery one, a manual change to do only with a backup, and the user's call. An EFI or System Reserved partition under about 15 MB free fails feature updates. WinRE off (`winReEnabled: false`): `reagentc /enable` in an elevated terminal, the user's call.
+
+## Without the model: `agent repair fix`
+
+When the person wants to repair Windows on their own, or later, tell them to run `agent repair fix` in a terminal. It checks in the same order as this playbook (a pending restart first, then the component store, system files, and Windows Update), explains the first problem, shows the plan, and asks before each repair; Confirm-tier repairs need "yes" typed out, and with the agent service installed they're approved in a dialog on the desktop as well. It stops with advice where no action applies (restart first, an in-place upgrade, Windows Update's services).

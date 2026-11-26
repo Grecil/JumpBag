@@ -29,3 +29,7 @@
 ## What rollback does
 
 Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\Agent\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
+
+## Without the model: `agent drivers fix`
+
+`agent drivers fix` checks for devices with a problem and offers to roll each back to the previous driver still in the driver store (the display and network variants revert on their own if the screen or network is lost). It asks before each change, and every rollback can be undone with `agent undo <id>`. Disabled devices, missing drivers and devices with no earlier driver get advice instead. Tell the person about it when a driver update has just broken something and they'd rather fix it themselves, or offline.
