@@ -1,0 +1,249 @@
+# Broken-PC scenarios: each plants one fault, then checks that the read-only tool a person's question leads to
+# names the cause and the action that fixes it. Run only on a disposable machine:
+#   tests/sandbox/Invoke-RoundTrips.ps1 -Scenarios -DisableAppControlInSandbox
+#
+#   question  what the person would ask (for the model-level test later; the runner doesn't use it)
+#   plant     PowerShell that creates the fault (runs as an administrator, full language: test code only)
+#   cleanup   PowerShell that removes it again, so later scenarios start clean
+#   check     the jumpbag command whose JSON should explain it
+#   expect    finding: a regular expression one finding must match (case-insensitive)
+#             action: the action id that finding (or one of the network diagnosis's fixes) must name;
+#                     leave it out when no action can fix it and the finding is the answer
+
+- id: winhttp-proxy
+  area: network
+  question: Windows Update fails with 0x80072EFD, but websites open fine.
+  plant: netsh.exe winhttp set proxy proxy-server="10.255.255.1:8080" | Out-Null
+  cleanup: netsh.exe winhttp reset proxy | Out-Null
+  check: [network, diagnose]
+  expect: { finding: 'machine-wide proxy|WinHTTP', action: network.proxy.winhttp-reset }
+
+- id: dead-user-proxy
+  area: network
+  question: No website loads in any browser since I used a VPN app.
+  plant: |
+    # Windows uses the binary DefaultConnectionSettings (the plain values only mirror it): version, change
+    # counter, flags (1 direct + 2 proxy), then the proxy server, bypass list and setup script, each length-prefixed.
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    $connections = "$key\Connections"
+    New-Item $connections -Force | Out-Null
+    $old = (Get-ItemProperty $connections -ErrorAction SilentlyContinue).DefaultConnectionSettings
+    if ($old) { Set-ItemProperty $connections ScenarioSaved ([byte[]] $old) -Type Binary }
+    $server = [Text.Encoding]::ASCII.GetBytes('10.255.255.1:8080')
+    $blob = [BitConverter]::GetBytes([int] 0x46) + [BitConverter]::GetBytes([int] 99) + [BitConverter]::GetBytes([int] 3) +
+        [BitConverter]::GetBytes([int] $server.Length) + $server + [BitConverter]::GetBytes([int] 0) + [BitConverter]::GetBytes([int] 0) + (New-Object byte[] 32)
+    Set-ItemProperty $connections DefaultConnectionSettings ([byte[]] $blob) -Type Binary
+    Set-ItemProperty $key ProxyEnable 1 -Type DWord
+    Set-ItemProperty $key ProxyServer '10.255.255.1:8080'
+  cleanup: |
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    $connections = "$key\Connections"
+    $saved = (Get-ItemProperty $connections -ErrorAction SilentlyContinue).ScenarioSaved
+    if ($saved) { Set-ItemProperty $connections DefaultConnectionSettings ([byte[]] $saved) -Type Binary; Remove-ItemProperty $connections ScenarioSaved }
+    else { Remove-ItemProperty $connections DefaultConnectionSettings -ErrorAction SilentlyContinue }
+    Set-ItemProperty $key ProxyEnable 0 -Type DWord
+    Remove-ItemProperty $key ProxyServer -ErrorAction SilentlyContinue
+  check: [network, diagnose]
+  expect: { finding: 'proxy', action: network.proxy.disable }
+
+- id: dead-dns-servers
+  area: network
+  question: Websites say "server not found", but pinging 8.8.8.8 works.
+  plant: |
+    $adapter = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1
+    Set-DnsClientServerAddress -InterfaceAlias $adapter.Name -ServerAddresses 10.255.255.1, 10.255.255.2
+    Clear-DnsClientCache
+  cleanup: |
+    Get-NetAdapter | ForEach-Object { Set-DnsClientServerAddress -InterfaceAlias $_.Name -ResetServerAddresses -ErrorAction SilentlyContinue }
+    Clear-DnsClientCache
+  check: [network, diagnose]
+  expect: { finding: 'DNS', action: network.dns.automatic }
+
+- id: firewall-blocks-web
+  area: network
+  question: Nothing can reach the internet, but the Wi-Fi says connected.
+  plant: |
+    New-NetFirewallRule -Name 'scenario-block-web' -DisplayName 'Scenario: block web' -Direction Outbound -Action Block -Protocol TCP -RemotePort 80, 443 | Out-Null
+  cleanup: Remove-NetFirewallRule -Name 'scenario-block-web' -ErrorAction SilentlyContinue
+  check: [network, diagnose]
+  expect: { finding: 'firewall rule', action: network.firewall.block-rule.disable }
+
+- id: hosts-file-override
+  area: network
+  question: Windows says "No internet" even though browsing works.
+  plant: |
+    $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+    Copy-Item $hosts "$hosts.scenario" -Force
+    Add-Content $hosts "`r`n0.0.0.0 www.msftconnecttest.com"
+  cleanup: |
+    $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+    if (Test-Path "$hosts.scenario") { Move-Item "$hosts.scenario" $hosts -Force }
+  check: [network, diagnose]
+  expect: { finding: 'hosts file' }
+
+- id: reserved-dev-port
+  area: developer
+  question: My dev server fails with "access denied" on port 3000, and nothing is using it.
+  plant: netsh.exe int ipv4 add excludedportrange protocol=tcp startport=3000 numberofports=2 | Out-Null
+  cleanup: netsh.exe int ipv4 delete excludedportrange protocol=tcp startport=3000 numberofports=2 | Out-Null
+  check: [network, diagnose]
+  expect: { finding: 'reserves TCP port.*3000' }
+
+- id: update-service-disabled
+  area: repair
+  question: Windows Update says it can't check for updates (0x80070422).
+  plant: Set-Service wuauserv -StartupType Disabled
+  cleanup: Set-Service wuauserv -StartupType Manual
+  check: [repair-status]
+  expect: { finding: 'wuauserv.*disabled|disabled.*Windows Update', action: services.start-type.set }
+
+- id: wsus-left-behind
+  area: repair
+  question: Updates fail with 0x8024401C on a laptop I bought from my old company.
+  plant: |
+    $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+    New-Item "$wu\AU" -Force | Out-Null
+    Set-ItemProperty $wu WUServer 'http://wsus.invalid:8530'
+    Set-ItemProperty $wu WUStatusServer 'http://wsus.invalid:8530'
+    Set-ItemProperty "$wu\AU" UseWUServer 1 -Type DWord
+  cleanup: Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -Recurse -Force -ErrorAction SilentlyContinue
+  check: [repair-status]
+  expect: { finding: 'WSUS' }
+
+- id: path-dead-entries
+  area: developer
+  question: My terminal is slow to find commands and PATH looks messy.
+  plant: |
+    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+    [Environment]::SetEnvironmentVariable('ScenarioPathBefore', $path, 'User')
+    [Environment]::SetEnvironmentVariable('Path', "C:\ScenarioGone\bin;C:\ScenarioGone\tools;$path", 'User')
+  cleanup: |
+    [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('ScenarioPathBefore', 'User'), 'User')
+    [Environment]::SetEnvironmentVariable('ScenarioPathBefore', $null, 'User')
+  check: [dev]
+  expect: { finding: "don't exist", action: dev.path.remove }
+
+- id: path-shadows-tool
+  area: developer
+  question: I installed a new version of a tool but the old one still runs.
+  plant: |
+    foreach ($dir in 'C:\ScenarioOld\bin', 'C:\ScenarioNew\bin') {
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Copy-Item "$env:SystemRoot\System32\where.exe" "$dir\node.exe" -Force
+    }
+    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+    [Environment]::SetEnvironmentVariable('ScenarioPathBefore', $path, 'User')
+    [Environment]::SetEnvironmentVariable('Path', "C:\ScenarioOld\bin;C:\ScenarioNew\bin;$path", 'User')
+  cleanup: |
+    [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('ScenarioPathBefore', 'User'), 'User')
+    [Environment]::SetEnvironmentVariable('ScenarioPathBefore', $null, 'User')
+    Remove-Item 'C:\ScenarioOld', 'C:\ScenarioNew' -Recurse -Force -ErrorAction SilentlyContinue
+  check: [dev]
+  expect: { finding: 'node runs .*hides', action: dev.path.add }
+
+- id: wslconfig-typos
+  area: wsl
+  question: I set WSL's memory in .wslconfig but it still uses half my RAM.
+  plant: |
+    $file = Join-Path $env:USERPROFILE '.wslconfig'
+    if (Test-Path $file) { Copy-Item $file "$file.scenario" -Force }
+    Set-Content $file "[wsl2]`r`nmemroy=4GB`r`nprocessors=two`r`n" -Encoding ascii
+  cleanup: |
+    $file = Join-Path $env:USERPROFILE '.wslconfig'
+    Remove-Item $file -Force -ErrorAction SilentlyContinue
+    if (Test-Path "$file.scenario") { Move-Item "$file.scenario" $file -Force }
+  check: [wsl]
+  expect: { finding: '\.wslconfig', action: wsl.config }
+
+- id: camera-blocked-by-policy
+  area: peripherals
+  question: Teams says it can't find my camera, and the camera settings are greyed out.
+  plant: |
+    New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Camera' -Force | Out-Null
+    Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Camera' AllowCamera 0 -Type DWord
+  cleanup: Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Camera' -Recurse -Force -ErrorAction SilentlyContinue
+  check: [camera]
+  expect: { finding: 'policy turns cameras off' }
+
+- id: camera-privacy-off
+  area: peripherals
+  question: No app can use my webcam.
+  plant: |
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam'
+    New-Item $key -Force | Out-Null
+    Set-ItemProperty $key Value 'Deny'
+  cleanup: Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam' Value 'Allow'
+  check: [camera]
+  expect: { finding: 'Camera access is' }
+
+- id: microphone-privacy-off
+  area: peripherals
+  question: People on calls can't hear me.
+  plant: |
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+    New-Item $key -Force | Out-Null
+    Set-ItemProperty $key Value 'Deny'
+  cleanup: Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone' Value 'Allow'
+  check: [audio]
+  expect: { finding: 'Microphone access is' }
+
+# Bluetooth faults need an adapter, which Windows Sandbox doesn't have; they're covered by unit tests instead.
+- id: audio-service-disabled
+  area: peripherals
+  question: There's no sound at all since I ran a cleanup tool, and Sound settings shows no devices.
+  plant: |
+    Stop-Service Audiosrv -Force -ErrorAction SilentlyContinue
+    Set-Service Audiosrv -StartupType Disabled
+  cleanup: |
+    Set-Service Audiosrv -StartupType Automatic
+    Start-Service Audiosrv -ErrorAction SilentlyContinue
+  check: [audio]
+  expect: { finding: 'Windows Audio service is disabled', action: services.start-type.set }
+
+- id: print-spooler-disabled
+  area: peripherals
+  question: Nothing prints, and my printers disappeared.
+  plant: |
+    Stop-Service Spooler -Force
+    Set-Service Spooler -StartupType Disabled
+  cleanup: |
+    Set-Service Spooler -StartupType Automatic
+    Start-Service Spooler
+  check: [printers]
+  expect: { finding: 'spooler', action: services.start-type.set }
+
+- id: uac-off
+  area: accounts
+  question: Store apps won't open, and every program runs as admin.
+  plant: Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' EnableLUA 0 -Type DWord
+  cleanup: Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' EnableLUA 1 -Type DWord
+  check: [accounts]
+  expect: { finding: 'User Account Control is off' }
+
+- id: task-manager-blocked
+  area: policies
+  question: Task Manager says it has been disabled by your administrator, on my home PC.
+  plant: |
+    New-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' -Force | Out-Null
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' DisableTaskMgr 1 -Type DWord
+  cleanup: Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' DisableTaskMgr -ErrorAction SilentlyContinue
+  check: [policies]
+  expect: { finding: 'Task Manager is blocked' }
+
+- id: startup-entry-missing-program
+  area: startup
+  question: I get an error about a missing file every time I sign in.
+  plant: Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'OldUpdater' '"C:\Program Files\OldVendor\updater.exe" /background'
+  cleanup: Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'OldUpdater' -ErrorAction SilentlyContinue
+  check: [snapshot, --only, startup]
+  expect: { finding: 'no longer exists', action: startup.user-item.disable }
+
+- id: windows-update-blocked-by-policy
+  area: policies
+  question: The Windows Update page says some settings are managed by my organisation, but it's my own PC.
+  plant: |
+    New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Force | Out-Null
+    Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' NoAutoUpdate 1 -Type DWord
+  cleanup: Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -Recurse -Force -ErrorAction SilentlyContinue
+  check: [policies]
+  expect: { finding: 'Automatic updates are turned off by policy' }

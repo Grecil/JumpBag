@@ -9,6 +9,11 @@ Nothing has been released yet. This is how the project was built, phase by phase
 - The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.
 - `skill/install.ps1` briefly moved installs from before the rename over (the journal, driver backups and findings, with the journal's permissions kept). The repository was never published, so the only such install was the maintainer's PC; once it was migrated, that code was removed before the first release. An install from before the rename has to be moved by hand.
 
+### Broken-PC scenarios
+
+- `tests/scenarios/scenarios.yaml`: 20 faults, each planted for real in Windows Sandbox and checked against the findings of the tool its question leads to (`jumpbag scenario run`, guarded like the round trips; `Invoke-RoundTrips.ps1 -Scenarios`). 19 of 20 pass; the first run passed 14 and found the gaps below.
+- Findings now name their fix for a `.wslconfig` typo (`wsl.config.set`) and a disabled print spooler (`services.start-type.set`), and a disabled Windows Audio service is a finding with its fix.
+
 ### Release packaging
 
 - `build/Publish-Release.ps1` builds self-contained single-file zips for x64 and ARM64 with checksums; `.github/workflows/release.yml` builds, signs (once set up) and publishes them on a `v*` tag. The x64 zip passed every round trip in Windows Sandbox with no .NET installed (66 passed, 0 failed).

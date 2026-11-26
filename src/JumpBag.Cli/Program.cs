@@ -37,6 +37,9 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["scenario", "run", .. var rest]:
+                return ScenarioCommand.Run(rest, stdout, stderr);
+
             case ["setup", .. var rest]:
                 return SetupCommand.Run(rest, stdout, stderr);
 

@@ -15,7 +15,11 @@
     Only this pack.
 
 .PARAMETER Action
-    Only this action.
+    Only this action (with -Scenarios: only this scenario id).
+
+.PARAMETER Scenarios
+    Run the broken-PC scenarios (tests\scenarios\scenarios.yaml) instead of the round trips: each plants a
+    fault and checks that the tool a person's question leads to names the cause and the fix.
 
 .PARAMETER TimeoutMinutes
     How long to wait for the Sandbox before giving up. Default 40.
@@ -35,7 +39,8 @@ param(
     [string] $Action,
     [int] $TimeoutMinutes = 40,
     [string] $Release,
-    [switch] $DisableAppControlInSandbox
+    [switch] $DisableAppControlInSandbox,
+    [switch] $Scenarios
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,8 +94,19 @@ $dotnetFolder = if ($dotnet) {
 
 # Inside the Sandbox the staging folder is C:\jumpbag. The run writes its results there, then shuts the Sandbox down.
 $filter = ''
-if ($Pack) { $filter += ",'--pack','$Pack'" }
-if ($Action) { $filter += ",'--action','$Action'" }
+if ($Scenarios) {
+    # The broken-PC scenarios instead of the round trips: plant each fault, check the findings name it.
+    Copy-Item -Path (Join-Path $repo 'tests\scenarios') -Destination (Join-Path $stage 'scenarios') -Recurse
+    $verbs = "'scenario','run','C:\jumpbag\scenarios\scenarios.yaml'"
+    $resultFile = 'scenarios.json'
+    if ($Action) { $filter += ",'--only','$Action'" }
+}
+else {
+    $verbs = "'pack','roundtrip','C:\jumpbag\packs'"
+    $resultFile = 'roundtrip.json'
+    if ($Pack) { $filter += ",'--pack','$Pack'" }
+    if ($Action) { $filter += ",'--action','$Action'" }
+}
 $appControl = if ($DisableAppControlInSandbox) {
     @"
 # Inside the Sandbox only: record the code integrity policies, then turn Smart App Control off and refresh.
@@ -111,7 +127,7 @@ Start-Sleep -Seconds 10  # let networking settle after sign-in
 try {
     `$exe = '$exeInside'
     "user: `$env:USERNAME; program present: `$(Test-Path `$exe) (`$exe); .NET installed: `$(Test-Path 'C:\Program Files\dotnet\dotnet.exe')" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
-    `$arguments = @($firstArgument'pack','roundtrip','C:\jumpbag\packs','--out',"`$results\roundtrip.json"$filter)
+    `$arguments = @($firstArgument$verbs,'--out',"`$results\$resultFile"$filter)
     `$process = Start-Process -FilePath `$exe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
         -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"
     `$code = `$process.ExitCode
@@ -174,5 +190,5 @@ if (-not (Test-Path $done)) {
 # A run that never reported an exit code failed, whatever else it says.
 $digits = (Get-Content $done) -replace '[^\d-]', ''
 $exit = if ($digits) { [int]$digits } else { 1 }
-Write-Host "Results: $results\roundtrip.json"
+Write-Host "Results: $results\$resultFile"
 exit $exit

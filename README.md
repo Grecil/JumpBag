@@ -72,6 +72,8 @@ Each line names the read-only tool that finds the cause and the actions that fix
 
 Details: [SAFETY.md](docs/SAFETY.md).
 
+**The diagnosis is tested too.** 20 broken-PC scenarios plant a real fault in Windows Sandbox (a stale proxy, dead DNS servers, a firewall rule blocking the web, a reserved dev port, PATH shadowing a tool, a `.wslconfig` typo, a camera policy, disabled audio or print services, and more) and check that the tool a person's question leads to names the cause and the fix: 19 of 20 pass (2026-11-26). The one left is a disabled Windows Update service, which no action can turn back on today ([scenarios](docs/scenarios.md)).
+
 ## Also included
 
 Tweak packs for settings people change all the time, with the same undo:
@@ -90,8 +92,8 @@ Tweak packs for settings people change all the time, with the same undo:
 ## Roadmap
 
 1. The first release: the build, `jumpbag setup` and the release workflow are done; code signing, publishing and the winget submission are next ([releasing](docs/releasing.md)).
-2. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
-3. A broken-PC scenario suite: faults planted in Windows Sandbox, and a check that the right tool names the cause and the right fix.
+2. A `checkup` tool: the quick checks at once, causes before symptoms, checked against the scenario suite.
+3. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
 
 **Ideas, not plans:** desired-state specs and drift detection, a community pack registry, and managing many PCs.
 
@@ -110,7 +112,7 @@ Pack tests need PowerShell 7 and Pester 5 (`Invoke-Pester -Path packs`). Round t
 ## Documentation
 
 - [Read-only tools](docs/insight.md), [network](docs/network.md), [repair and drivers](docs/repair-and-drivers.md), [WSL](docs/wsl.md), [developer setup](docs/dev.md), [sharing](docs/sharing.md), [peripherals](docs/peripherals.md), [settings](docs/settings.md), [the watcher](docs/watcher.md).
-- [Safety policy](docs/SAFETY.md), [pack authoring guide](docs/pack-authoring.md) and [releasing](docs/releasing.md).
+- [Safety policy](docs/SAFETY.md), [pack authoring guide](docs/pack-authoring.md), [broken-PC scenarios](docs/scenarios.md) and [releasing](docs/releasing.md).
 - [Demand](docs/demand.md): what people ask most about Windows.
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
 
