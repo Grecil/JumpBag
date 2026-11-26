@@ -1,0 +1,73 @@
+# Changelog
+
+Nothing has been released yet. This is how the project was built, phase by phase, newest first.
+
+## Unreleased
+
+### Hardening and diagnostics gaps (after phase 8)
+
+- The agent service runs admin changes after a Yes in a Windows dialog on the desktop, so the coding agent no longer needs to run elevated ([how](docs/SAFETY.md#how-changes-run)). Actions that must run as the user are marked `runs_as_user` and refused there.
+- New read-only tools: `get_policies` (Group Policy and MDM), `get_camera`, `get_bluetooth`, `get_user_folders` (OneDrive folder backup), `get_kernel_memory` (pool leaks). Boot partitions and WinRE in `get_repair_status`, inactive displays in `get_displays`, app crash causes in `get_hardware_health`, ports, encrypted DNS and VPN in `diagnose_network`, Store apps in the startup and app lists, triage dump analysis in `get_crash_history`.
+- `network.proxy.winhttp-reset`, and `agent repair fix` and `agent drivers fix`, which fix step by step without the model.
+- Round trips: `agent pack roundtrip` applies and undoes every action with a test case, only on a disposable virtual machine. In Windows Sandbox: 66 passed, 0 failed, 3 not applicable, 31 skipped with reasons. It found 4 pack bugs, now fixed.
+- Collectors run programs through one helper with a real timeout.
+
+### Phase 8: the watcher ([guide](docs/watcher.md))
+
+- Watcher rules in each pack's `rules/` folder: events in a window, boots much slower than usual (explained by what slowed them and what changed since the boot before), and changes (drivers, services, apps, updates, Windows features). 14 rules, from unclean shutdowns and blue screens to disk and hardware errors.
+- The `AgentWatcher` service (`skill/install.ps1 -Service`): event log subscriptions, no polling (0 ms of CPU in 9 idle minutes on the test PC); the watcher only writes findings.
+- `get_watcher_findings`, `agent findings` and `agent watcher scan` (a read-only replay of the last 30 days through the rules).
+- The tray icon (`skill/install.ps1 -Tray`): coloured by the worst new finding, a notification for each new one, and a findings window with "Copy for Claude".
+
+### Phase 7: sharing and access ([guide](docs/sharing.md))
+
+- `get_sharing_status` and `agent sharing`: each network's firewall profile, the file sharing, discovery and Remote Desktop firewall rules, shares and mapped drives, SMB signing and guest settings (why a NAS stops working on Windows 11 24H2), SMB1, and Remote Desktop (edition, NLA, port, Credential Guard and saved passwords).
+- **sharing** pack: set a network Private or Public, turn on discovery and file sharing for Private networks only, and turn Remote Desktop on (NLA kept, never open on Public networks) or off. SMB1 is never turned on.
+- Accounts: `get_accounts` and the **accounts** pack (allow removing the PIN, give or take admin rights, never demoting the signed-in or last admin).
+- Ownership and permissions: `get_permissions` explains "Access denied", and `permissions.ownership.take` makes you the owner of data from another PC or an old drive, with every item's owner and permissions saved for an exact undo.
+
+### Everyday settings ([guide](docs/settings.md))
+
+- `get_everyday_settings` and `agent settings`: Windows Update active hours, restart reminders, pauses and policies; the time zone and automatic time; the Print Screen key; languages and keyboards.
+- **updates**, **time** and **keyboard** packs.
+
+### Phase 6: WSL, VMs and developer ([guide](docs/wsl.md))
+
+- `get_wsl_status` and `agent wsl [--error <text>]`, without starting WSL: firmware virtualization, the hypervisor and what keeps it on, the features WSL needs, each distro, `.wslconfig` mistakes WSL ignores silently, Docker's data disk, and VirtualBox, VMware and Android emulators that clash with Hyper-V.
+- **wsl** pack. Packs reach `wsl.exe` only through a cmdlet that runs fixed management operations, never Linux commands.
+- Developer setup ([guide](docs/dev.md)): `get_dev_environment` (PATH, which copy of each tool runs, package managers, CUDA, long paths, Developer Mode, Dev Drives) and the **dev** pack.
+
+### Phase 5: repair and drivers ([guide](docs/repair-and-drivers.md))
+
+- `get_repair_status`, `get_crash_history`, `get_devices`.
+- **repair** pack (DISM RestoreHealth, SFC, Windows Update cache reset) and **drivers** pack (back up all drivers, roll a device back with undo; network and graphics rollbacks have a dead-man's switch).
+- Displays, audio and printers ([guide](docs/peripherals.md)): `get_displays`, `get_audio_devices`, `get_printers`, and the display, audio and printers packs.
+
+### Phase 4: network ([guide](docs/network.md))
+
+- A diagnosis ladder in plain code: adapter, Wi-Fi link, IP address, router, DNS, internet, then proxy, VPN and firewall. Four planted faults were found and fixed in Windows Sandbox.
+- `diagnose_network`, `get_wifi_details`, `get_network_connections`, `benchmark_network`, and the **network** pack with a dead-man's switch on changes that could cut the connection.
+- `agent network fix`, which diagnoses and fixes without the model, asking before each change; `agent network capture --consent` for Packet Monitor's counters, with no packet contents kept.
+
+### Phase 3: system tuning
+
+- Declarative registry tweaks: a manifest lists values; the core saves, writes, verifies and restores them, and refuses protected keys.
+- **privacy**, **gaming**, **explorer**, **services**, **power** and **debloat** packs.
+- The **file-recovery** and **registry** playbooks, and `get_recovery_options`.
+
+### Phase 2: transaction engine ([how it works](docs/pack-authoring.md#how-the-engine-runs-an-action))
+
+- `agent plan`, `agent run`, `agent undo`, `agent journal`: actions run as transactions and roll back on failure, with the rollback itself verified.
+- Pack scripts checked against their declared commands, then run in ConstrainedLanguage mode.
+- A journal entry before every change, and a safety stop after any failed rollback.
+- **startup**, **storage**, **registry** and **recovery** packs.
+
+### Phase 1: read-only insight ([guide](docs/insight.md))
+
+- Collectors for hardware, disk usage, startup items, boot performance, memory and CPU, installed apps, services, security status and hardware health.
+- The MCP server (`agent-mcp.exe`), with nine read-only tools at the time, and a Claude Code skill with playbooks.
+- `agent snapshot`, and privacy masking: user and computer names, profile paths and emails are masked; serial numbers, MAC addresses and Wi-Fi names are never collected.
+
+### Phase 0: foundations
+
+- The .NET 10 solution, the action-pack format and validator (`agent pack validate`), the Never list, an example pack, and CI on a fresh Windows VM.

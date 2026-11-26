@@ -1,8 +1,8 @@
-# Read-only insight (phase 1)
+# Read-only tools
 
-Phase 1 lets an AI agent explain a Windows PC without changing anything. It has three parts:
+The read-only tools let an AI agent explain a Windows PC without changing anything. They have three parts:
 
-- **Collectors** in `src/Agent.Core/Insight`: plain C# that reads WMI, the registry, event logs, the file system and process lists. Nothing in that folder writes to any of them.
+- **Collectors** in `src/Agent.Core` (Insight, Network, Devices, Peripherals, Settings and the other area folders): plain C# that reads WMI, the registry, event logs, the file system and process lists, and runs a few Windows programs that only report (netsh, pnputil, powercfg). None of them write anything.
 - **The MCP server** (`agent-mcp.exe`): exposes each collector as a read-only MCP tool.
 - **The Claude Code skill** (`skill/windows/playbooks/insight.md`): tells the model which tool answers which question, and how to explain the results.
 
@@ -10,24 +10,69 @@ The CLI exposes the same data with `agent snapshot`.
 
 ## Tools
 
-| MCP tool | Snapshot section | What it reports |
-| --- | --- | --- |
-| `get_system_overview` | `system` | Windows version, uptime, PC model, CPU, RAM and modules, GPUs and drivers, disks, volumes, network adapters, battery charge |
-| `get_disk_usage` | `disk` | Free space, Recycle Bin, pagefile and hibernation files, known space users with cleanup hints, biggest profile and AppData folders, largest files |
-| `get_startup_items` | `startup` | Run keys, Startup folders, non-Windows scheduled tasks at boot or logon, enabled or disabled |
-| `get_boot_performance` | `boot` | Boot times and what slowed them (admin), last boot, Fast Startup, boots and unexpected shutdowns in 30 days |
-| `get_memory_usage` | `memory` | RAM and commit charge, top processes by memory and CPU, grouped by name |
-| `get_activity` | `agent activity` | What is busy now, over about a second: CPU and disk I/O per process, each disk's active % and queue, GPU engine use and video memory per process and GPU, and Windows' own background work actually running |
-| `get_power_status` | `agent power` | Sleep states (including Modern Standby), plan processor caps and wake timers, processor speed and limits, temperatures, two weeks of wakes and their sources, devices and tasks allowed to wake the PC, what blocks sleep now (admin) |
-| `get_installed_apps` | `apps` | Installed desktop apps with version, publisher, date and size |
-| `get_services` | `services` | Services with state, start mode and publisher (non-Microsoft by default) |
-| `get_security_status` | `security` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop, last Windows update |
-| `get_hardware_health` | `health` | Disk health (temperature, wear and errors need admin), battery wear, stability index, crashes, blue screens, failed updates |
-| `get_recovery_options` | `recovery` | For lost files: drive types (SSD or HDD), TRIM, file systems, free space, shadow copies (admin), Recycle Bin, File History, OneDrive, whether winfr is installed |
+All 35 tools are read-only. The network tools send test traffic and nothing else. A test checks that this table lists every tool the server has.
 
-Every result has a `notes` list that says what was unavailable and why.
+**The PC**
 
-The network tools (`diagnose_network`, `get_wifi_details`, `get_network_connections`) arrived in phase 4 and are described in [network.md](network.md).
+| MCP tool | What it reports |
+| --- | --- |
+| `get_system_overview` | Windows version, uptime, PC model, CPU, RAM and modules, GPUs and drivers, disks, volumes, network adapters, battery charge |
+| `get_disk_usage` | Free space, Recycle Bin, pagefile and hibernation files, known space users with cleanup hints, biggest profile and AppData folders, largest files |
+| `get_startup_items` | Run keys, Startup folders, Store apps' startup tasks, non-Windows scheduled tasks at boot or logon |
+| `get_boot_performance` | Boot times and what slowed them (admin), last boot, Fast Startup, boots and unexpected shutdowns in 30 days |
+| `get_memory_usage` | RAM and commit charge, top processes by memory and CPU |
+| `get_kernel_memory` | Nonpaged and paged pools against RAM and uptime, the pool tags using most and the driver behind each, for a PC that slows down until restarted |
+| `get_activity` | What is busy now: CPU and disk I/O per process, each disk's active % and queue, GPU use per process, Windows' own background work |
+| `get_power_status` | Sleep states, plan processor caps and wake timers, processor speed and limits, two weeks of wakes and their sources, what blocks sleep now (admin) |
+| `get_installed_apps` | Desktop and Store apps with version, publisher, date and size |
+| `get_services` | Services with state, start mode and publisher |
+| `get_security_status` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop, last Windows update |
+| `get_hardware_health` | Disk health, battery wear, stability index, app crashes and their likely causes, blue screens, failed updates |
+| `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
+| `query_event_log` | Any event log except Security, filtered by source, ID, level and time, with repeats grouped |
+
+**Repair, crashes and drivers** ([guide](repair-and-drivers.md))
+
+| MCP tool | What it reports |
+| --- | --- |
+| `get_repair_status` | Component store health, SFC results, pending restarts and why, failed updates with codes explained, boot partitions and WinRE |
+| `get_crash_history` | Blue screens told apart from power loss and sleep failures, dumps and live kernel reports, the driver named by triage dump analysis |
+| `get_devices` | Problem devices with the code explained, driver ages, older and newer driver versions on the PC |
+| `get_recovery_options` | For lost files: SSD or HDD, TRIM, free space, shadow copies (admin), File History, OneDrive, whether winfr is installed |
+| `get_user_folders` | Where Desktop, Documents and Pictures really are, and whether OneDrive backs them up |
+
+**Network** ([guide](network.md))
+
+| MCP tool | What it reports |
+| --- | --- |
+| `diagnose_network` | Each layer from adapter to internet, stopping at the first broken one, then proxy, VPN, firewall, encrypted DNS and reserved port ranges |
+| `benchmark_network` | Wi-Fi link and congestion, jitter and loss to the router and the internet, double NAT, DNS speed, optionally speed and bufferbloat |
+| `get_wifi_details` | Signal, band, channel, standard, link rates, nearby networks per channel, disconnect history |
+| `get_network_connections` | Connections and listening ports by process, with the services inside svchost |
+| `get_sharing_status` | Firewall profiles and sharing rules, shares and mapped drives, SMB signing and guest access, Remote Desktop |
+
+**Devices and peripherals** ([guide](peripherals.md))
+
+| MCP tool | What it reports |
+| --- | --- |
+| `get_displays` | Active and inactive displays, connection, resolution and native resolution, refresh rates, scaling, HDR |
+| `get_audio_devices` | Playback and recording devices, the defaults for apps and calls, formats and connections |
+| `get_camera` | Each camera and its state, the camera privacy switches, a policy turning cameras off, and which apps are using the camera now |
+| `get_bluetooth` | The adapter and driver, whether Bluetooth is on or blocked, airplane mode, the support service, paired devices' state |
+| `get_printers` | Printers, the default, stuck jobs (document names aren't collected), the spooler |
+
+**Accounts, settings and developer setup**
+
+| MCP tool | What it reports |
+| --- | --- |
+| `get_accounts` | Local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles |
+| `get_permissions` | Who owns a file or folder and who may use it, explaining "Access denied" |
+| `get_policies` | Group Policy and MDM settings that grey out or revert a setting, and who manages the PC |
+| `get_everyday_settings` | Update active hours, restarts and pauses, time zone and clock, languages and keyboards, the Print Screen key |
+| `get_dev_environment` | Every PATH entry, which copy of each tool runs and what it hides, package managers, CUDA, long paths, Dev Drives ([guide](dev.md)) |
+| `get_wsl_status` | Virtualization, the hypervisor, WSL features, distros and their disks, `.wslconfig` mistakes, other hypervisors ([guide](wsl.md)) |
+
+Every result has a `notes` list that says what was unavailable and why. The CLI shows the same data: `agent snapshot` for the PC sections, and a command per area (`agent network`, `agent wsl`, `agent dev` and so on).
 
 ## Administrator rights
 
