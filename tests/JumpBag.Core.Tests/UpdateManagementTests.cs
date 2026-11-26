@@ -9,6 +9,28 @@ public sealed class UpdateManagementTests
     private const string Policies = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate";
     private const string Au = Policies + @"\AU";
     private const string Servicing = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing";
+    private const string Mdm = @"SOFTWARE\Microsoft\PolicyManager\current\device\Update";
+
+    // Intune writes its update rings through the Update CSP, not the Group Policy key.
+    [Theory]
+    [InlineData("DeferQualityUpdatesPeriodInDays", 7)]
+    [InlineData("TargetReleaseVersion", "24H2")]
+    [InlineData("AllowAutoUpdate", 5)]
+    [InlineData("UpdateServiceUrl", "http://wsus.example:8530")]
+    [InlineData("AllowUpdateService", 0)]
+    public void IntuneUpdatePoliciesCountAsManaged(string name, object value)
+    {
+        var updates = From((Mdm, name, value));
+
+        Assert.True(updates.Managed);
+        Assert.True(updates.Mdm);
+        Assert.Contains("Intune", updates.UpdateRepairWarning(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("UpdateServiceUrl", "https://update.microsoft.com")] // the CSP's default
+    [InlineData("AllowAutoUpdate", 1)]
+    public void IntuneDefaultsArentManagement(string name, object value) => Assert.False(From((Mdm, name, value)).Managed);
 
     private static UpdateManagement From(params (string Path, string Name, object Value)[] values) =>
         UpdateManagement.Read((path, name) => values.FirstOrDefault(v => v.Path == path && v.Name == name).Value);
