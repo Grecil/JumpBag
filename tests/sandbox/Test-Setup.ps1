@@ -1,0 +1,156 @@
+<#
+.SYNOPSIS
+    Tests jumpbag setup from a release in Windows Sandbox: install, register with clients, the service, and removal.
+
+.DESCRIPTION
+    The Sandbox has no MCP clients, so the script creates the settings folders VS Code, Cursor and Codex use
+    (setup only writes to clients whose folder exists), then runs, from the release folder:
+      jumpbag setup vscode cursor codex --service
+    and checks each settings file names the installed server, the CLI and packs are installed, the service runs,
+    and a plan from a non-elevated process goes through the service. Then
+      jumpbag setup --remove vscode cursor codex --service
+    and checks the registrations, the service and the program folder are gone. Results go to results\setup.txt.
+
+.PARAMETER Release
+    The release zip or unzipped folder (win-x64).
+
+.PARAMETER DisableAppControlInSandbox
+    Turns Smart App Control off inside the Sandbox only, which blocks the unsigned release otherwise.
+#>
+param(
+    [Parameter(Mandatory)] [string] $Release,
+    [int] $TimeoutMinutes = 15,
+    [switch] $DisableAppControlInSandbox
+)
+
+$ErrorActionPreference = 'Stop'
+$sandbox = Join-Path $env:SystemRoot 'System32\WindowsSandbox.exe'
+if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) { throw 'A Windows Sandbox is already running; close it first.' }
+
+$stage = Join-Path ([IO.Path]::GetTempPath()) ('jumpbag-setup-test-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$results = Join-Path $stage 'results'
+New-Item -ItemType Directory -Force -Path $results | Out-Null
+if ($Release -like '*.zip') { Expand-Archive -LiteralPath $Release -DestinationPath (Join-Path $stage 'release') }
+else { Copy-Item -Path $Release -Destination (Join-Path $stage 'release') -Recurse }
+if (-not (Test-Path (Join-Path $stage 'release\jumpbag.exe'))) { throw 'The release has no jumpbag.exe.' }
+
+$appControl = if ($DisableAppControlInSandbox) {
+    "& reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy /v VerifiedAndReputablePolicyState /t REG_DWORD /d 0 /f | Out-Null; & CiTool.exe --refresh --json | Out-Null"
+} else { '' }
+
+$run = @'
+$ErrorActionPreference = 'Continue'
+$out = 'C:\test\results\setup.txt'
+function Log([string] $Text) { $Text | Out-File $out -Append -Encoding utf8 }
+function Check([string] $Name, [bool] $Ok) { Log ("{0}  {1}" -f $(if ($Ok) { 'PASS' } else { 'FAIL' }), $Name) }
+'started' | Out-File 'C:\test\results\started.txt' -Encoding ascii
+APPCONTROL
+Start-Sleep -Seconds 5
+
+# Copy the release out of the mapped folder, as a user would unzip it.
+$release = 'C:\Users\WDAGUtilityAccount\Downloads\jumpbag'
+Copy-Item -Path 'C:\test\release' -Destination $release -Recurse
+$exe = Join-Path $release 'jumpbag.exe'
+
+$files = @{
+    vscode = Join-Path $env:APPDATA 'Code\User\mcp.json'
+    cursor = Join-Path $env:USERPROFILE '.cursor\mcp.json'
+    codex  = Join-Path $env:USERPROFILE '.codex\config.toml'
+}
+foreach ($f in $files.Values) { New-Item -ItemType Directory -Force -Path (Split-Path $f) | Out-Null }
+# An existing Cursor file with another server, which setup must keep.
+'{ "mcpServers": { "other": { "command": "other.exe" } } }' | Out-File $files.cursor -Encoding ascii
+
+Log '== jumpbag setup vscode cursor codex --service'
+& $exe setup vscode cursor codex --service *>&1 | ForEach-Object { Log "   $_" }
+Check 'setup exit code 0' ($LASTEXITCODE -eq 0)
+
+$server = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'JumpBag\mcp') -Recurse -Filter 'jumpbag-mcp.exe' | Select-Object -First 1 -ExpandProperty FullName
+Check "server installed ($server)" ([bool] $server)
+Check 'user CLI installed' (Test-Path (Join-Path $env:LOCALAPPDATA 'JumpBag\cli\jumpbag.exe'))
+Check 'user packs installed' (Test-Path (Join-Path $env:LOCALAPPDATA 'JumpBag\packs\network\pack.yaml'))
+$vscode = Get-Content $files.vscode -Raw | ConvertFrom-Json
+Check 'VS Code names the server' ($vscode.servers.jumpbag.command -eq $server -and $vscode.servers.jumpbag.type -eq 'stdio')
+$cursor = Get-Content $files.cursor -Raw | ConvertFrom-Json
+Check 'Cursor names the server' ($cursor.mcpServers.jumpbag.command -eq $server)
+Check 'Cursor kept the other server' ($cursor.mcpServers.other.command -eq 'other.exe')
+Check 'Cursor backup kept' (Test-Path ($files.cursor + '.jumpbag-backup'))
+$codex = Get-Content $files.codex -Raw
+Check 'Codex names the server' ($codex -match [regex]::Escape("command = '$server'"))
+
+$service = Get-Service JumpBag -ErrorAction SilentlyContinue
+Check "service running ($($service.Status))" ($service.Status -eq 'Running')
+Check 'machine CLI installed' (Test-Path (Join-Path $env:ProgramFiles 'JumpBag\cli\jumpbag.exe'))
+$owner = (Get-Acl (Join-Path $env:ProgramFiles 'JumpBag\cli\jumpbag.exe')).Owner
+Check "machine files owned by Administrators ($owner)" ($owner -like '*Administrators')
+
+# The MCP server answers a plain client.
+$init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
+$list = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+$psi = New-Object Diagnostics.ProcessStartInfo $server
+$psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+$p = [Diagnostics.Process]::Start($psi)
+$p.StandardInput.WriteLine($init); $p.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}'); $p.StandardInput.WriteLine($list); $p.StandardInput.Flush()
+$lines = @(); $deadline = (Get-Date).AddSeconds(30)
+while ($lines.Count -lt 2 -and (Get-Date) -lt $deadline) { $line = $p.StandardOutput.ReadLine(); if ($line) { $lines += $line } }
+$p.Kill()
+$tools = if ($lines.Count -ge 2) { (($lines[1] | ConvertFrom-Json).result.tools).Count } else { 0 }
+Check "MCP server lists its tools ($tools)" ($tools -ge 35)
+
+# A plan from a non-elevated process goes through the service.
+$planOut = 'C:\test\results\plan.txt'
+& runas.exe /trustlevel:0x20000 "cmd /c `"$env:LOCALAPPDATA\JumpBag\cli\jumpbag.exe`" plan repair.sfc > `"$planOut`" 2>&1"
+Start-Sleep -Seconds 15
+$plan = Get-Content $planOut -Raw -ErrorAction SilentlyContinue
+Log "   plan: $plan"
+Check 'non-elevated plan goes through the service' ($plan -match 'runs through the JumpBag service')
+
+Log '== jumpbag setup --remove vscode cursor codex --service'
+& (Join-Path $env:LOCALAPPDATA 'JumpBag\cli\jumpbag.exe') setup --remove vscode cursor codex --service *>&1 | ForEach-Object { Log "   $_" }
+Check 'remove exit code 0' ($LASTEXITCODE -eq 0)
+Check 'VS Code unregistered' (-not ((Get-Content $files.vscode -Raw | ConvertFrom-Json).servers.PSObject.Properties.Name -contains 'jumpbag'))
+$cursor = Get-Content $files.cursor -Raw | ConvertFrom-Json
+Check 'Cursor unregistered, other kept' (-not ($cursor.mcpServers.PSObject.Properties.Name -contains 'jumpbag') -and $cursor.mcpServers.other.command -eq 'other.exe')
+Check 'Codex unregistered' (-not ((Get-Content $files.codex -Raw) -match 'mcp_servers.jumpbag'))
+Check 'service removed' (-not (Get-Service JumpBag -ErrorAction SilentlyContinue))
+Check 'machine folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'JumpBag')))
+
+'done' | Out-File 'C:\test\results\done.txt' -Encoding ascii
+shutdown.exe /s /t 5
+'@
+$run = $run.Replace('APPCONTROL', $appControl)
+
+$wsb = @"
+<Configuration>
+  <VGpu>Disable</VGpu>
+  <Networking>Enable</Networking>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>$stage</HostFolder>
+      <SandboxFolder>C:\test</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\test\run.ps1</Command>
+  </LogonCommand>
+</Configuration>
+"@
+
+# Without a byte-order mark: Windows Sandbox ignores a configuration that has one.
+$noBom = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText((Join-Path $stage 'run.ps1'), $run, $noBom)
+[IO.File]::WriteAllText((Join-Path $stage 'setup.wsb'), $wsb, $noBom)
+
+Start-Process -FilePath $sandbox -ArgumentList "`"$(Join-Path $stage 'setup.wsb')`""
+$done = Join-Path $results 'done.txt'
+$deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10 }
+
+$report = Join-Path $results 'setup.txt'
+if (Test-Path $report) { Get-Content $report }
+if (-not (Test-Path $done)) { Write-Warning "The Sandbox didn't finish within $TimeoutMinutes minutes. Results so far: $results"; exit 1 }
+$failures = @(Get-Content $report | Where-Object { $_ -like 'FAIL*' }).Count
+Write-Host "$failures check(s) failed. Results: $results"
+exit $(if ($failures -eq 0) { 0 } else { 1 })

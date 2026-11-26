@@ -37,6 +37,9 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["setup", .. var rest]:
+                return SetupCommand.Run(rest, stdout, stderr);
+
             case ["repair" or "drivers", "fix", .. var rest]:
                 return DoctorCommands.Run(args[0], rest, stdout, stderr);
 
@@ -471,6 +474,8 @@ internal static class Cli
         writer.WriteLine("      ProgramData journal); --allow-untrusted overrides that for pack development.");
         writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the safety checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
+        writer.WriteLine("  jumpbag setup <client>... [--service]  Install this release and register it with claude-code, claude-desktop,");
+        writer.WriteLine("                                    cursor, vscode or codex (or all); --remove undoes it.");
         writer.WriteLine("  jumpbag version                     Show the version.");
         writer.WriteLine("  jumpbag help                        Show this help.");
     }
