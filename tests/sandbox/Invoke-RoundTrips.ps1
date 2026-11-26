@@ -20,6 +20,10 @@
 .PARAMETER TimeoutMinutes
     How long to wait for the Sandbox before giving up. Default 40.
 
+.PARAMETER Release
+    A release folder (unzipped jumpbag-<version>-win-x64) or zip to test instead of building: its own
+    self-contained jumpbag.exe and packs run in a Sandbox that has no .NET, as on a user's PC.
+
 .PARAMETER DisableAppControlInSandbox
     On some Windows builds the Sandbox enforces Smart App Control, which blocks JumpBag's unsigned code
     ("An Application Control policy has blocked this file"). This switch turns it off inside the Sandbox only,
@@ -30,6 +34,7 @@ param(
     [string] $Pack,
     [string] $Action,
     [int] $TimeoutMinutes = 40,
+    [string] $Release,
     [switch] $DisableAppControlInSandbox
 )
 
@@ -47,14 +52,40 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) ('jumpbag-roundtrip-' + (Get-Date 
 $results = Join-Path $stage 'results'
 New-Item -ItemType Directory -Force -Path $results | Out-Null
 
-# Windows Sandbox enforces an application control policy that blocks unsigned programs such as jumpbag.exe's
-# launcher, and it has no .NET. So the Sandbox gets this PC's .NET (read-only) and runs jumpbag.dll through
-# Microsoft's signed dotnet.exe.
-$dotnet = Split-Path (Get-Command dotnet -ErrorAction Stop).Source -Parent
-Write-Host "Publishing jumpbag.dll to $stage\cli (run in the Sandbox with the .NET in $dotnet)"
-& dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --output (Join-Path $stage 'cli') --nologo -v quiet
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
-Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $stage 'packs') -Recurse
+if ($Release) {
+    # A self-contained release: its own jumpbag.exe and packs, and no .NET in the Sandbox.
+    if ($Release -like '*.zip') {
+        $unzipped = Join-Path $stage 'release'
+        Expand-Archive -LiteralPath $Release -DestinationPath $unzipped
+        $Release = $unzipped
+    }
+    if (-not (Test-Path (Join-Path $Release 'jumpbag.exe'))) { throw "$Release has no jumpbag.exe; pass an unzipped release folder or its zip." }
+    Write-Host "Testing the release in $Release"
+    Copy-Item -Path $Release -Destination (Join-Path $stage 'cli') -Recurse
+    Copy-Item -Path (Join-Path $Release 'packs') -Destination (Join-Path $stage 'packs') -Recurse
+    $dotnet = $null
+}
+else {
+    # Windows Sandbox has no .NET. So the Sandbox gets this PC's .NET (read-only) and runs jumpbag.dll
+    # through Microsoft's signed dotnet.exe.
+    $dotnet = Split-Path (Get-Command dotnet -ErrorAction Stop).Source -Parent
+    Write-Host "Publishing jumpbag.dll to $stage\cli (run in the Sandbox with the .NET in $dotnet)"
+    & dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --output (Join-Path $stage 'cli') --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+    Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $stage 'packs') -Recurse
+}
+$exeInside = if ($Release) { 'C:\jumpbag\cli\jumpbag.exe' } else { 'C:\dotnet\dotnet.exe' }
+$firstArgument = if ($Release) { '' } else { "'C:\jumpbag\cli\jumpbag.dll'," }
+$dotnetFolder = if ($dotnet) {
+    @"
+    <MappedFolder>
+      <HostFolder>$dotnet</HostFolder>
+      <SandboxFolder>C:\dotnet</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+
+"@
+} else { '' }
 
 # Inside the Sandbox the staging folder is C:\jumpbag. The run writes its results there, then shuts the Sandbox down.
 $filter = ''
@@ -78,9 +109,9 @@ $appControl
 Start-Sleep -Seconds 10  # let networking settle after sign-in
 `$code = 99
 try {
-    `$exe = 'C:\dotnet\dotnet.exe'
-    "user: `$env:USERNAME; dotnet present: `$(Test-Path `$exe)" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
-    `$arguments = @('C:\jumpbag\cli\jumpbag.dll','pack','roundtrip','C:\jumpbag\packs','--out',"`$results\roundtrip.json"$filter)
+    `$exe = '$exeInside'
+    "user: `$env:USERNAME; program present: `$(Test-Path `$exe) (`$exe); .NET installed: `$(Test-Path 'C:\Program Files\dotnet\dotnet.exe')" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
+    `$arguments = @($firstArgument'pack','roundtrip','C:\jumpbag\packs','--out',"`$results\roundtrip.json"$filter)
     `$process = Start-Process -FilePath `$exe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
         -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"
     `$code = `$process.ExitCode
@@ -103,12 +134,7 @@ $wsb = @"
       <SandboxFolder>C:\jumpbag</SandboxFolder>
       <ReadOnly>false</ReadOnly>
     </MappedFolder>
-    <MappedFolder>
-      <HostFolder>$dotnet</HostFolder>
-      <SandboxFolder>C:\dotnet</SandboxFolder>
-      <ReadOnly>true</ReadOnly>
-    </MappedFolder>
-  </MappedFolders>
+$dotnetFolder  </MappedFolders>
   <LogonCommand>
     <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\jumpbag\run.ps1</Command>
   </LogonCommand>

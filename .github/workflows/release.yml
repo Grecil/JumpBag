@@ -1,0 +1,75 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds self-contained zips for x64 and ARM64, signs the programs when signing is
+# set up, and publishes a GitHub release with the zips and SHA256SUMS.txt.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # to create the release
+      id-token: write   # for signing with Azure Trusted Signing through OIDC, once set up
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Tag ${{ github.ref_name }} isn't vX.Y.Z." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: |
+          dotnet test JumpBag.slnx --configuration Release
+          dotnet run --project src/JumpBag.Cli --configuration Release -- pack validate packs
+
+      - name: Build (x64 and ARM64, self-contained single files)
+        shell: pwsh
+        run: ./build/Publish-Release.ps1 -Build -Version ${{ steps.version.outputs.version }} -Out artifacts/release
+
+      # Signing is off until an account exists (SignPath's free plan for open-source projects, or Azure
+      # Trusted Signing). To turn on Azure Trusted Signing: set the repository variable CODE_SIGNING to
+      # "azure", and the variables AZURE_TENANT_ID, AZURE_CLIENT_ID, TRUSTED_SIGNING_ENDPOINT,
+      # TRUSTED_SIGNING_ACCOUNT and TRUSTED_SIGNING_PROFILE. Check the action's inputs against its README
+      # before the first signed release; this step hasn't run yet.
+      - name: Sign the programs
+        if: vars.CODE_SIGNING == 'azure'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          endpoint: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+          files-folder: artifacts/release
+          files-folder-filter: exe
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Package
+        shell: pwsh
+        run: ./build/Publish-Release.ps1 -Package -Version ${{ steps.version.outputs.version }} -Out artifacts/release
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem artifacts/release -Filter *.zip | ForEach-Object FullName) + 'artifacts/release/SHA256SUMS.txt'
+          $prerelease = if ('${{ steps.version.outputs.version }}' -like '*-*') { '--prerelease' } else { $null }
+          gh release create '${{ github.ref_name }}' @files --title 'JumpBag ${{ steps.version.outputs.version }}' --generate-notes $prerelease
