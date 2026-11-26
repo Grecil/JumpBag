@@ -16,7 +16,7 @@ The registry is Windows' settings database. Almost every setting lives there, bu
 ## Workflow
 
 1. **Find the setting.** Check [the settings map](registry/settings-map.md). If it isn't there, explain the structure from [how the registry works](registry/structure.md) and say what you are unsure of. Don't guess value names.
-2. **Read the current value** (read-only), for example: `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v HideFileExt`
+2. **Read the current value** with `query_registry` (read-only, no shell needed), for example path `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` and value `HideFileExt`. It won't read the SAM or SECURITY hives or the keys holding Wi-Fi names.
 3. **Plan the change.** `jumpbag plan` validates it and shows each step without changing anything.
 4. **Ask the user.** Give the current value, the new value, the effect, when it applies, and the undo command.
 5. **Run it** once the user has agreed: the JumpBag service asks them to approve HKLM changes in a dialog at the desktop (without the service, pass `--yes`).

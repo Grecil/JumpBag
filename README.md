@@ -6,7 +6,7 @@ It finds out why something broke and fixes it with undo. The agent reads the fac
 
 It's built for developers on Windows who use AI coding agents (WSL, PATH, CUDA, Docker, networking), and for the person who fixes friends' and family's PCs.
 
-- **Facts, not guesses.** 36 read-only tools that explain causes, not just list data: why the camera is blocked, which driver is behind a blue screen, which copy of python shadows the one you installed, which layer of the network is broken.
+- **Facts, not guesses.** 38 read-only tools that explain causes, not just list data: why the camera is blocked, which driver is behind a blue screen, which copy of python shadows the one you installed, which layer of the network is broken.
 - **"What changed since it last worked?"** `jumpbag watcher scan` replays the last 30 days of event logs through the watcher's rules on a fresh install, with no service needed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors, new drivers and updates.
 - **Undo, with approval the model can't give itself.** Every change runs as a transaction with a journal entry, rolls back on its own when a check fails, and has a dead-man's switch where it could cut the network. Reversible by default: the 14 irreversible actions (of 100) say so and need approval. Each reversible action with a test case was applied and undone for real in Windows Sandbox ([numbers](#how-changes-stay-safe)).
 
@@ -60,7 +60,7 @@ Each line names the read-only tool that finds the cause and the actions that fix
 | **Developer setup** | `get_dev_environment` (every PATH entry, which tool copy runs and what it hides, CUDA on Windows and in WSL, long paths, Dev Drive), `get_network_connections` (who holds a port), `diagnose_network` (reserved port ranges) | `dev.path.*`, `dev.long-paths.enable`, `dev.developer-mode.enable` |
 | **Lost files** | `get_recovery_options`, `get_user_folders` (where Desktop and Documents really are, and whether OneDrive backs them up) | `recovery.winfr.install`, `recovery.winfr.run` |
 
-`query_event_log` reads any event log (not Security) for the long tail, and `get_watcher_findings` shows what the watcher noticed. The full list of tools is in [docs/insight.md](docs/insight.md).
+For the long tail, `query_event_log` reads any event log (not Security), `query_registry` any registry key (not the SAM or SECURITY hives), and `query_cim` runs one WQL SELECT, so the agent never needs a shell just to look; and `get_watcher_findings` shows what the watcher noticed. The full list of tools is in [docs/insight.md](docs/insight.md).
 
 ## How changes stay safe
 
@@ -92,8 +92,7 @@ Tweak packs for settings people change all the time, with the same undo:
 ## Roadmap
 
 1. The first release: the build, `jumpbag setup` and the release workflow are done; code signing, publishing and the winget submission are next ([releasing](docs/releasing.md)).
-2. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
-3. Undoing a group of changes at once (`jumpbag undo --since`).
+2. Undoing a group of changes at once (`jumpbag undo --since`).
 
 **Ideas, not plans:** desired-state specs and drift detection, a community pack registry, and managing many PCs.
 

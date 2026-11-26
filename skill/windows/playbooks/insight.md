@@ -29,6 +29,7 @@ The read-only tools from the `agent` MCP server describe this PC and change noth
 | "Is X installed", "what version" | `get_installed_apps` with a filter |
 | Deleted or lost files | `get_recovery_options`, then follow the **file-recovery** playbook |
 | "Has anything gone wrong lately", "why was boot so slow yesterday", a check-up | `get_watcher_findings` (see The watcher, below) |
+| Anything no focused tool covers | `query_registry` (a key's values and subkeys), `query_cim` (one WQL SELECT, such as `SELECT Name, StartMode FROM Win32_Service WHERE StartMode = 'Disabled'`), `query_event_log`. Read-only; use them instead of shell commands |
 
 Follow the matching playbook for the full method:
 

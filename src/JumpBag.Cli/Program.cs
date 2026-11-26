@@ -37,6 +37,50 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["registry", var registryPath, .. var rest]:
+            {
+                string? value = null;
+                int depth = 0;
+                var view32 = false;
+                for (var i = 0; i < rest.Length; i++)
+                {
+                    switch (rest[i])
+                    {
+                        case "--value" when i + 1 < rest.Length: value = rest[++i]; break;
+                        case "--depth" when i + 1 < rest.Length && int.TryParse(rest[i + 1], out var d): depth = d; i++; break;
+                        case "--32": view32 = true; break;
+                        default:
+                            stderr.WriteLine($"Unknown registry option: {rest[i]}");
+                            return 2;
+                    }
+                }
+
+                var registry = RegistryQuery.Read(registryPath, value, depth, view32);
+                stdout.WriteLine(InsightJson.Serialize(registry));
+                return registry.Error is null ? 0 : 1;
+            }
+
+            case ["cim", var wql, .. var rest]:
+            {
+                string? space = null;
+                var maxRows = 50;
+                for (var i = 0; i < rest.Length; i++)
+                {
+                    switch (rest[i])
+                    {
+                        case "--namespace" when i + 1 < rest.Length: space = rest[++i]; break;
+                        case "--max" when i + 1 < rest.Length && int.TryParse(rest[i + 1], out var m): maxRows = m; i++; break;
+                        default:
+                            stderr.WriteLine($"Unknown cim option: {rest[i]}");
+                            return 2;
+                    }
+                }
+
+                var cim = CimQuery.Run(wql, space, maxRows);
+                stdout.WriteLine(InsightJson.Serialize(cim));
+                return cim.Error is null ? 0 : 1;
+            }
+
             case ["checkup", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Checkup.Checkup.Run(), !rest.Contains("--no-redact")));
                 return 0;
@@ -420,6 +464,8 @@ internal static class Cli
         writer.WriteLine($"agent {Version}");
         writer.WriteLine();
         writer.WriteLine("Usage:");
+        writer.WriteLine("  jumpbag registry <key> [--value N] [--depth 0-3] [--32]  Read a registry key. Read-only.");
+        writer.WriteLine("  jumpbag cim \"SELECT ...\" [--namespace NS] [--max N]  Run one WQL SELECT. Read-only.");
         writer.WriteLine("  jumpbag checkup                     The quick checks at once, causes first, and what wasn't checked. Read-only.");
         writer.WriteLine("  jumpbag snapshot [options]          Describe this PC as JSON. Read-only: changes nothing.");
         writer.WriteLine("      --only <sections>             Comma-separated: " + string.Join(",", Snapshot.Sections));

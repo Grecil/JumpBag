@@ -10,7 +10,7 @@ The CLI exposes the same data with `jumpbag snapshot`.
 
 ## Tools
 
-All 36 tools are read-only. The network tools send test traffic and nothing else. A test checks that this table lists every tool the server has.
+All 38 tools are read-only. The network tools send test traffic and nothing else. A test checks that this table lists every tool the server has.
 
 **The PC**
 
@@ -31,6 +31,8 @@ All 36 tools are read-only. The network tools send test traffic and nothing else
 | `get_hardware_health` | Disk health, battery wear, stability index, app crashes and their likely causes, blue screens, failed updates |
 | `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
 | `query_event_log` | Any event log except Security, filtered by source, ID, level and time, with repeats grouped |
+| `query_registry` | Any registry key's values and subkeys, down to 3 levels, for settings no focused tool covers. Not the SAM or SECURITY hives or the keys holding Wi-Fi names; binary values by size only; hardware addresses hidden |
+| `query_cim` | One WQL SELECT in an allowlisted WMI namespace, capped in rows, columns and time. Properties that identify hardware or people (MAC addresses, serial numbers, UUIDs, SSIDs, SIDs, command lines) are left out |
 
 **Repair, crashes and drivers** ([guide](repair-and-drivers.md))
 

@@ -9,6 +9,11 @@ Nothing has been released yet. This is how the project was built, phase by phase
 - The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.
 - `skill/install.ps1` briefly moved installs from before the rename over (the journal, driver backups and findings, with the journal's permissions kept). The repository was never published, so the only such install was the maintainer's PC; once it was migrated, that code was removed before the first release. An install from before the rename has to be moved by hand.
 
+### Long-tail query tools
+
+- `query_registry` (and `jumpbag registry`): any key's values and subkeys, down to 3 levels, read-only. Refuses the SAM and SECURITY hives and the keys holding Wi-Fi names (also through WOW6432Node); binary values by size only; strings that look like hardware addresses hidden; capped at 150 keys and 100 values per key.
+- `query_cim` (and `jumpbag cim`): one WQL SELECT in an allowlist of 11 namespaces, with row, column, text and 15-second caps. Properties that identify hardware or people or hold secrets are left out and listed; Win32_Environment isn't read.
+
 ### Checkup
 
 - `get_checkup` and `jumpbag checkup`: the quick read-only checks at once, each with its own time limit under about 20 seconds, returning findings only. A fixed list of upstream causes comes first (a safety stop, a pending restart, a failing or nearly full system disk, an organisation managing the PC, memory nearly full), then the rest by severity read from each finding's wording, each with its tool and the actions it names; then what wasn't checked. About 3,200 tokens on the maintainer's PC, capped near 4,000.
