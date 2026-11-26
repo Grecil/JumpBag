@@ -12,15 +12,30 @@ It's built for developers on Windows who use AI coding agents (WSL, PATH, CUDA, 
 
 ## Install
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) until signed releases exist. Clone this repository, then from its folder:
+No release has been published yet; the steps below are how releases will install. Until then, build from source (next section).
+
+1. From [Releases](https://github.com/Grecil/jumpbag/releases), download `jumpbag-<version>-win-x64.zip` (or `-win-arm64` for ARM PCs such as Snapdragon laptops) and unzip it. It's self-contained: no .NET needed.
+2. From a normal terminal (not the Claude app's), in that folder, register it with your clients. `--service` (from an elevated terminal) adds the JumpBag service, so changes that need admin rights are approved in a desktop dialog and the agent never runs elevated:
+
+   ```powershell
+   .\jumpbag.exe setup claude-code claude-desktop cursor vscode codex --service
+   ```
+
+   Name only the clients you use, or `all` for every one installed. `jumpbag setup --remove ...` undoes it.
+
+3. Restart the client and ask "why is my PC slow?" or "what changed since last week?".
+
+For Claude Code there's also a plugin with the skill: `/plugin marketplace add Grecil/jumpbag`, then `/plugin install jumpbag@jumpbag`, and set the server path it asks for (setup prints it). Use the plugin or `setup claude-code`, not both. Until signing is set up, Smart App Control and SmartScreen may warn about or block the unsigned programs.
+
+### From source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Clone this repository, then from its folder, in a normal terminal:
 
 ```powershell
 ./skill/install.ps1
 ```
 
-Start a new Claude Code session and ask "why is my PC slow?" or "what changed since last week?". Other MCP clients can use the server too: point them at `jumpbag-mcp.exe` (the installer prints where it is).
-
-To let the agent make admin changes without running it elevated, install the machine copy and the JumpBag service from an elevated prompt:
+It registers the server with Claude Code. For admin changes through the service, from an elevated prompt:
 
 ```powershell
 ./skill/install.ps1 -Machine -Service
@@ -74,7 +89,7 @@ Tweak packs for settings people change all the time, with the same undo:
 
 ## Roadmap
 
-1. Signed releases for x64 and ARM64, a winget package, and `jumpbag setup` for Claude Code, Claude Desktop, Cursor, VS Code and Codex.
+1. The first release: the build, `jumpbag setup` and the release workflow are done; code signing, publishing and the winget submission are next ([releasing](docs/releasing.md)).
 2. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
 3. A broken-PC scenario suite: faults planted in Windows Sandbox, and a check that the right tool names the cause and the right fix.
 
@@ -90,12 +105,12 @@ dotnet test JumpBag.slnx
 dotnet run --project src/JumpBag.Cli -- pack validate packs
 ```
 
-Pack tests need PowerShell 7 and Pester 5 (`Invoke-Pester -Path packs`). Round trips run in Windows Sandbox with `tests/sandbox/Invoke-RoundTrips.ps1`.
+Pack tests need PowerShell 7 and Pester 5 (`Invoke-Pester -Path packs`). Round trips run in Windows Sandbox with `tests/sandbox/Invoke-RoundTrips.ps1` (`-Release <zip>` tests a release build instead), and `tests/sandbox/Test-Setup.ps1` tests `jumpbag setup` from a release. `build/Publish-Release.ps1` builds the release zips.
 
 ## Documentation
 
 - [Read-only tools](docs/insight.md), [network](docs/network.md), [repair and drivers](docs/repair-and-drivers.md), [WSL](docs/wsl.md), [developer setup](docs/dev.md), [sharing](docs/sharing.md), [peripherals](docs/peripherals.md), [settings](docs/settings.md), [the watcher](docs/watcher.md).
-- [Safety policy](docs/SAFETY.md) and [pack authoring guide](docs/pack-authoring.md).
+- [Safety policy](docs/SAFETY.md), [pack authoring guide](docs/pack-authoring.md) and [releasing](docs/releasing.md).
 - [Demand](docs/demand.md): what people ask most about Windows.
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
 

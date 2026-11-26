@@ -1,0 +1,24 @@
+{
+  "name": "jumpbag",
+  "displayName": "JumpBag",
+  "description": "Let your AI agent fix Windows without giving it admin: read-only diagnosis tools, and reversible changes approved in a dialog the agent can't click.",
+  "author": { "name": "Grecil" },
+  "homepage": "https://github.com/Grecil/jumpbag",
+  "repository": "https://github.com/Grecil/jumpbag",
+  "license": "Apache-2.0",
+  "keywords": ["windows", "diagnostics", "troubleshooting", "mcp"],
+  "skills": ["./skill"],
+  "userConfig": {
+    "server": {
+      "type": "file",
+      "title": "JumpBag MCP server",
+      "description": "Path to jumpbag-mcp.exe. Install a release first (unzip it, then run jumpbag setup from a normal terminal); setup prints where the server is, in the mcp folder of %LOCALAPPDATA%/JumpBag."
+    }
+  },
+  "mcpServers": {
+    "jumpbag": {
+      "command": "${user_config.server}",
+      "args": []
+    }
+  }
+}

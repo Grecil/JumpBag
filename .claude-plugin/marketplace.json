@@ -1,0 +1,12 @@
+{
+  "name": "jumpbag",
+  "owner": { "name": "Grecil" },
+  "description": "JumpBag: diagnose and fix Windows with undo.",
+  "plugins": [
+    {
+      "name": "jumpbag",
+      "source": "./",
+      "description": "The windows skill and the JumpBag MCP server for Claude Code. Needs a JumpBag release installed with jumpbag setup."
+    }
+  ]
+}

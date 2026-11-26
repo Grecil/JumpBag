@@ -9,6 +9,12 @@ Nothing has been released yet. This is how the project was built, phase by phase
 - The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.
 - `skill/install.ps1` briefly moved installs from before the rename over (the journal, driver backups and findings, with the journal's permissions kept). The repository was never published, so the only such install was the maintainer's PC; once it was migrated, that code was removed before the first release. An install from before the rename has to be moved by hand.
 
+### Release packaging
+
+- `build/Publish-Release.ps1` builds self-contained single-file zips for x64 and ARM64 with checksums; `.github/workflows/release.yml` builds, signs (once set up) and publishes them on a `v*` tag. The x64 zip passed every round trip in Windows Sandbox with no .NET installed (66 passed, 0 failed).
+- `jumpbag setup <client>... [--service]` installs a release and registers the MCP server with Claude Code (plus the skill), Claude Desktop, Cursor, VS Code and Codex; `--remove` undoes it. It refuses to run inside a packaged app's terminal, and so does `skill/install.ps1`, which no longer starts processes through WMI to get out of one.
+- A Claude Code plugin and marketplace at the repository root, and `build/New-WingetManifest.ps1` for the `Grecil.JumpBag` winget package.
+
 ### Smaller additions
 
 - Manifests can list warn-only checks (`warnings:`), shown with the plan and in the approval dialog. Windows Update repairs warn on a PC whose updates are managed by policy, and DISM RestoreHealth says up front when the component repair policy will stop it.
