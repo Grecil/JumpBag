@@ -6,7 +6,7 @@ It finds out why something broke and fixes it with undo. The agent reads the fac
 
 It's built for developers on Windows who use AI coding agents (WSL, PATH, CUDA, Docker, networking), and for the person who fixes friends' and family's PCs.
 
-- **Facts, not guesses.** 35 read-only tools that explain causes, not just list data: why the camera is blocked, which driver is behind a blue screen, which copy of python shadows the one you installed, which layer of the network is broken.
+- **Facts, not guesses.** 36 read-only tools that explain causes, not just list data: why the camera is blocked, which driver is behind a blue screen, which copy of python shadows the one you installed, which layer of the network is broken.
 - **"What changed since it last worked?"** `jumpbag watcher scan` replays the last 30 days of event logs through the watcher's rules on a fresh install, with no service needed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors, new drivers and updates.
 - **Undo, with approval the model can't give itself.** Every change runs as a transaction with a journal entry, rolls back on its own when a check fails, and has a dead-man's switch where it could cut the network. Reversible by default: the 14 irreversible actions (of 100) say so and need approval. Each reversible action with a test case was applied and undone for real in Windows Sandbox ([numbers](#how-changes-stay-safe)).
 
@@ -43,7 +43,7 @@ It registers the server with Claude Code. For admin changes through the service,
 
 ## Fix a problem
 
-Each line names the read-only tool that finds the cause and the actions that fix it. Ask in plain words; the agent picks the tool.
+Each line names the read-only tool that finds the cause and the actions that fix it. Ask in plain words; the agent picks the tool. For "something's wrong" or "check my PC", `get_checkup` runs the quick checks at once and puts causes before symptoms.
 
 | Symptom | Finds the cause | Fixes it |
 | --- | --- | --- |
@@ -92,8 +92,8 @@ Tweak packs for settings people change all the time, with the same undo:
 ## Roadmap
 
 1. The first release: the build, `jumpbag setup` and the release workflow are done; code signing, publishing and the winget submission are next ([releasing](docs/releasing.md)).
-2. A `checkup` tool: the quick checks at once, causes before symptoms, checked against the scenario suite.
-3. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
+2. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
+3. Undoing a group of changes at once (`jumpbag undo --since`).
 
 **Ideas, not plans:** desired-state specs and drift detection, a community pack registry, and managing many PCs.
 

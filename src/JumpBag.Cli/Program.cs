@@ -37,6 +37,10 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["checkup", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Checkup.Checkup.Run(), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["scenario", "run", .. var rest]:
                 return ScenarioCommand.Run(rest, stdout, stderr);
 
@@ -416,6 +420,7 @@ internal static class Cli
         writer.WriteLine($"agent {Version}");
         writer.WriteLine();
         writer.WriteLine("Usage:");
+        writer.WriteLine("  jumpbag checkup                     The quick checks at once, causes first, and what wasn't checked. Read-only.");
         writer.WriteLine("  jumpbag snapshot [options]          Describe this PC as JSON. Read-only: changes nothing.");
         writer.WriteLine("      --only <sections>             Comma-separated: " + string.Join(",", Snapshot.Sections));
         writer.WriteLine("      --out <file>                  Write to a file instead of the console.");

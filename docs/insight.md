@@ -10,12 +10,13 @@ The CLI exposes the same data with `jumpbag snapshot`.
 
 ## Tools
 
-All 35 tools are read-only. The network tools send test traffic and nothing else. A test checks that this table lists every tool the server has.
+All 36 tools are read-only. The network tools send test traffic and nothing else. A test checks that this table lists every tool the server has.
 
 **The PC**
 
 | MCP tool | What it reports |
 | --- | --- |
+| `get_checkup` | The quick checks at once (about 20 seconds): findings only, upstream causes first (a safety stop, a pending restart, a failing or nearly full system disk, an organisation managing the PC, memory nearly full), then by severity, each with the tool for detail and the actions it names; ends with what wasn't checked |
 | `get_system_overview` | Windows version, uptime, PC model, CPU, RAM and modules, GPUs and drivers, disks, volumes, network adapters, battery charge |
 | `get_disk_usage` | Free space, Recycle Bin, pagefile and hibernation files, known space users with cleanup hints, biggest profile and AppData folders, largest files |
 | `get_startup_items` | Run keys, Startup folders, Store apps' startup tasks, non-Windows scheduled tasks at boot or logon, and entries whose program no longer exists |

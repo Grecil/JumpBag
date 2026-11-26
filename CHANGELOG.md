@@ -9,6 +9,12 @@ Nothing has been released yet. This is how the project was built, phase by phase
 - The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.
 - `skill/install.ps1` briefly moved installs from before the rename over (the journal, driver backups and findings, with the journal's permissions kept). The repository was never published, so the only such install was the maintainer's PC; once it was migrated, that code was removed before the first release. An install from before the rename has to be moved by hand.
 
+### Checkup
+
+- `get_checkup` and `jumpbag checkup`: the quick read-only checks at once, each with its own time limit under about 20 seconds, returning findings only. A fixed list of upstream causes comes first (a safety stop, a pending restart, a failing or nearly full system disk, an organisation managing the PC, memory nearly full), then the rest by severity read from each finding's wording, each with its tool and the actions it names; then what wasn't checked. About 3,200 tokens on the maintainer's PC, capped near 4,000.
+- Through the checkup, all 20 broken-PC scenarios are found with their fix, and the planted fault ranks first among the new findings in 15 of 18.
+- The skill and the server instructions start broad questions with it. The idea comes from wfdiag; no code or text was taken (its licence allows no derivatives).
+
 ### Broken-PC scenarios
 
 - `tests/scenarios/scenarios.yaml`: 20 faults, each planted for real in Windows Sandbox and checked against the findings of the tool its question leads to (`jumpbag scenario run`, guarded like the round trips; `Invoke-RoundTrips.ps1 -Scenarios`). All 20 pass; the first run passed 14 and found the gaps below.

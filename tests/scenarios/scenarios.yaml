@@ -228,7 +228,7 @@
     Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' DisableTaskMgr 1 -Type DWord
   cleanup: Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' DisableTaskMgr -ErrorAction SilentlyContinue
   check: [policies]
-  expect: { finding: 'Task Manager is blocked' }
+  expect: { finding: 'Task Manager.*blocked' }
 
 - id: startup-entry-missing-program
   area: startup

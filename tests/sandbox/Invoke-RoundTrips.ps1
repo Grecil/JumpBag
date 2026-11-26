@@ -21,6 +21,9 @@
     Run the broken-PC scenarios (tests\scenarios\scenarios.yaml) instead of the round trips: each plants a
     fault and checks that the tool a person's question leads to names the cause and the fix.
 
+.PARAMETER Checkup
+    With -Scenarios: check each fault against jumpbag checkup instead, and report where its finding ranked.
+
 .PARAMETER TimeoutMinutes
     How long to wait for the Sandbox before giving up. Default 40.
 
@@ -40,7 +43,8 @@ param(
     [int] $TimeoutMinutes = 40,
     [string] $Release,
     [switch] $DisableAppControlInSandbox,
-    [switch] $Scenarios
+    [switch] $Scenarios,
+    [switch] $Checkup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -100,6 +104,7 @@ if ($Scenarios) {
     $verbs = "'scenario','run','C:\jumpbag\scenarios\scenarios.yaml'"
     $resultFile = 'scenarios.json'
     if ($Action) { $filter += ",'--only','$Action'" }
+    if ($Checkup) { $filter += ",'--checkup'"; $resultFile = 'scenarios-checkup.json' }
 }
 else {
     $verbs = "'pack','roundtrip','C:\jumpbag\packs'"

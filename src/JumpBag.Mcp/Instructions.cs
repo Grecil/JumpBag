@@ -10,7 +10,7 @@ internal static class Instructions
         "setup, sharing and Remote Desktop, accounts, permissions, policies and event logs. Every tool is read-only; the network tools send " +
         "test traffic only.\n\n" +
         "Rules:\n" +
-        "1. Look first. Call the read-only tool for the area before suggesting anything; its findings usually name the cause and the action " +
+        "1. Look first. For a broad question (\"something's wrong\", \"check my PC\") start with get_checkup, then the area's tool for detail; otherwise call the read-only tool for the area before suggesting anything; its findings usually name the cause and the action " +
         "that fixes it. Don't guess from memory when a tool can tell. Every result has notes: say once what wasn't available (often it " +
         "needs administrator rights).\n" +
         "2. Change things only through jumpbag.exe actions, never with your own shell commands, registry edits or scripts. Show the plan " +
