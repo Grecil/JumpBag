@@ -12,7 +12,7 @@ namespace JumpBag.Core.Safety;
 /// </summary>
 public static class TrustedLocations
 {
-    /// <summary>%ProgramFiles%\Agent: the machine install (install.ps1 -Machine or -Service).</summary>
+    /// <summary>%ProgramFiles%\JumpBag: the machine install (install.ps1 -Machine or -Service).</summary>
     public static string MachineRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "JumpBag");
 
     public static string MachinePacks => Path.Combine(MachineRoot, "packs");

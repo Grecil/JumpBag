@@ -142,10 +142,16 @@ if ($InstallDir -eq (Join-Path $env:LOCALAPPDATA 'JumpBag')) {
     $oldCopies = @($oldUserDir)
     if ($privateAppData) { $oldCopies += Join-Path $privateAppData 'Agent' }
     foreach ($old in $oldCopies | Where-Object { Test-Path -LiteralPath $_ }) {
-        Write-Host "Moving the journal from the earlier install in $old"
+        Write-Host "Moving the journal and saved data from the earlier install in $old"
         Get-Process -Name 'agent-tray' -ErrorAction SilentlyContinue | Stop-Process -Force
         New-RealFolder $InstallDir
-        if (Test-Path -LiteralPath (Join-Path $old 'journal')) { Move-Folder (Join-Path $old 'journal') (Join-Path $InstallDir 'journal') }
+        # Data (the journal, saved benchmarks, kernel memory samples) moves; the program folders go.
+        $programFolders = 'cli', 'packs', 'tray', 'bin', 'mcp'
+        foreach ($item in Get-ChildItem -LiteralPath $old -Force | Where-Object { $programFolders -notcontains $_.Name }) {
+            if ($item.PSIsContainer) { Move-Folder $item.FullName (Join-Path $InstallDir $item.Name) }
+            elseif ($privateAppData) { Invoke-Outside "cmd.exe /d /c move /y `"$($item.FullName)`" `"$InstallDir\`"" }
+            else { Move-Item -LiteralPath $item.FullName -Destination $InstallDir -Force }
+        }
         foreach ($name in 'cli', 'packs', 'tray', 'bin') {
             $folder = Join-Path $old $name
             if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
@@ -156,8 +162,10 @@ if ($InstallDir -eq (Join-Path $env:LOCALAPPDATA 'JumpBag')) {
                 Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
-        Remove-Item -LiteralPath (Join-Path $old 'mcp') -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $old -ErrorAction SilentlyContinue
+        # Only empty folders go here; without -Recurse a non-empty one would prompt.
+        foreach ($folder in (Join-Path $old 'mcp'), $old) {
+            if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder -Force }
+        }
         if (Test-Path -LiteralPath $old) { Write-Host "Some files in $old are in use (a running session's MCP server); the next install removes them." }
     }
     if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'AgentWatcherTray' -ErrorAction SilentlyContinue) -or $privateAppData) {
@@ -323,7 +331,9 @@ function Move-OldMachineInstall {
     $oldData = Join-Path $env:ProgramData 'Agent'
     if (Test-Path -LiteralPath $oldData) {
         Write-Host "Moving $oldData (journal, driver backups, findings) to $(Join-Path $env:ProgramData 'JumpBag')"
-        Invoke-Native { robocopy.exe $oldData (Join-Path $env:ProgramData 'JumpBag') /E /MOVE /R:1 /W:1 /NP /NFL /NDL /NJH /NJS } | Out-Null
+        # /COPYALL keeps each folder's permissions: the journal is admin-only, and the elevated CLI refuses it otherwise.
+        Invoke-Native { robocopy.exe $oldData (Join-Path $env:ProgramData 'JumpBag') /E /MOVE /COPYALL /DCOPY:DAT /R:1 /W:1 /NP /NFL /NDL /NJH /NJS } | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Moving $oldData failed (robocopy exit code $LASTEXITCODE); nothing was removed from it." }
     }
     $oldProgram = Join-Path $env:ProgramFiles 'Agent'
     if (Test-Path -LiteralPath $oldProgram) {
