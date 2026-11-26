@@ -177,4 +177,57 @@ public sealed class QueryToolsTests : IDisposable
         Assert.Equal(3, result.Rows.Count);
         Assert.True(result.Truncated);
     }
+
+    // ----- query_cim: what a WHERE clause may filter on -----
+
+    [Theory]
+    [InlineData("SELECT Name FROM Win32_NetworkAdapter WHERE MACAddress = 'AA-BB-CC-DD-EE-FF'")]
+    [InlineData("SELECT Caption FROM Win32_BIOS WHERE SerialNumber LIKE 'ABC%'")]
+    public void RefusesAFilterOnAHiddenProperty(string wql) => Assert.Contains("never returned", CimQuery.Check(wql), StringComparison.Ordinal);
+
+    [Fact]
+    public void QuotedTextIsntAFilteredProperty() =>
+        Assert.Null(CimQuery.Check("SELECT Name FROM Win32_Service WHERE Description = 'Uses the MACAddress of the adapter'"));
+
+    private static IReadOnlyList<string>? ProfileAncestry(string space, string cls) =>
+        cls == "MSFT_NetConnectionProfile" ? ["MSFT_NetSettingData", "CIM_SettingData", "CIM_ManagedElement"] : [];
+
+    // WHERE Name = 'guess' on the network profile class, or on any class above it, would confirm a guessed network
+    // name; it's refused before running, so a right and a wrong guess look the same.
+    [Theory]
+    [InlineData("SELECT NetworkCategory FROM MSFT_NetConnectionProfile WHERE Name = 'guess'", true)]
+    [InlineData("SELECT * FROM CIM_ManagedElement WHERE Name LIKE 'gu%'", true)]
+    [InlineData("SELECT * FROM msft_netsettingdata where name='guess'", true)]
+    [InlineData("SELECT NetworkCategory FROM MSFT_NetConnectionProfile WHERE InterfaceAlias = 'Wi-Fi'", false)]
+    [InlineData("SELECT Name FROM MSFT_NetAdapter WHERE Name = 'Wi-Fi'", false)] // not an ancestor: adapters' names are fine
+    public void RefusesFilteringTheNetworkNameThroughAnyAncestor(string wql, bool refused) =>
+        Assert.Equal(refused, CimQuery.FiltersOnClassHidden(wql, @"root\StandardCimv2", ProfileAncestry) is not null);
+
+    [Fact]
+    public void WithoutTheAncestryAnyNameFilterInThatNamespaceIsRefused() =>
+        Assert.NotNull(CimQuery.FiltersOnClassHidden("SELECT Name FROM MSFT_NetAdapter WHERE Name = 'Wi-Fi'", @"root\StandardCimv2", (_, _) => null));
+
+    // On this PC: the connected network's name never comes back, asked directly or through a superclass. Names are
+    // compared, never printed.
+    [Fact]
+    public void TheRealNetworkProfileNeverReturnsTheNetworkName()
+    {
+        const string ns = @"root\StandardCimv2";
+        var direct = CimQuery.Run("SELECT * FROM MSFT_NetConnectionProfile", ns);
+        Assert.Null(direct.Error);
+        Assert.All(direct.Rows, row => Assert.False(row.ContainsKey("Name")));
+        if (direct.Rows.Count > 0)
+            Assert.Contains("Name", direct.HiddenProperties);
+
+        using var searcher = new System.Management.ManagementObjectSearcher(ns, "SELECT Name FROM MSFT_NetConnectionProfile");
+        var names = searcher.Get().Cast<System.Management.ManagementBaseObject>().Select(o => o["Name"]?.ToString()).OfType<string>().Where(n => n.Length >= 3).ToList();
+
+        foreach (var wql in new[] { "SELECT * FROM MSFT_NetConnectionProfile", "SELECT * FROM MSFT_NetSettingData", "SELECT * FROM CIM_SettingData" })
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(CimQuery.Run(wql, ns, max: 200));
+            Assert.False(names.Any(n => json.Contains(n, StringComparison.Ordinal)), $"a network name came back from {wql}");
+        }
+
+        Assert.NotNull(CimQuery.Run("SELECT * FROM MSFT_NetConnectionProfile WHERE Name = 'guess'", ns).Error);
+    }
 }

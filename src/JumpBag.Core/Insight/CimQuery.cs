@@ -52,6 +52,19 @@ public static partial class CimQuery
         "MSFT_NetWlanProfile",
     };
 
+    /// <summary>
+    /// Properties hidden for one class only, where an ordinary name holds what is never collected. Checked against
+    /// each row's own class, so querying a superclass doesn't get past it.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> ClassHidden = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MSFT_NetConnectionProfile"] = ["Name"], // the network's name: for Wi-Fi, its SSID
+    };
+
+    /// <summary>Whether a property of a row of this class is never returned.</summary>
+    internal static bool Hidden(string className, string property) =>
+        Hidden(property) || (ClassHidden.TryGetValue(className, out var names) && names.Contains(property, StringComparer.OrdinalIgnoreCase));
+
     public static CimQueryResult Run(string wql, string? ns = null, int max = DefaultRows)
     {
         var space = Namespaces.FirstOrDefault(n => n.Equals((ns ?? @"root\cimv2").Trim().Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
@@ -59,12 +72,16 @@ public static partial class CimQuery
             return new CimQueryResult { Error = $"Namespace '{ns}' isn't allowed. Allowed: {string.Join(", ", Namespaces)}." };
         if (Check(wql) is { } problem)
             return new CimQueryResult { Error = problem, Namespace = space };
+        if (FiltersOnClassHidden(wql, space) is { } hiddenFilter)
+            return new CimQueryResult { Error = hiddenFilter, Namespace = space };
 
         max = Math.Clamp(max, 1, MaxRows);
         var notes = new List<string>();
         var rows = new List<Dictionary<string, object?>>();
         var hidden = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var truncated = false;
+        var filtered = WhereNames(wql);
+        string? refused = null;
 
         var work = Task.Run(() =>
         {
@@ -74,6 +91,21 @@ public static partial class CimQuery
             {
                 using (item)
                 {
+                    // A row's own class decides, so a superclass query can't reach a refused class or a hidden property.
+                    var className = item.ClassPath?.ClassName ?? "";
+                    if (RefusedClasses.Contains(className))
+                    {
+                        hidden.Add($"{className} (refused class)");
+                        continue;
+                    }
+
+                    if (ClassHidden.TryGetValue(className, out var classHidden) && classHidden.Any(filtered.Contains))
+                    {
+                        // A row coming back would confirm a guessed value of a hidden property.
+                        refused = $"The query filters on a property of {className} that is never returned, so it isn't run.";
+                        break;
+                    }
+
                     if (rows.Count >= max)
                     {
                         truncated = true;
@@ -85,7 +117,7 @@ public static partial class CimQuery
                     {
                         if (property.Name.StartsWith("__", StringComparison.Ordinal))
                             continue;
-                        if (Hidden(property.Name))
+                        if (Hidden(className, property.Name))
                         {
                             hidden.Add(property.Name);
                             continue;
@@ -121,6 +153,8 @@ public static partial class CimQuery
             return new CimQueryResult { Error = text, Namespace = space };
         }
 
+        if (refused is not null)
+            return new CimQueryResult { Error = refused, Namespace = space };
         if (truncated)
             notes.Add($"Capped at {max} rows and {MaxColumns} properties per row; select fewer properties or add a WHERE clause.");
         return new CimQueryResult { Namespace = space, Rows = rows, HiddenProperties = [.. hidden], Truncated = truncated, Notes = notes };
@@ -139,7 +173,65 @@ public static partial class CimQuery
         // Event queries wait for something to happen instead of reading what is there.
         if (EventQuery().IsMatch(text) || FromClass().Match(text) is { Success: true } cls && IsEventClass(cls.Groups[1].Value))
             return "Event queries aren't allowed: query_cim reads what is there now. For past events, use query_event_log.";
+        // Filtering on a property that is never returned would still tell whether a guess is right.
+        if (WhereNames(text).FirstOrDefault(Hidden) is { } secret)
+            return $"The query filters on {secret}, which is never returned, so it isn't run.";
         return null;
+    }
+
+    /// <summary>
+    /// Why the query isn't run, or null: it filters on a property hidden for one class, and its FROM class is that
+    /// class or one of its ancestors (whose results include it). Decided before running, since refusing only when
+    /// a matching row came back would itself confirm a guess. When the ancestry can't be read, any such filter in
+    /// that class's namespace is refused.
+    /// </summary>
+    internal static string? FiltersOnClassHidden(string wql, string space, Func<string, string, IReadOnlyList<string>?>? derivation = null)
+    {
+        derivation ??= Derivation;
+        var filtered = WhereNames(wql);
+        if (filtered.Count == 0 || FromClass().Match(wql) is not { Success: true } from)
+            return null;
+        var fromClass = from.Groups[1].Value;
+        foreach (var (cls, names) in ClassHidden)
+        {
+            if (!names.Any(filtered.Contains) || !space.Equals(ClassNamespace, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var ancestors = derivation(space, cls);
+            if (ancestors is null || fromClass.Equals(cls, StringComparison.OrdinalIgnoreCase) || ancestors.Contains(fromClass, StringComparer.OrdinalIgnoreCase))
+                return $"The query filters on {string.Join(", ", names)}, which {cls} never returns, so it isn't run.";
+        }
+
+        return null;
+    }
+
+    /// <summary>Where the classes with class-hidden properties live.</summary>
+    private const string ClassNamespace = @"root\StandardCimv2";
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>?> Derivations = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The class's ancestors, nearest first; null when they can't be read.</summary>
+    private static IReadOnlyList<string>? Derivation(string space, string cls) => Derivations.GetOrAdd($"{space}:{cls}", _ =>
+    {
+        try
+        {
+            using var mc = new ManagementClass(new ManagementScope(space), new ManagementPath(cls), null);
+            mc.Get();
+            return mc.Derivation.Cast<string>().ToList();
+        }
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    });
+
+    /// <summary>The identifiers in the query's WHERE clause, outside quoted strings.</summary>
+    internal static HashSet<string> WhereNames(string wql)
+    {
+        var where = Regex.Match(wql, @"\bWHERE\b(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!where.Success)
+            return new(StringComparer.OrdinalIgnoreCase);
+        var unquoted = Regex.Replace(where.Groups[1].Value, @"'(?:[^'\\]|\\.)*'|""(?:[^""\\]|\\.)*""", " ");
+        return Regex.Matches(unquoted, @"[A-Za-z_][A-Za-z0-9_]*").Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     [GeneratedRegex(@"^SELECT\s+.+\s+FROM\s+\w+", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
