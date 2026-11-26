@@ -38,7 +38,7 @@ The `agent` MCP server's tools describe this PC (read-only). Changes go through 
 | Greyed-out or reverting settings, "managed by your organization", Group Policy, Intune | [group-policy](playbooks/group-policy.md) |
 | BitLocker, recovery keys | [bitlocker](playbooks/bitlocker.md) |
 | Partitions, diskpart, USB sticks, extending C: | [disks](playbooks/disks.md) |
-| Deleted or lost files | [file-recovery](playbooks/file-recovery.md) |
+| Deleted or lost files, "my desktop files disappeared", OneDrive folder backup | [file-recovery](playbooks/file-recovery.md) |
 | Copying, backing up and mirroring folders | [robocopy](playbooks/robocopy.md) |
 | Trying files or tweaks safely in a throwaway Windows | [sandbox](playbooks/sandbox.md) |
 | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck | [sysinternals](playbooks/sysinternals.md) |

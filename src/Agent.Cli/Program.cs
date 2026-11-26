@@ -169,6 +169,10 @@ internal static class Cli
                 return 0;
             }
 
+            case ["folders", .. var rest]:
+                stdout.WriteLine(InsightJson.Serialize(Agent.Core.Settings.UserFoldersCollector.Collect(), !rest.Contains("--no-redact")));
+                return 0;
+
             case ["bluetooth", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(Agent.Core.Peripherals.BluetoothCollector.Collect(), !rest.Contains("--no-redact")));
                 return 0;
@@ -388,6 +392,7 @@ internal static class Cli
         writer.WriteLine("  agent power                       Sleep states, wakes, sleep blockers, power plan, throttling. Read-only.");
         writer.WriteLine("  agent camera                      Cameras, camera privacy switches and which app uses the camera. Read-only.");
         writer.WriteLine("  agent bluetooth                   Bluetooth adapter, on or off, paired devices, connection and battery. Read-only.");
+        writer.WriteLine("  agent folders                     Where Desktop, Documents and other folders live, and whether OneDrive backs them up. Read-only.");
         writer.WriteLine("  agent policies [--find <text>]    Group Policy and MDM: who manages the PC, policies set and what they do. Read-only.");
         writer.WriteLine("  agent settings [--find-layout X]  Update restarts, time zone and clock, keyboards, Print Screen. Read-only.");
         writer.WriteLine("  agent accounts                    Accounts, admins, sign-in options, UAC and profiles. Read-only.");

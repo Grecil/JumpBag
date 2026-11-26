@@ -1,8 +1,17 @@
 <!-- Use for: Recover deleted or lost files on Windows, step by step - what to stop doing immediately, the quick places to check first (Recycle Bins, OneDrive, previous versions, File History, app autosave, git), then Microsoft's Windows File Recovery (winfr) with the right mode, filters and a safe destination, and an honest read on what can't be recovered (especially SSDs with TRIM). Use whenever someone has deleted, lost, overwritten or formatted files, or asks about winfr or undeleting. -->
-
 # Recovering deleted files
 
 Someone who has lost files is stressed, and the most common mistake makes things worse: writing more data to the same drive. Work through this calmly and in order. Each step is cheaper and more likely to succeed than the next.
+
+## Before step 0: were they deleted, or did the folder move?
+
+"My desktop files are gone" is often a folder that moved, not deleted files. Call `get_user_folders` (read-only, counts only) first:
+
+- **A folder now lives in OneDrive** (`location: "OneDrive"`) and the old local folder still holds items (`leftovers`): the files are in the old `C:\Users\<name>\Desktop` or `Documents`; nothing was deleted. Help the user move what they need across.
+- **A folder points at a location that's gone** (`exists: false`): a removed drive or a stale OneDrive folder. The files are wherever that location was; Restore Default in the folder's Properties, Location tab, puts the folder back.
+- **OneDrive was signed out or removed** while Desktop, Documents or Pictures still live in the OneDrive folder: the files are usually still there on disk, just no longer backed up. If they were set to "online only", they're in the cloud: sign in at onedrive.live.com, and check its Recycle bin.
+
+Only when the files are truly missing from all of these, go on with step 0. (This check only reads; it writes nothing to the drive.)
 
 ## Step 0: stop writing to the drive (say this first)
 
