@@ -14,3 +14,14 @@ Goal: find what is using memory and CPU, and whether the machine simply needs mo
 4. Name the top CPU users (`topByCpu`). It's a one-second sample, so say "right now". If nothing is busy, the slowness probably isn't CPU.
 5. Check other causes from the overview: a nearly full system drive (under 10% free), an HDD as the system disk, or 8 GB of RAM or less for modern use.
 6. Recommend, in order: close or limit the top consumers, remove unneeded startup items (see [slow boot](slow-boot.md)), then hardware. If `slotsUsed` is less than `slotsTotal`, adding a RAM module is an easy upgrade; otherwise modules must be swapped.
+
+## Slower and slower until a restart: kernel memory
+
+When the PC gets slower the longer it's on, memory looks full while Task Manager's processes add up to far less, or programs fail with error 1450 ("insufficient system resources"), the memory may be in the kernel, where no process shows it.
+
+1. `get_kernel_memory`. Nonpaged pool over about a gigabyte (or 10% of RAM) is high; `topTags` names what holds it and, where known, the driver (`owner`).
+2. **One look can't prove a leak.** Call it with `remember: true` (it saves pool sizes only, in the agent's own folder), tell the user to keep using the PC normally without restarting, and call again hours later: `growth` lists tags that grew. Steady growth of one tag is a leak; the driver behind it is what to update, roll back (drivers playbook) or remove. A restart only buys time.
+3. **Trace sessions near the limit** (error 1450 when starting tools that trace; tag `EtwB`): vendor utilities each start their own. Removing the ones the user doesn't use frees them.
+4. **A process holding tens of thousands of handles** grows the kernel's memory through its handles (tags `Toke`, `File`, `Even`): restart that program, then update it.
+
+For a tag with no known owner, the tool searches the driver files for it; `owner: "found in x.sys"` names the candidate file. Several candidates means it's ambiguous: say so.
