@@ -28,6 +28,10 @@ It lists blue screens and unexpected shutdowns from the event log, telling a rea
 
 ## 2. Analyze
 
+**When to go deeper than `get_crash_history`:** it names no third-party driver, crashes continue after rolling back the driver it named, or the stop codes keep changing. Changing codes usually mean hardware: check memory (Windows Memory Diagnostic, or MemTest86 from a USB stick) and the disk (`get_hardware_health`) before analysing dumps.
+
+**WinDbg MCP, when it's connected.** Microsoft's WinDbg (1.2610 or later) can run an MCP server for full dump analysis. Check whether its tools are available in this session before relying on it; don't assume it's there. It runs inside WinDbg with a dump loaded, so the user starts it. Microsoft supports it with VS Code and GitHub Copilot CLI; never suggest turning off its cross-prompt injection protection to make it work elsewhere. When it isn't connected, use `kd` as below.
+
 Command line (fast, scriptable), from an elevated terminal, with WinDbg installed (it includes `kd`; the path varies by install, so find it with `Get-Command kd -ErrorAction SilentlyContinue` or under the WinDbg package folder):
 
 ```

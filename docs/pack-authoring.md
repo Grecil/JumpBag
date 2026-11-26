@@ -4,6 +4,8 @@ An action pack is a folder of typed, reversible actions for one area of Windows.
 
 Start by copying [`docs/examples/example`](examples/example) into `packs/` under your pack's name.
 
+**What belongs in a pack:** build what works on every PC with no setup and leads to a fix. Hand off anything that needs installs, symbols, recorded traces or expert reading to the tools made for it (Microsoft's WinDbg MCP and ETW MCP); don't add symbol resolution or trace parsing to JumpBag. See [CONTRIBUTING.md](../CONTRIBUTING.md#what-belongs-in-jumpbag).
+
 ## Layout
 
 ```
