@@ -124,7 +124,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "hibernation_supported" => JumpBag.Core.Insight.PowerCollector.HibernationSupported() is { } supported && !supported
                     ? new CheckResult(false, "this PC can't hibernate (its firmware or the virtual machine doesn't offer it, or hibernation is already off)")
                     : new CheckResult(true, "hibernation is available"),
-                "service_change_allowed" => JumpBag.Core.Safety.ProtectedServices.Check(Arg(args, "name"), OptionalArg(args, "start_type")) is { } refused
+                "service_change_allowed" => JumpBag.Core.Safety.ProtectedServices.Check(Arg(args, "name"), OptionalArg(args, "start_type"), CurrentStartType(Arg(args, "name"))) is { } refused
                     ? new CheckResult(false, refused)
                     : new CheckResult(true, $"service {Arg(args, "name")} may be reconfigured"),
                 "service_exists" => ServiceExists(Arg(args, "name")),
@@ -352,6 +352,17 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
             problems.Add($"state is {state["state"]}, expected {expected}");
 
         return problems.Count == 0 ? new CheckResult(true, $"service {name} is as expected") : new CheckResult(false, $"service {name}: {string.Join("; ", problems)}");
+    }
+
+    /// <summary>A protected service's start type now, or null when it doesn't exist (only those need it).</summary>
+    private static string? CurrentStartType(string name)
+    {
+        if (!JumpBag.Core.Safety.ProtectedServices.IsProtected(name))
+            return null;
+        var state = ServiceState(name);
+        return state["exists"]?.GetValue<bool>() == true
+            ? StartType(state["startMode"]?.ToString(), state["delayedAutoStart"]?.GetValue<bool>() == true)
+            : null;
     }
 
     /// <summary>WMI's StartMode plus the delayed flag, as the start types Set-Service and people use.</summary>

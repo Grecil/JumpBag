@@ -87,18 +87,31 @@ public sealed class PackActionTests : IDisposable
         Assert.Empty(run.Captured);
     }
 
-    // A protected service may be turned back on (a "debloat" tool disabled Windows Update), never off.
-    // These test the rule itself: running the action would change a real service on the test machine.
+    // A protected service may be turned further on (a "debloat" tool disabled Windows Update), never down or off.
+    // These test the rule itself, as a table: running the action would change a real service on the test machine.
+    public static TheoryData<string, string?, string?, bool> StartTypeChanges()
+    {
+        string[] types = ["Disabled", "Manual", "AutomaticDelayed", "Automatic"];
+        var data = new TheoryData<string, string?, string?, bool>();
+        foreach (var service in new[] { "wuauserv", "Dhcp", "WlanSvc", "WinDefend" })
+            foreach (var current in types)
+                foreach (var wanted in types)
+                    data.Add(service, wanted, current, wanted != "Disabled" && Array.IndexOf(types, wanted) >= Array.IndexOf(types, current));
+        data.Add("wuauserv", null, "Disabled", false); // no start type: any change is refused
+        data.Add("wuauserv", "Automatic", null, false); // current start type unknown
+        data.Add("Dhcp", "manual", "automatic", false); // case doesn't matter
+        data.Add("Fax", "Disabled", "Automatic", true); // not protected
+        return data;
+    }
+
     [Theory]
-    [InlineData("wuauserv", "Manual", true)]
-    [InlineData("UsoSvc", "AutomaticDelayed", true)]
-    [InlineData("WinDefend", "Automatic", true)]
-    [InlineData("wuauserv", "Disabled", false)]
-    [InlineData("WinDefend", "disabled", false)]
-    [InlineData("wuauserv", null, false)] // no start type: any change is refused
-    [InlineData("Fax", "Disabled", true)] // not protected
-    public void ProtectedServicesCanOnlyBeTurnedBackOn(string service, string? startType, bool allowed) =>
-        Assert.Equal(allowed, JumpBag.Core.Safety.ProtectedServices.Check(service, startType) is null);
+    [MemberData(nameof(StartTypeChanges))]
+    public void ProtectedServicesCanOnlyBeTurnedFurtherOn(string service, string? startType, string? current, bool allowed) =>
+        Assert.Equal(allowed, JumpBag.Core.Safety.ProtectedServices.Check(service, startType, current) is null);
+
+    [Fact]
+    public void DhcpFromAutomaticToManualIsRefused() =>
+        Assert.Contains("never down or off", JumpBag.Core.Safety.ProtectedServices.Check("Dhcp", "Manual", "Automatic"));
 
     [Fact]
     public void TheDisabledUpdateServiceFindingNamesTheFix()

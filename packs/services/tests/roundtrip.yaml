@@ -1,6 +1,6 @@
 cases:
   - action: services.start-type.set
     params: { name: Spooler, start_type: Manual }
-  # A protected service may be turned back on (never off): BITS from its default Manual to Automatic, then undone.
+  # A protected service may be turned further on (never down or off): BITS from its default Manual to Automatic, then undone.
   - action: services.start-type.set
     params: { name: BITS, start_type: Automatic }

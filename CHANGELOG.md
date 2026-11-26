@@ -4,6 +4,10 @@ Nothing has been released yet. This is how the project was built, phase by phase
 
 ## Unreleased
 
+### Third review fixes
+
+- Protected services may only be turned further on than they are now (Disabled, Manual, AutomaticDelayed, Automatic): moving DHCP or Wi-Fi from Automatic to Manual was allowed and is now refused. `services.start-type.set` is 1.2.0.
+
 ### Renamed to JumpBag
 
 - The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.

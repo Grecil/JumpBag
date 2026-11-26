@@ -2,8 +2,8 @@ namespace JumpBag.Core.Safety;
 
 /// <summary>
 /// Services no action may turn off or reconfigure: changing them breaks booting, sign-in, updates,
-/// networking, elevation or security. The one change allowed is turning one back on (a start type other
-/// than Disabled), which only restores what Windows needs. Changing this list needs a maintainer vote
+/// networking, elevation or security. The one change allowed is turning one further on than it is now
+/// (Disabled, Manual, AutomaticDelayed, Automatic), which only restores what Windows needs. Changing this list needs a maintainer vote
 /// (see docs/SAFETY.md).
 /// </summary>
 public static class ProtectedServices
@@ -62,18 +62,29 @@ public static class ProtectedServices
         ["WlanSvc"] = "Wi-Fi",
     };
 
+    /// <summary>Start types from off to fully on. A protected service may only move up this list.</summary>
+    private static readonly string[] Order = ["Disabled", "Manual", "AutomaticDelayed", "Automatic"];
+
     /// <summary>
     /// Why a service may not be set to this start type, or null when it may. A protected service may only be
-    /// turned back on: Automatic, AutomaticDelayed or Manual. With no start type, any change to it is refused.
+    /// turned further on than it is now (Disabled, then Manual, then AutomaticDelayed, then Automatic), or kept
+    /// as it is: moving DHCP from Automatic to Manual would leave the PC without a network at the next boot.
+    /// With no start type, or no known current one, any change to it is refused.
     /// </summary>
-    public static string? Check(string serviceName, string? startType = null)
+    public static string? Check(string serviceName, string? startType = null, string? currentStartType = null)
     {
         if (!Reasons.TryGetValue(serviceName.Trim(), out var reason))
             return null;
-        if (startType is not null && !startType.Trim().Equals("Disabled", StringComparison.OrdinalIgnoreCase))
-            return null; // turning a protected service back on only restores what Windows needs
-        return $"Service '{serviceName}' is protected: {reason}. It can only be turned back on (Automatic, AutomaticDelayed or Manual), never off.";
+        var wanted = Rank(startType);
+        var current = Rank(currentStartType);
+        if (wanted > 0 && current >= 0 && wanted >= current)
+            return null; // turning a protected service further on only restores what Windows needs
+        var now = current >= 0 ? $" It is {Order[current]} now." : "";
+        return $"Service '{serviceName}' is protected: {reason}. It can only be turned further on (Disabled, Manual, AutomaticDelayed, Automatic, in that order), never down or off.{now}";
     }
+
+    private static int Rank(string? startType) =>
+        startType is null ? -1 : Array.FindIndex(Order, o => o.Equals(startType.Trim(), StringComparison.OrdinalIgnoreCase));
 
     public static bool IsProtected(string serviceName) => Reasons.ContainsKey(serviceName.Trim());
 }
