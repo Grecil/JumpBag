@@ -1,5 +1,5 @@
 /// <summary>
-/// The rules every MCP client gets with the tools. Claude Code also has the windows skill; other clients
+/// The rules every MCP client gets with the tools. Claude Code also has the jumpbag skill; other clients
 /// (Claude Desktop, Cursor, VS Code, Codex) have only this, so the core rules live here too.
 /// </summary>
 internal static class Instructions

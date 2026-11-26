@@ -80,6 +80,23 @@ public static class DeadmanBackstop
 
     public static void Remove(string entryId) => Schtasks("/Delete", "/TN", TaskName(entryId), "/F");
 
+    /// <summary>
+    /// The entries whose backstop task is still registered: a change in its window, or one whose jumpbag.exe
+    /// stopped and that the task will still finish. Null when the task list couldn't be read.
+    /// </summary>
+    public static IReadOnlyList<string>? Pending()
+    {
+        var result = JumpBag.Core.ProcessRunner.RunSystem("schtasks.exe", ["/Query", "/FO", "CSV", "/NH"], TimeSpan.FromSeconds(30));
+        if (result is not { ExitCode: 0 })
+            return null;
+        var prefix = Folder + @"\deadman-";
+        return [.. result.Output.Split('\n')
+            .Select(line => line.Split(',')[0].Trim().Trim('"'))
+            .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(name => name[prefix.Length..])
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
     private sealed class Disarm(string entryId) : IDisposable
     {
         public void Dispose() => Remove(entryId);

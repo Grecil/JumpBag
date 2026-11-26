@@ -21,11 +21,11 @@ No release has been published yet; the steps below are how releases will install
    .\jumpbag.exe setup claude-code claude-desktop cursor vscode codex --service
    ```
 
-   Name only the clients you use, or `all` for every one installed. `jumpbag setup --remove ...` undoes it.
+   Name only the clients you use, or `all` for every one installed. `jumpbag setup --remove ...` undoes it. On a standard account, run `setup --service` from an elevated terminal (it sets up only the service, since that terminal runs as the administrator), then `setup <clients>` from a normal one.
 
 3. Restart the client and ask "why is my PC slow?" or "what changed since last week?".
 
-For Claude Code there's also a plugin with the skill: `/plugin marketplace add Grecil/jumpbag`, then `/plugin install jumpbag@jumpbag`, and set the server path it asks for (setup prints it). Use the plugin or `setup claude-code`, not both. Until signing is set up, Smart App Control and SmartScreen may warn about or block the unsigned programs.
+For Claude Code there's also a plugin with the skill: `/plugin marketplace add Grecil/jumpbag`, then `/plugin install jumpbag@jumpbag`, and set the server path it asks for: `%LOCALAPPDATA%\JumpBag\mcp\current\jumpbag-mcp.exe`, which stays the same across upgrades. Use the plugin or `setup claude-code`, not both. Until signing is set up, Smart App Control and SmartScreen may warn about or block the unsigned programs.
 
 ### From source
 

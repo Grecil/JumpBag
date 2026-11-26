@@ -1,9 +1,9 @@
 ---
-name: windows
+name: jumpbag
 description: Diagnose, explain and fix this Windows PC with JumpBag's read-only tools and reversible actions - slowness, disk space, boot, crashes and blue screens, drivers and devices, network and Wi-Fi, sound, displays and printers, sleep, battery and power, Windows Update and repair, WSL and developer setup, file sharing and Remote Desktop, accounts, PIN and permissions, everyday settings, the registry, BitLocker, disks, file recovery and event logs. Use whenever the user asks about their PC or Windows, or wants something on it changed or fixed.
 ---
 
-# Windows
+# JumpBag
 
 The `jumpbag` MCP server's tools describe this PC (read-only). Changes go through typed actions in action packs, run with `jumpbag.exe`, each saved first so `jumpbag undo <entry>` puts it back, and `jumpbag undo --since <entry>` puts back that change and every later one, after one approval. Read the playbook for the topic before acting; each has the tools, actions and steps for it.
 

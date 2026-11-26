@@ -4,7 +4,7 @@ The read-only tools let an AI agent explain a Windows PC without changing anythi
 
 - **Collectors** in `src/JumpBag.Core` (Insight, Network, Devices, Peripherals, Settings and the other area folders): plain C# that reads WMI, the registry, event logs, the file system and process lists, and runs a few Windows programs that only report (netsh, pnputil, powercfg). None of them write anything.
 - **The MCP server** (`jumpbag-mcp.exe`): exposes each collector as a read-only MCP tool.
-- **The Claude Code skill** (`skill/windows/playbooks/insight.md`): tells the model which tool answers which question, and how to explain the results.
+- **The Claude Code skill** (`skill/jumpbag/playbooks/insight.md`): tells the model which tool answers which question, and how to explain the results.
 
 The CLI exposes the same data with `jumpbag snapshot`.
 

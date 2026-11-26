@@ -6,7 +6,7 @@
     {
       "name": "jumpbag",
       "source": "./",
-      "description": "The windows skill and the JumpBag MCP server for Claude Code. Needs a JumpBag release installed with jumpbag setup."
+      "description": "The jumpbag skill and the JumpBag MCP server for Claude Code. Needs a JumpBag release installed with jumpbag setup."
     }
   ]
 }

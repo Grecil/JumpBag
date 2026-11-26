@@ -70,7 +70,7 @@ foreach ($rid in $Runtime) {
 
         Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $stage 'packs') -Recurse
         New-Item -ItemType Directory -Path (Join-Path $stage 'skill') | Out-Null
-        Copy-Item -Path (Join-Path $repo 'skill\windows') -Destination (Join-Path $stage 'skill\windows') -Recurse
+        Copy-Item -Path (Join-Path $repo 'skill\jumpbag') -Destination (Join-Path $stage 'skill\jumpbag') -Recurse
         Copy-Item -Path (Join-Path $repo 'LICENSE'), (Join-Path $repo 'README.md') -Destination $stage
     }
     elseif (-not (Test-Path (Join-Path $stage 'jumpbag.exe'))) {

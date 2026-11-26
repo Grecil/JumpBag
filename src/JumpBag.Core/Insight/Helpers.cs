@@ -211,4 +211,47 @@ public static class Elevation
     }
 
     public const string AdminHint = "Some details need administrator rights. Run the tool from an elevated terminal to include them.";
+
+    /// <summary>
+    /// The account signed in to this process's Windows session, as DOMAIN\user; null when it can't be read.
+    /// On a standard account, "Run as administrator" asks for an administrator's password and the elevated
+    /// process runs as that administrator, so this differs from the process's own account.
+    /// </summary>
+    public static string? SessionUser()
+    {
+        var session = System.Diagnostics.Process.GetCurrentProcess().SessionId;
+        var user = SessionText(session, WtsUserName);
+        var domain = SessionText(session, WtsDomainName);
+        return string.IsNullOrEmpty(user) ? null : string.IsNullOrEmpty(domain) ? user : $@"{domain}\{user}";
+    }
+
+    /// <summary>True when this process runs as someone other than the person signed in to its session.</summary>
+    public static bool RunsAsAnotherAccount()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return SessionUser() is { } person && !string.Equals(person, identity.Name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private const int WtsUserName = 5;
+    private const int WtsDomainName = 7;
+
+    private static string? SessionText(int session, int infoClass)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, session, infoClass, out var buffer, out _))
+            return null;
+        try
+        {
+            return System.Runtime.InteropServices.Marshal.PtrToStringUni(buffer);
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("wtsapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
+
+    [System.Runtime.InteropServices.DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
 }

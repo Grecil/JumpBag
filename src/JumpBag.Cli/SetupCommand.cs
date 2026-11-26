@@ -17,8 +17,10 @@ internal static class SetupCommand
           --service  Also install (or update) the JumpBag service, so changes that need administrator rights
                      are approved in a dialog at the desktop. Needs an elevated terminal.
           --remove   Unregister from those clients; with --service, remove the service and its program
-                     folder (the journal stays, for undo).
-        Run it from a normal terminal, from the folder the release was unzipped to.
+                     folder. The journal stays as a record; undoing its admin changes needs --service again.
+        Run it from a normal terminal, from the folder the release was unzipped to. On a standard account,
+        run 'jumpbag setup --service' elevated (it sets up only the service), then 'jumpbag setup <client>...'
+        from a normal terminal.
         """;
 
     private static string UserRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag");
@@ -57,6 +59,22 @@ internal static class SetupCommand
             return 1;
         }
 
+        // On a standard account, the elevated terminal runs as the administrator who typed their password: the
+        // CLI and the client registrations would land in that administrator's profile, not this person's.
+        var otherAccount = JumpBag.Core.Insight.Elevation.IsElevated() && JumpBag.Core.Insight.Elevation.RunsAsAnotherAccount();
+        if (otherAccount && !service)
+        {
+            stderr.WriteLine($"This terminal runs as {Environment.UserName}, not as {JumpBag.Core.Insight.Elevation.SessionUser()}, who is signed in. Run jumpbag setup from a normal terminal, so it installs for the person signed in. Nothing was changed.");
+            return 1;
+        }
+
+        if (otherAccount && clients.Count > 0)
+        {
+            stdout.WriteLine($"This terminal runs as {Environment.UserName}, not as {JumpBag.Core.Insight.Elevation.SessionUser()}, who is signed in: only the service is {(remove ? "removed" : "set up")} here. " +
+                $"Then run 'jumpbag setup {(remove ? "--remove " : "")}{string.Join(' ', clients.Select(c => c.Id))}' from a normal terminal, as {JumpBag.Core.Insight.Elevation.SessionUser()}.");
+            clients = [];
+        }
+
         var failed = false;
         if (remove)
         {
@@ -72,6 +90,13 @@ internal static class SetupCommand
         {
             stderr.WriteLine($"{source} isn't a JumpBag release folder (no jumpbag-mcp.exe and packs beside jumpbag.exe). Run setup from the unzipped release; for a development checkout, use skill\\install.ps1.");
             return 1;
+        }
+
+        if (otherAccount)
+        {
+            failed = !InstallService(source, stdout, stderr);
+            stdout.WriteLine(failed ? "Setup finished with problems (above)." : "Done: the service is set up for this PC.");
+            return failed ? 1 : 0;
         }
 
         var version = Version();
@@ -94,7 +119,7 @@ internal static class SetupCommand
 
         stdout.WriteLine(failed
             ? "Setup finished with problems (above)."
-            : $"Done. The CLI is {Path.Combine(UserRoot, "cli", "jumpbag.exe")}. Restart each client so it starts the server.");
+            : $"Done. The CLI is {Path.Combine(UserRoot, "cli", "jumpbag.exe")}, and the MCP server is {server} (the path stays the same across upgrades). Restart each client so it starts the server.");
         return failed ? 1 : 0;
     }
 
@@ -112,7 +137,11 @@ internal static class SetupCommand
 
     // ----- files -----
 
-    /// <summary>Copies the CLI, packs and MCP server to %LOCALAPPDATA%\JumpBag; returns the server's path.</summary>
+    /// <summary>
+    /// Copies the CLI, packs and MCP server to %LOCALAPPDATA%\JumpBag; returns the server's stable path,
+    /// mcp\current\jumpbag-mcp.exe, through a junction to this version's folder. Clients and the plugin keep
+    /// that path across upgrades, while a client still running the old version keeps its own folder.
+    /// </summary>
     private static string InstallUserFiles(string source, string version, TextWriter stdout)
     {
         var cli = Path.Combine(UserRoot, "cli");
@@ -145,8 +174,11 @@ internal static class SetupCommand
             }
         }
 
+        var current = Path.Combine(mcpRoot, CurrentFolder);
+        InstallLayout.PointJunction(current, mcp);
+
         var running = Process.GetProcessesByName("jumpbag-mcp").Select(ProcessPath).OfType<string>().ToList();
-        foreach (var old in Directory.GetDirectories(mcpRoot).Where(d => !SamePath(d, mcp)))
+        foreach (var old in Directory.GetDirectories(mcpRoot).Where(d => !SamePath(d, mcp) && !SamePath(d, current)))
         {
             if (running.Any(p => p.StartsWith(old + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                 continue;
@@ -160,8 +192,10 @@ internal static class SetupCommand
             }
         }
 
-        return server;
+        return Path.Combine(current, "jumpbag-mcp.exe");
     }
+
+    private const string CurrentFolder = "current";
 
     private static string? ProcessPath(Process process)
     {
@@ -229,9 +263,9 @@ internal static class SetupCommand
 
                 var updated = McpClients.Edit(client.Format, existing, server);
                 if (existing is not null)
-                    File.Copy(file, file + ".jumpbag-backup", overwrite: true);
+                    InstallLayout.BackUpOnce(file);
                 File.WriteAllText(file, updated);
-                stdout.WriteLine($"{client.Name}: registered in {file}{(existing is null ? "" : " (the previous file is kept as .jumpbag-backup)")}.");
+                stdout.WriteLine($"{client.Name}: registered in {file}{(existing is null ? "" : " (the file as it was before JumpBag is kept as .jumpbag-backup)")}.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
             {
@@ -254,10 +288,9 @@ internal static class SetupCommand
             }
 
             Claude(claude, ["mcp", "remove", McpClients.ServerName, "--scope", "user"]);
-            var skill = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "skills", "windows");
-            if (Directory.Exists(skill))
-                Directory.Delete(skill, recursive: true);
-            stdout.WriteLine("Claude Code: unregistered, and the windows skill removed.");
+            foreach (var name in new[] { SkillName, OldSkillName })
+                RemoveOurSkill(Path.Combine(SkillsFolder, name));
+            stdout.WriteLine("Claude Code: unregistered, and the jumpbag skill removed.");
             return true;
         }
 
@@ -266,7 +299,7 @@ internal static class SetupCommand
             var existing = File.ReadAllText(file);
             if (McpClients.RegisteredCommand(client.Format, existing) is not { } current || !IsOurs(current))
                 continue;
-            File.Copy(file, file + ".jumpbag-backup", overwrite: true);
+            InstallLayout.BackUpOnce(file);
             File.WriteAllText(file, McpClients.Edit(client.Format, existing, null));
             stdout.WriteLine($"{client.Name}: unregistered from {file}.");
         }
@@ -302,10 +335,28 @@ internal static class SetupCommand
             return false;
         }
 
-        var skills = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "skills");
-        ReplaceFolder(Path.Combine(source, "skill", "windows"), Path.Combine(skills, "windows"));
-        stdout.WriteLine($"Claude Code: registered, and the windows skill installed in {skills}.");
+        var target = Path.Combine(SkillsFolder, SkillName);
+        if (Directory.Exists(target) && !InstallLayout.IsOurSkill(target))
+        {
+            stderr.WriteLine($"Claude Code: registered, but {target} is someone else's skill, so the jumpbag skill wasn't installed. Rename that folder and run setup again.");
+            return false;
+        }
+
+        ReplaceFolder(Path.Combine(source, "skill", SkillName), target);
+        RemoveOurSkill(Path.Combine(SkillsFolder, OldSkillName)); // its name before 0.1
+        stdout.WriteLine($"Claude Code: registered, and the jumpbag skill installed in {SkillsFolder}.");
         return true;
+    }
+
+    private const string SkillName = "jumpbag";
+    private const string OldSkillName = "windows";
+
+    private static string SkillsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "skills");
+
+    private static void RemoveOurSkill(string folder)
+    {
+        if (Directory.Exists(folder) && InstallLayout.IsOurSkill(folder))
+            Directory.Delete(folder, recursive: true);
     }
 
     private static ProcessResult? Claude(string claude, string[] arguments) =>
@@ -386,6 +437,17 @@ internal static class SetupCommand
 
     private static bool RemoveService(TextWriter stdout, TextWriter stderr)
     {
+        // A dead-man's switch task runs the machine CLI and packs to finish or revert a change: removing them
+        // first would leave that change half-checked, with nothing to revert it.
+        var pending = JumpBag.Engine.DeadmanBackstop.Pending();
+        if (pending is null || pending.Count > 0)
+        {
+            stderr.WriteLine(pending is null
+                ? "Couldn't read the scheduled tasks to check for changes still in their dead-man's switch window. Nothing was removed."
+                : $"A change is still in its dead-man's switch window ({string.Join(", ", pending)}): its task needs the machine install to finish or revert it. Wait a few minutes (or check 'jumpbag journal'), then run this again. Nothing was removed.");
+            return false;
+        }
+
         StopService();
         if (JumpBag.Core.Service.ActionServiceClient.IsInstalled())
             Sys("sc.exe", ["delete", JumpBag.Core.Watcher.WatcherScan.ServiceName]);
@@ -400,7 +462,8 @@ internal static class SetupCommand
             return false;
         }
 
-        stdout.WriteLine($"Removed the JumpBag service and {TrustedLocations.MachineRoot}. The journal in {Path.GetDirectoryName(TrustedLocations.MachineJournal)} is kept for undo.");
+        stdout.WriteLine($"Removed the JumpBag service and {TrustedLocations.MachineRoot}. The journal in {Path.GetDirectoryName(TrustedLocations.MachineJournal)} is kept as a record; " +
+            "undoing the changes it lists needs the machine install back: run 'jumpbag setup --service' again first.");
         return true;
     }
 

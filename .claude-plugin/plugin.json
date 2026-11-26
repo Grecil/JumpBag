@@ -12,7 +12,7 @@
     "server": {
       "type": "file",
       "title": "JumpBag MCP server",
-      "description": "Path to jumpbag-mcp.exe. Install a release first (unzip it, then run jumpbag setup from a normal terminal); setup prints where the server is, in the mcp folder of %LOCALAPPDATA%/JumpBag."
+      "description": "Path to jumpbag-mcp.exe. Install a release first (unzip it, then run jumpbag setup from a normal terminal); the server is %LOCALAPPDATA%/JumpBag/mcp/current/jumpbag-mcp.exe, a path that stays the same across upgrades."
     }
   },
   "mcpServers": {

@@ -64,7 +64,7 @@ public partial class SkillTests
     [Fact]
     public void TheRouterListsEveryPlaybook()
     {
-        var skill = Path.Combine(Root(), "skill", "windows");
+        var skill = Path.Combine(Root(), "skill", "jumpbag");
         var router = File.ReadAllText(Path.Combine(skill, "SKILL.md"));
         foreach (var playbook in Directory.GetFiles(Path.Combine(skill, "playbooks"), "*.md"))
             Assert.Contains($"(playbooks/{Path.GetFileName(playbook)})", router, StringComparison.Ordinal);

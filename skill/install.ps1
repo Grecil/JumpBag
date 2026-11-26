@@ -170,7 +170,15 @@ foreach ($skill in Get-ChildItem -Path $PSScriptRoot -Directory | Where-Object {
     Copy-Item -Path $skill.FullName -Destination $skills -Recurse
 }
 
-# Before the single "windows" skill, each area was its own skill. Installing removes those, so they
+# The skill was called "windows" before it was "jumpbag": remove that folder, but only if it's ours
+# (someone may have a skill of their own called windows).
+$oldSkill = Join-Path $skills 'windows'
+$oldSkillFile = Join-Path $oldSkill 'SKILL.md'
+if ((Test-Path $oldSkillFile) -and (Select-String -LiteralPath $oldSkillFile -Pattern 'JumpBag' -SimpleMatch -Quiet)) {
+    Remove-Item -LiteralPath $oldSkill -Recurse -Force
+}
+
+# Before the single skill, each area was its own skill. Installing removes those, so they
 # don't keep loading beside it.
 $retired = 'windows-accounts', 'windows-apps', 'windows-bitlocker', 'windows-bsod', 'windows-dev', 'windows-disks', 'windows-drivers',
     'windows-event-logs', 'windows-file-recovery', 'windows-group-policy', 'windows-insight', 'windows-network', 'windows-peripherals',
@@ -232,6 +240,11 @@ function Stop-Watcher {
 
 if ($RemoveService -or $RemoveMachine) {
     Assert-Elevated
+    # A dead-man's switch task finishes or reverts its change with the machine CLI and packs.
+    $pendingDeadman = @(Get-ScheduledTask -TaskPath '\JumpBag\' -ErrorAction SilentlyContinue | Where-Object TaskName -like 'deadman-*')
+    if ($RemoveMachine -and $pendingDeadman.Count -gt 0) {
+        throw "A change is still in its dead-man's switch window ($($pendingDeadman.TaskName -join ', ')): its task needs the machine install. Wait a few minutes, then run this again. Nothing was removed."
+    }
     if (Stop-Watcher) {
         Invoke-Native { sc.exe delete $serviceName } | Write-Host
     }
@@ -239,7 +252,7 @@ if ($RemoveService -or $RemoveMachine) {
     foreach ($folder in $remove) {
         if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
     }
-    Write-Host ($(if ($RemoveMachine) { 'Removed the machine install (CLI, packs, watcher service and its findings). The journal in ProgramData\JumpBag\journal is kept for undo.' } else { 'Removed the watcher service and its findings.' }))
+    Write-Host ($(if ($RemoveMachine) { 'Removed the machine install (CLI, packs, watcher service and its findings). The journal in ProgramData\JumpBag\journal is kept as a record; undoing its changes needs the machine install back (-Machine).' } else { 'Removed the watcher service and its findings.' }))
 }
 elseif ($Service) {
     Assert-Elevated

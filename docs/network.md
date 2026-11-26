@@ -5,7 +5,7 @@ Phase 4 finds out why the network doesn't work, and fixes the common causes as r
 - **The diagnosis ladder** in `src/JumpBag.Core/Network`: plain C# that checks the network bottom-up and stops at the first broken layer. The model only explains the result and proposes the fix.
 - **Read-only MCP tools** and `jumpbag network` commands that expose it.
 - **The network pack** (`packs/network`): the fixes, each with its previous state saved for undo and, where a change could cut the connection, a dead-man's switch.
-- **The network playbook** (`skill/windows/playbooks/network.md`): when to use which tool, how to explain the results, and the rules for changing anything.
+- **The network playbook** (`skill/jumpbag/playbooks/network.md`): when to use which tool, how to explain the results, and the rules for changing anything.
 
 ## The ladder
 
