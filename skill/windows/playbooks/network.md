@@ -70,6 +70,11 @@ When the network works but feels slow, laggy or unstable, `diagnose_network` fin
 | `internet`, firewall rule | A block rule for all programs | `network.firewall.block-rule.disable rule=<id>` (Confirm) |
 | `apps`, proxy | A leftover proxy (VPN, ad blocker, malware) | `network.proxy.disable` |
 | `apps`, machine-wide proxy | A stale WinHTTP proxy (VPN, old corporate setup) breaking updates | `network.proxy.winhttp-reset` |
+| `apps`, two VPNs | Both claim all traffic (`routes`); connections drop or go the wrong way | Use one VPN at a time |
+| `apps`, VPN covers the local network | Printer, NAS or router page unreachable while the VPN is on (`routes.overlaps`) | The VPN's split-tunnel setting excluding the local network, or another home network range on the router |
+| `apps`, Wi-Fi over Ethernet | A hand-set interface metric | Automatic metric in both adapters' IPv4 advanced settings (the user's step) |
+| `dns`, DNS over HTTPS only | Encrypted-only DNS blocked by a sign-in page or filter (`dnsOverHttps`) | Settings, adapter, DNS server assignment: "encrypted preferred" or off |
+| `apps`, reserved ports | Hyper-V, WSL or Docker reserved a dev port (error 10013 on listen) | `net stop winnat` then `net start winnat` as administrator (the user's step); dev playbook |
 
 Warnings worth explaining even when nothing is broken: weak Wi-Fi signal, packet loss to the router, a slow or dead secondary DNS server, broken IPv6, a low MTU, a machine-wide WinHTTP proxy, a firewall profile turned off.
 

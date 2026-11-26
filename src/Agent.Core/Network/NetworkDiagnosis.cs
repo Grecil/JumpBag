@@ -73,6 +73,16 @@ public sealed record NetworkDiagnosis
     public FirewallReport? Firewall { get; init; }
     public HostsReport? Hosts { get; init; }
     public int AddressConflicts { get; init; }
+
+    /// <summary>TCP port ranges Windows reserves for itself, and common dev ports among them.</summary>
+    public PortExclusions? ReservedPorts { get; init; }
+
+    /// <summary>The main adapter's DNS servers that Windows reaches over HTTPS.</summary>
+    public List<DohServer> DnsOverHttps { get; init; } = [];
+
+    /// <summary>Default routes with their effective metrics, and VPN routes covering a local network.</summary>
+    public RouteReport? Routes { get; init; }
+
     public List<string> Notes { get; init; } = [];
 }
 
@@ -98,7 +108,10 @@ public static partial class NetworkDiagnoser
         ProxyReport Proxy,
         FirewallReport Firewall,
         HostsReport Hosts,
-        int AddressConflicts);
+        int AddressConflicts,
+        PortExclusions? Ports = null,
+        List<DohServer>? Doh = null,
+        RouteReport? Routes = null);
 
     public static NetworkDiagnosis Run(bool deep = false)
     {
@@ -143,7 +156,10 @@ public static partial class NetworkDiagnoser
             internet = new InternetChecks(tcpTask.Result, webTask.Result!, proxiedTask.Result, ipv6Task.Result, mtuTask.Result);
         }
 
-        var observations = new Observations(adapters, wifi, gateway, dns, internet, proxy, firewall, hosts, conflicts);
+        var ports = LocalNetworkConfig.Ports(notes);
+        var doh = LocalNetworkConfig.Doh(primary, notes);
+        var routes = LocalNetworkConfig.Routes(adapters, notes);
+        var observations = new Observations(adapters, wifi, gateway, dns, internet, proxy, firewall, hosts, conflicts, ports, doh, routes);
         var layers = Evaluate(observations);
         var firstBroken = layers.FirstOrDefault(l => l.Status == "failed");
 
@@ -163,6 +179,9 @@ public static partial class NetworkDiagnoser
             Firewall = firewall with { Notes = [] },
             Hosts = hosts,
             AddressConflicts = conflicts,
+            ReservedPorts = ports,
+            DnsOverHttps = doh,
+            Routes = routes,
             Notes = notes.Distinct().ToList(),
         };
     }
@@ -371,7 +390,12 @@ public static partial class NetworkDiagnoser
                 dns.Warn($"DNS server {broken.Server} doesn't work ({broken.Result}). Lookups wait for it before trying the next server, which makes browsing feel slow.");
             if (fastest.Milliseconds > 300)
                 dns.Warn("DNS answers are slow (over 300 ms). A faster DNS server makes every new site open quicker.");
-            if (o.Dns.SystemResolver == false)
+            if (o.Dns.SystemResolver == false && o.Doh?.FirstOrDefault(d => d.Mode == "encrypted only") is { } strict)
+            {
+                // The probes above use plain DNS, which works; Windows itself only uses DNS over HTTPS.
+                dns.Warn($"Windows looks names up only over HTTPS (DNS over HTTPS, \"encrypted only\") through {strict.Server} ({strict.Template}), and that fails although plain DNS answers. Networks with a sign-in page, and school or office filters, often block it. In Settings, Network & internet, this adapter, DNS server assignment, choose \"encrypted preferred\" or turn encryption off.");
+            }
+            else if (o.Dns.SystemResolver == false)
             {
                 dns.Warn("Windows' DNS client fails to look names up although the servers answer. Its cache may hold stale or failed answers.")
                     .Fix("network.dns.flush", "Clear Windows' DNS cache. Harmless: answers are fetched again.");
@@ -463,6 +487,8 @@ public static partial class NetworkDiagnoser
         foreach (var vpn in o.Adapters.Where(a => a.Kind == "vpn" && a.Connected && !a.Primary))
             apps.Note($"A VPN adapter is connected: {vpn.Description}. Some apps send traffic through it.");
 
+        LocalConfig(apps, o);
+
         var off = o.Firewall.Enabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
         if (off.Count > 0)
             apps.Warn($"Windows Firewall is off for the {string.Join(" and ", off)} profile. Turn it back on in Windows Security, Firewall & network protection.");
@@ -480,6 +506,42 @@ public static partial class NetworkDiagnoser
         if (apps.Build().Findings.Count == 0)
             apps.Ok("No proxy, VPN or firewall rule is in the way.");
         return apps;
+    }
+
+    /// <summary>Routes and VPNs, DNS over HTTPS, and ports Windows reserves.</summary>
+    private static void LocalConfig(Layer apps, Observations o)
+    {
+        if (o.Routes is { } routes)
+        {
+            var vpnDefaults = routes.DefaultRoutes.Where(r => r.Kind == "vpn").Select(r => r.Adapter).Concat(routes.FullTunnelVpns).Distinct().ToList();
+            if (vpnDefaults.Count >= 2)
+                apps.Warn($"{vpnDefaults.Count} VPNs each try to carry all traffic ({string.Join(", ", vpnDefaults)}). They fight over the default route, so connections drop or go the wrong way. Use one VPN at a time.");
+            else if (routes.FullTunnelVpns.Count == 1 || routes.DefaultRoutes.FirstOrDefault() is { Kind: "vpn" })
+                apps.Note($"All internet traffic goes through the VPN ({vpnDefaults.FirstOrDefault() ?? routes.DefaultRoutes[0].Adapter}). Slow sites or blocked services may be the VPN's doing; disconnect it to compare.");
+
+            var physical = routes.DefaultRoutes.Where(r => r.Kind is "ethernet" or "wifi").ToList();
+            if (physical.FirstOrDefault() is { Kind: "wifi" } wifi && physical.FirstOrDefault(r => r.Kind == "ethernet") is { } wired)
+            {
+                apps.Warn($"Ethernet ({wired.Adapter}) is plugged in, but Windows sends traffic over Wi-Fi ({wifi.Adapter}) because its metric is lower ({wifi.EffectiveMetric} against {wired.EffectiveMetric}). An interface metric set by hand usually causes this: set both back to Automatic metric in the adapters' IPv4 advanced settings.");
+            }
+
+            foreach (var overlap in routes.Overlaps)
+                apps.Warn($"The VPN on {overlap.VpnAdapter} routes {overlap.Prefix}, which covers the local network on {overlap.LocalAdapter} ({overlap.LocalNetwork}). While it's connected, local devices (printer, NAS, the router's page) are unreachable. Split tunnelling that excludes the local network, or a different home network range, fixes it.");
+        }
+
+        foreach (var doh in o.Doh ?? [])
+            apps.Note($"DNS over HTTPS is on for {doh.Server} ({doh.Mode}). DNS-based filters (Pi-hole, parental controls, the router's) don't see these lookups.");
+
+        if (o.Ports is { } ports)
+        {
+            if (ports.ReservedCommonPorts.Count > 0)
+            {
+                apps.Warn($"Windows reserves TCP port(s) {string.Join(", ", ports.ReservedCommonPorts)} for itself (Hyper-V, WSL or Docker), so apps can't listen there: \"An attempt was made to access a socket in a way forbidden by its access permissions\" (10013). Restarting the winnat service (net stop winnat, then net start winnat, as administrator) frees them until the next reservation.");
+            }
+
+            if (ports.DynamicStart is < 49152 and var low)
+                apps.Note($"Windows' dynamic port range starts at {low} instead of 49152, so Hyper-V and WSL can reserve ports developers use. 'netsh int ipv4 set dynamic tcp start=49152 num=16384' (as administrator) restores the default.");
+        }
     }
 
     private static void DnsFix(Layer dns, NetworkAdapter primary, DnsChecks checks)
