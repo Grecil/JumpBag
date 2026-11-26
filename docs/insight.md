@@ -18,7 +18,7 @@ All 35 tools are read-only. The network tools send test traffic and nothing else
 | --- | --- |
 | `get_system_overview` | Windows version, uptime, PC model, CPU, RAM and modules, GPUs and drivers, disks, volumes, network adapters, battery charge |
 | `get_disk_usage` | Free space, Recycle Bin, pagefile and hibernation files, known space users with cleanup hints, biggest profile and AppData folders, largest files |
-| `get_startup_items` | Run keys, Startup folders, Store apps' startup tasks, non-Windows scheduled tasks at boot or logon |
+| `get_startup_items` | Run keys, Startup folders, Store apps' startup tasks, non-Windows scheduled tasks at boot or logon, and entries whose program no longer exists |
 | `get_boot_performance` | Boot times and what slowed them (admin), last boot, Fast Startup, boots and unexpected shutdowns in 30 days |
 | `get_memory_usage` | RAM and commit charge, top processes by memory and CPU |
 | `get_kernel_memory` | Nonpaged and paged pools against RAM and uptime, the pool tags using most and the driver behind each, for a PC that slows down until restarted |

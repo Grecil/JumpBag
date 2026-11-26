@@ -20,7 +20,7 @@ public static class InsightTools
         InsightJson.Serialize(DiskUsageCollector.Collect(budget_seconds, Math.Clamp(largest_files, 0, 100)));
 
     [McpServerTool(Name = "get_startup_items", Title = "Startup items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Programs that start with Windows: Run registry keys, Startup folders, Store apps' startup tasks (on, off, turned off by the user or by a policy), and scheduled tasks that run at boot or logon (all but Windows' own under \\Microsoft\\Windows, so Office's count), each with its command and whether it is enabled (as in Task Manager's Startup tab).")]
+    [Description("Programs that start with Windows, with findings for entries whose program no longer exists: Run registry keys, Startup folders, Store apps' startup tasks (on, off, turned off by the user or by a policy), and scheduled tasks that run at boot or logon (all but Windows' own under \\Microsoft\\Windows, so Office's count), each with its command and whether it is enabled (as in Task Manager's Startup tab).")]
     public static string GetStartupItems() => InsightJson.Serialize(StartupCollector.Collect());
 
     [McpServerTool(Name = "get_boot_performance", Title = "Boot performance", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

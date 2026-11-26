@@ -3,15 +3,23 @@ using Microsoft.Win32;
 
 namespace JumpBag.Core.Insight;
 
-public sealed record StartupItem(string Name, string? Command, string Location, bool Enabled);
+public sealed record StartupItem(string Name, string? Command, string Location, bool Enabled)
+{
+    /// <summary>The command names a full path to a program that no longer exists (it was uninstalled or moved).</summary>
+    public bool ProgramMissing { get; init; }
+}
 
-public sealed record StartupTask(string Path, string Trigger, bool Enabled, string? Command);
+public sealed record StartupTask(string Path, string Trigger, bool Enabled, string? Command)
+{
+    public bool ProgramMissing { get; init; }
+}
 
 public sealed record StartupReport
 {
     public int EnabledCount { get; init; }
     public List<StartupItem> Items { get; init; } = [];
     public List<StartupTask> ScheduledTasks { get; init; } = [];
+    public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
 
@@ -42,11 +50,15 @@ public static class StartupCollector
         var tasks = ReadScheduledTasks(notes);
         notes.Add("Scheduled tasks under \\Microsoft\\Windows\\ are Windows' own and are not listed.");
 
+        items = [.. items.Select(item => item.Location == "Store app startup task" ? item : item with { ProgramMissing = IsMissing(item.Command) })];
+        tasks = [.. tasks.Select(task => task with { ProgramMissing = IsMissing(task.Command) })];
+
         return new StartupReport
         {
             EnabledCount = items.Count(item => item.Enabled) + tasks.Count(task => task.Enabled),
             Items = items,
             ScheduledTasks = tasks,
+            Findings = Findings(items, tasks),
             Notes = notes,
         };
 
@@ -88,6 +100,52 @@ public static class StartupCollector
                 items.Add(new StartupItem(name, ShortcutTarget(file) ?? file, location, IsApproved(hive, "StartupFolder", name)));
             }
         }
+    }
+
+    internal static List<string> Findings(IEnumerable<StartupItem> items, IEnumerable<StartupTask> tasks)
+    {
+        var findings = new List<string>();
+        foreach (var item in items.Where(i => i.ProgramMissing && i.Enabled))
+        {
+            var action = item.Location.StartsWith("HKCU", StringComparison.Ordinal) || item.Location.Contains("(user)", StringComparison.Ordinal)
+                ? "startup.user-item.disable" : "startup.machine-item.disable";
+            findings.Add($"Startup entry '{item.Name}' ({item.Location}) starts a program that no longer exists, usually left by an uninstalled app. It does nothing but can show an error at sign-in: turn it off with {action}.");
+        }
+
+        foreach (var task in tasks.Where(t => t.ProgramMissing && t.Enabled))
+            findings.Add($"Scheduled task '{task.Path}' runs {task.Trigger} a program that no longer exists, usually left by an uninstalled app. Turn it off in Task Scheduler.");
+        return findings;
+    }
+
+    private static bool IsMissing(string? command) =>
+        ProgramPath(command) is { } path && Path.IsPathFullyQualified(path) && !File.Exists(path);
+
+    /// <summary>
+    /// The program a startup command runs: the quoted part, or an unquoted path up to ".exe" (paths with spaces
+    /// are often left unquoted), or the first word. Environment variables are expanded. Null when there is none.
+    /// </summary>
+    internal static string? ProgramPath(string? command)
+    {
+        var text = command?.Trim();
+        if (string.IsNullOrEmpty(text))
+            return null;
+
+        string program;
+        if (text[0] == '"')
+        {
+            var end = text.IndexOf('"', 1);
+            program = end < 0 ? text[1..] : text[1..end];
+        }
+        else
+        {
+            var exe = text.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            program = exe >= 0 && (exe + 4 == text.Length || text[exe + 4] == ' ')
+                ? text[..(exe + 4)]
+                : text.Split(' ', 2)[0];
+        }
+
+        program = Environment.ExpandEnvironmentVariables(program.Trim());
+        return program.Length == 0 ? null : program;
     }
 
     /// <summary>
