@@ -166,15 +166,17 @@ Write-Host "Copying skills to $skills"
 New-Item -ItemType Directory -Force -Path $skills | Out-Null
 foreach ($skill in Get-ChildItem -Path $PSScriptRoot -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'SKILL.md') }) {
     $target = Join-Path $skills $skill.Name
+    # A skill folder is JumpBag's only when it holds the marker file that ships with it.
+    if ((Test-Path $target) -and -not (Test-Path (Join-Path $target '.jumpbag-skill'))) {
+        throw "$target is someone else's skill (no .jumpbag-skill marker), so it wasn't replaced. Rename that folder and run this again."
+    }
     if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     Copy-Item -Path $skill.FullName -Destination $skills -Recurse
 }
 
-# The skill was called "windows" before it was "jumpbag": remove that folder, but only if it's ours
-# (someone may have a skill of their own called windows).
+# The skill was called "windows" before it was "jumpbag": remove that folder, but only if it's ours.
 $oldSkill = Join-Path $skills 'windows'
-$oldSkillFile = Join-Path $oldSkill 'SKILL.md'
-if ((Test-Path $oldSkillFile) -and (Select-String -LiteralPath $oldSkillFile -Pattern 'JumpBag' -SimpleMatch -Quiet)) {
+if (Test-Path (Join-Path $oldSkill '.jumpbag-skill')) {
     Remove-Item -LiteralPath $oldSkill -Recurse -Force
 }
 

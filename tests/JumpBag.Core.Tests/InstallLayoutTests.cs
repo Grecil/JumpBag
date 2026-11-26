@@ -42,14 +42,41 @@ public sealed class InstallLayoutTests : IDisposable
         Assert.True(File.Exists(Path.Combine(real, "keep.txt")));
     }
 
-    [Theory]
-    [InlineData("---\nname: windows\ndescription: Diagnose, explain and fix this Windows PC with JumpBag's read-only tools\n---", true)]
-    [InlineData("---\nname: windows\ndescription: My own notes about Windows\n---", false)]
-    public void OnlyJumpBagsOwnSkillCountsAsOurs(string skill, bool ours)
+    // Someone's own skill may well mention JumpBag; only the marker file JumpBag ships makes a folder ours.
+    [Fact]
+    public void OnlyTheMarkerFileMakesASkillOurs()
     {
-        File.WriteAllText(Path.Combine(root, "SKILL.md"), skill);
+        File.WriteAllText(Path.Combine(root, "SKILL.md"), "---\nname: windows\ndescription: My notes, including how I use JumpBag\n---");
+        Assert.False(InstallLayout.IsOurSkill(root));
 
-        Assert.Equal(ours, InstallLayout.IsOurSkill(root));
+        File.WriteAllText(Path.Combine(root, InstallLayout.SkillMarker), "x");
+        Assert.True(InstallLayout.IsOurSkill(root));
+    }
+
+    [Fact]
+    public void TheShippedSkillHasTheMarker()
+    {
+        var repo = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(repo, "JumpBag.slnx")))
+            repo = Path.GetDirectoryName(repo)!;
+
+        Assert.True(InstallLayout.IsOurSkill(Path.Combine(repo, "skill", "jumpbag")));
+    }
+
+    // A user name can hold %, & or ^, which cmd would have read as variables or commands.
+    [Fact]
+    public void AJunctionPathIsOnlyAPath()
+    {
+        var odd = Directory.CreateDirectory(Path.Combine(root, "a%PATH%b&c^d")).FullName;
+        var target = Directory.CreateDirectory(Path.Combine(odd, "0.1.0")).FullName;
+        File.WriteAllText(Path.Combine(target, "jumpbag-mcp.exe"), "one");
+        var link = Path.Combine(odd, "current");
+
+        InstallLayout.PointJunction(link, target);
+
+        Assert.Equal("one", File.ReadAllText(Path.Combine(link, "jumpbag-mcp.exe")));
+        Assert.Equal(target, new DirectoryInfo(link).LinkTarget?.TrimEnd('\\'));
+        new DirectoryInfo(link).Delete();
     }
 
     [Fact]
