@@ -1,6 +1,6 @@
-# Repair, crashes and drivers (phase 5)
+# Repair, crashes and drivers
 
-Phase 5 finds out whether Windows needs repair, why it crashes, and which drivers are behind it, and fixes the common cases as transactions.
+JumpBag finds out whether Windows needs repair, why it crashes, and which drivers are behind it, and fixes the common cases as transactions.
 
 ## Read-only tools
 
@@ -46,15 +46,6 @@ Refused: Windows' own drivers, devices with no other driver on the PC, graphics 
 - Unit tests cover the pnputil XML (older versions, fallbacks, extensions, newer-not-in-use), problem codes, the dump header, Kernel-Power and WER events, live report names, the CBS log, Windows Update error codes, and every finding.
 - Pack tests plan every action and run the read-only steps inside the engine's ConstrainedLanguage session; the drivers test asks every real device on the machine whether it can be rolled back and accepts only a yes or the expected reason.
 - `tests/vm/run-in-sandbox.ps1 -Test repair` runs the repair pack in Windows Sandbox: the cache reset and its undo, SFC, and DISM RestoreHealth.
-- Driver rollbacks need real hardware with older drivers on it; they are tested on a willing owner's PC, with each rollback undone afterwards.
+- Driver rollbacks need real hardware with older drivers on it, so they aren't part of the automated tests.
 
-### Live tests (2026-11-23, a Lenovo laptop on Windows 11 Insider build 26300)
-
-| Test | Result |
-| --- | --- |
-| `drivers.rollback` on NVIDIA High Definition Audio | 1.4.5.7 exported and removed; Windows installed 1.4.2.6 (23 s). Undo reinstalled 1.4.5.7 (4 s) under a new package name (oem109 instead of oem210), which is why undo compares versions, not package names |
-| `drivers.rollback-network` on Intel Wi-Fi 6 AX201 | 22.160.0.4 → 22.80.0.9; Wi-Fi reconnected and the dead-man's switch kept the change after 90 s. Undo restored 22.160.0.4 in 8 s, and the internet came back |
-| `drivers.rollback-display` on NVIDIA GeForce RTX 3050 | Refused, as designed: the only fallback is Windows' basic display driver. Testing a graphics rollback needs a PC with an older vendor driver in the store |
-| `repair.dism-restorehealth` on the same PC, whose component store `get_repair_status` (and `DISM /CheckHealth`) reported as repairable | Repaired from Windows Update in 17.5 minutes; `component_store_healthy` confirmed "healthy" through the DISM API; no restart needed |
-| `repair.sfc` afterwards | Finished in 2.5 minutes; the CBS log shows "Repairing 0 components", so system files were intact once the store was repaired |
-| The repair test in Windows Sandbox | Not run: this Insider build's Sandbox enforces an App Control policy that blocks unsigned builds |
+Undo of a rollback compares driver versions, not package names: Windows reinstalls an exported driver under a new `oemNN.inf` name.

@@ -1,6 +1,6 @@
-# Developer setup (phase 6b)
+# Developer setup
 
-The second half of phase 6 sorts out the things that make a Windows dev machine confusing: which copy of a tool runs, PATH clutter, Store placeholders, and CUDA. It has a read-only tool, `get_dev_environment` (`jumpbag dev`); the **dev** pack; an engine cmdlet, `Edit-PathVariable`; and the **dev** playbook.
+JumpBag sorts out the things that make a Windows dev machine confusing: which copy of a tool runs, PATH clutter, Store placeholders, and CUDA. It has a read-only tool, `get_dev_environment` (`jumpbag dev`); the **dev** pack; an engine cmdlet, `Edit-PathVariable`; and the **dev** playbook.
 
 ## get_dev_environment
 
@@ -14,7 +14,7 @@ The second half of phase 6 sorts out the things that make a Windows dev machine 
 
 Nothing is run except `nvidia-smi` and `fsutil devdrv query`. Tools are found by walking PATH, not by running them; versions come from the files' version information.
 
-On the PC this was built on, it found five repeated Windows folders in the system PATH (`C:\Windows\system32` and `C:\WINDOWS\system32`, and so on). It also found that `python3` opens the Store's placeholder, that a winget PyPy hides behind Python 3.12, and an RTX 3050 whose driver (610.88) supports CUDA 13.3 and provides CUDA to WSL, with no toolkit installed (PyTorch doesn't need one).
+Typical findings: Windows folders repeated in the system PATH under different casing (`C:\Windows\system32` and `C:\WINDOWS\system32`), `python3` opening the Store's placeholder, one Python hiding another, and a GPU driver that already provides CUDA to WSL with no toolkit installed (PyTorch doesn't need one).
 
 ## The dev pack
 
@@ -37,13 +37,8 @@ PATH edits go through `Edit-PathVariable`, an engine cmdlet, rather than registr
 
 The engine captures the exact previous value with `registry_value`, and undo writes it back and confirms the match. Installing tools, CUDA toolkits and Dev Drives stay with the user. The skill gives the steps.
 
-## Phase 6's closing test: CUDA for PyTorch in WSL
+## CUDA for PyTorch in WSL
 
-Run on 2026-11-24 on an RTX 3050 Laptop GPU with Windows driver 610.88 (CUDA 13.3 supported):
+With an NVIDIA driver that provides CUDA to WSL, no Linux driver or CUDA toolkit is needed inside the distro: `nvidia-smi` sees the GPU through the Windows driver (`/usr/lib/wsl/lib/libcuda.so`), and `pip install torch --index-url https://download.pytorch.org/whl/cu128` in a venv is enough.
 
-1. `wsl --install -d Ubuntu-24.04 --no-launch`.
-2. Inside the distro, `nvidia-smi` saw the GPU through the Windows driver (`/usr/lib/wsl/lib/libcuda.so`). No Linux driver or CUDA toolkit was installed.
-3. `python3 -m venv /opt/torch`, then `pip install torch --index-url https://download.pytorch.org/whl/cu128`.
-4. Result: torch 2.11.0+cu128 (CUDA 12.8), `torch.cuda.is_available()` True, and 20 4096x4096 matrix multiplies on the GPU in 1.6 s with finite results.
-
-Cost: the distro's disk grew to 11.5 GB, almost all of it PyTorch's CUDA libraries. That's worth telling users with a small C: drive before they start. Install the distro elsewhere (`wsl --install --location`), or move it afterwards with `wsl.distro.move`.
+Expect the distro's disk to grow by about 10 GB, almost all of it PyTorch's CUDA libraries. On a small C: drive, install the distro elsewhere (`wsl --install --location`), or move it afterwards with `wsl.distro.move`.

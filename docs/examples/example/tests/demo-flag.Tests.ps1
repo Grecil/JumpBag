@@ -6,7 +6,7 @@ BeforeAll {
 
     $KeyPath = 'HKCU:\Software\JumpBagPlaceholder\Demo'
 
-    # Stands in for the engine's registry_value capture provider until phase 2.
+    # Mirrors what the engine's registry_value capture provider saves, so the functions can be tested alone.
     function Get-DemoCapture {
         $keyExists = Test-Path -Path $KeyPath
         $property = if ($keyExists) { Get-ItemProperty -Path $KeyPath -Name 'Flag' -ErrorAction SilentlyContinue }

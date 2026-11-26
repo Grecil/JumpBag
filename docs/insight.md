@@ -107,7 +107,7 @@ The script publishes `jumpbag-mcp.exe` to its own versioned folder, `%LOCALAPPDA
 
 Then start a new Claude Code session and ask "explain my PC", "where did my disk space go" or "what slows my boot".
 
-To uninstall: `claude mcp remove jumpbag -s user`, then delete `%LOCALAPPDATA%\JumpBag` and the `windows-*` folders in `~\.claude\skills`.
+To uninstall: `claude mcp remove jumpbag -s user`, then delete `%LOCALAPPDATA%\JumpBag` and `~\.claude\skills\jumpbag`.
 
 ## Snapshot from the command line
 
@@ -119,7 +119,7 @@ Options: `--only <sections>`, `--out <file>`, `--disk-budget <seconds>` (default
 
 ## Known limits
 
-- Microsoft Store (MSIX) apps aren't listed yet.
+- Microsoft Store (MSIX) apps aren't listed.
 - WinSxS isn't measured: its hard links make simple sizes misleading. `DISM /Online /Cleanup-Image /AnalyzeComponentStore` (admin) reports it accurately.
 - The disk scan has a time budget. Results marked `partial` are lower bounds.
 - Temperatures other than disk temperature aren't reported. Windows exposes them inconsistently.

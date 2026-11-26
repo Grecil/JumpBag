@@ -1,13 +1,13 @@
-# WSL and virtualization (phase 6)
+# WSL and virtualization
 
-Phase 6 starts with the biggest gap in the demand data ([demand.md](demand.md)): WSL that won't install or start, and virtual machine apps that clash with Hyper-V. It has four parts:
+This covers WSL that won't install or start, and virtual machine apps that clash with Hyper-V. It has four parts:
 
 - a read-only tool, `get_wsl_status`, and the `jumpbag wsl` command;
 - the **wsl** pack, whose changes can be undone where Windows allows it;
 - an engine addition, `set_wsl_config`, which edits `.wslconfig` and restores the exact file on undo;
 - the **wsl** playbook.
 
-Developer setup (CUDA, PATH and runtimes, Dev Drive, package managers) is the second half of phase 6.
+Developer setup (CUDA, PATH and runtimes, Dev Drive, package managers) is in [dev.md](dev.md).
 
 ## get_wsl_status
 
@@ -63,11 +63,6 @@ The engine saves the whole file, changes one line (keeping comments, order and l
 
 New built-in steps: the `wsl_distro_exists` precondition; the `wsl_config`, `wsl_distro` and `windows_feature` captures; the `wsl_config_is` and `windows_feature_is` checks. `windows_feature` reads the DISM API (administrator), which, unlike WMI, shows changes waiting for a restart.
 
-## Tested
+## Tests
 
-- 403 unit tests pass, including `.wslconfig` editing (line endings, duplicates, sections), the error table, the findings, the argument guard in `Invoke-WslManagement`, and a real `wsl.config.set` run and undo against a scratch file.
-- Live on this PC (read-only): WSL 2.7.11, Docker Desktop's distro as the default, its 11.8 GB data disk, Memory Integrity keeping the hypervisor on, and `hypervisorlaunchtype Auto`, all reported correctly.
-- Live on this PC, `wsl.config.set memory=8GB` and its undo: the file came back byte for byte.
-- Planted fault, live on 2026-11-24 (WSL 2.7.11): a throwaway distro was imported, and while its disk was there, `wsl.distro.forget` refused at its precondition and changed nothing. WSL was stopped and the disk deleted. Starting the distro then failed with `Wsl/Service/CreateInstance/MountDisk/HCS/ERROR_FILE_NOT_FOUND`; newer WSL says MountDisk where older WSL said MountVhd, and the error table now matches both. `get_wsl_status` flagged the missing disk and matched the error to the one distro it affected. `wsl.distro.forget` removed the entry and its empty folder, and Docker Desktop's distro and both of its disks were untouched.
-- Not yet live: the feature toggle and a distro move.
-- Docker Desktop's data disk moved to D: on 2026-11-24 through its Disk image location setting. `get_wsl_status` followed it: `docker_data.vhdx` (11.8 GB) is now at `D:\VMs\DockerDesktopWSL\disk`, with Docker's distro beside it, and the old copy on C: is gone. C: went from 20.6 to 31.5 GB free, and the engine still lists its 2 images.
+Unit tests cover `.wslconfig` editing (line endings, duplicates, sections), the error table, the findings, the argument guard in `Invoke-WslManagement`, and a real `wsl.config.set` run and undo against a scratch file. A missing distro disk is recognized under both error names (`MountVhd` on older WSL, `MountDisk` on newer), matched to the distro it affects, and `wsl.distro.forget` removes only that entry.

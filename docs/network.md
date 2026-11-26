@@ -1,6 +1,6 @@
-# Network diagnosis and fixes (phase 4)
+# Network diagnosis and fixes
 
-Phase 4 finds out why the network doesn't work, and fixes the common causes as reversible transactions. It has four parts:
+JumpBag finds out why the network doesn't work, and fixes the common causes as reversible transactions. It has four parts:
 
 - **The diagnosis ladder** in `src/JumpBag.Core/Network`: plain C# that checks the network bottom-up and stops at the first broken layer. The model only explains the result and proposes the fix.
 - **Read-only MCP tools** and `jumpbag network` commands that expose it.
@@ -86,7 +86,7 @@ The other way back is a phone hotspot or USB tethering, which gets the agent onl
 
 The dead-man's switch reverts a change on its own, without the model, if its check still fails after the window. Its checks take no arguments, so they always test the network as a whole; `dns_answers` asks the DNS servers in use directly, bypassing the cache.
 
-Not automated yet: resetting the network stack (`netsh winsock reset`, `netsh int ip reset`) and the machine-wide WinHTTP proxy (`netsh winhttp reset proxy`). The skill explains them as Confirm-tier steps the user runs.
+Not automated: resetting the network stack (`netsh winsock reset`, `netsh int ip reset`) and the machine-wide WinHTTP proxy (`netsh winhttp reset proxy`). The skill explains them as Confirm-tier steps the user runs.
 
 ## Testing
 

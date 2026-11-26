@@ -1,6 +1,6 @@
-# The watcher (phase 8)
+# The watcher
 
-The watcher turns what Windows records in its event logs into explained findings, without the model and without polling. The spec's test for this phase: idle CPU stays near 0%, and a boot-time regression is detected and explained.
+The watcher turns what Windows records in its event logs into explained findings, without the model and without polling. Idle CPU stays near 0%: between matching events nothing runs.
 
 ## Rules
 
@@ -29,7 +29,7 @@ next: get_crash_history tells these apart ...
 
 Rules never change anything. Acting on a finding is the model's or the user's call, through the usual typed actions.
 
-## First rules
+## Built-in rules
 
 | Rule | Events |
 | --- | --- |
@@ -51,13 +51,9 @@ Rules never change anything. Acting on a finding is the model's or the user's ca
 - The `JumpBag` service (`JumpBag.Service`, LocalSystem, delayed start, below-normal priority) runs the watcher. `skill/install.ps1 -Service` publishes it and the packs to `%ProgramFiles%\JumpBag`, where only administrators can write, and the service secures the findings folder so only SYSTEM and administrators can change it. `-RemoveService` removes the service, its program folder and its findings.
 - Reading findings: `jumpbag findings` and `get_watcher_findings` (the service's), `jumpbag watcher scan` and `get_watcher_findings scan_history=true` (a read-only replay of the logs through the rules, for PCs without the service).
 
-## Tested
+## Tests
 
-- On the test PC, the replay found a boot on 2026-11-22 that took 493 s against a usual 100 s (458 s before sign-in, usually 24) and explained it: the Windows Sandbox feature (Containers-DisposableClientVM) finished turning on during that boot. It also found failing .NET and Windows updates and an unclean shutdown on 2026-11-01.
-- The first replay flagged weeks of "updates failing" that were Microsoft Store apps updating while open (0x80073D02); that rule now ignores them.
-- The installed service caught up on history to the same three findings, then used **0 ms of CPU in 9 idle minutes**, with private memory flat at 18.5 MB.
-- A live event (registering a dummy service, then deleting it) was recorded within seconds, for 47 ms of CPU.
-- Engine tests with made-up events cover thresholds, one finding per window, ignored messages, slow-boot explanations (including details that arrive after the boot), short history, and reloading the store.
+Engine tests with made-up events cover thresholds, one finding per window, ignored messages, slow-boot explanations (including details that arrive after the boot), short history, and reloading the store. A slow-boot finding names what Windows says slowed the boot and what changed since the boot before, for example a Windows feature that finished turning on during it.
 
 ## Tray icon
 
@@ -66,9 +62,5 @@ Rules never change anything. Acting on a finding is the model's or the user's ca
 - A dot coloured by the worst finding the user hasn't seen: green (nothing new), blue (info), amber (warning), red (critical). Drawn at runtime, so the repository holds no image files. The tooltip says what's new.
 - A Windows notification when the service writes a new finding (one summary when several arrive, or at start for findings not yet seen).
 - Left click or "Show all findings": the list (new ones in bold) with the selected finding's explanation, evidence and next step. "Copy for Claude" puts a prompt with the finding on the clipboard; "Mark as seen" and "Mark all as seen" are kept per user in `%LOCALAPPDATA%\JumpBag\tray-seen.json`.
-- It wakes only when `findings.json` changes (a file system watcher, no timers): 0 ms of CPU over an idle minute, about 12 MB of private memory, on the test PC.
+- It wakes only when `findings.json` changes (a file system watcher, no timers), so it uses no CPU while idle.
 - `skill/install.ps1 -Tray` publishes it to `%LOCALAPPDATA%\JumpBag\tray` and starts it at sign-in (the user's Run key); `-RemoveTray` removes both. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.
-
-## Next
-
-The weekly check-up (one summary to the model, a short report).

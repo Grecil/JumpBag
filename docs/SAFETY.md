@@ -28,7 +28,7 @@ Approvals for `confirm` actions come only from the user through the interface. T
 
 ## The Never list
 
-Defined in [`src/JumpBag.Core/Safety/NeverList.cs`](../src/JumpBag.Core/Safety/NeverList.cs). In phase 0, CI scans every pack script for these operations. From phase 2 the engine also blocks them at run time.
+Defined in [`src/JumpBag.Core/Safety/NeverList.cs`](../src/JumpBag.Core/Safety/NeverList.cs). `jumpbag pack validate` scans every pack script for these operations, and the engine also blocks them at run time.
 
 | Rule | Refuses |
 | --- | --- |
@@ -99,7 +99,7 @@ The JumpBag service follows the same rule: it runs as LocalSystem from `%Program
 
 ## Protected services
 
-Defined in [`src/JumpBag.Core/Safety/ProtectedServices.cs`](../src/JumpBag.Core/Safety/ProtectedServices.cs). The `service_change_allowed` precondition refuses to reconfigure services that Windows needs to boot and sign in (RPC, DCOM, session and profile services, WMI, Task Scheduler), that keep it updated and able to install software (Windows Update and its helpers, BITS, Windows Installer, Store app services, cryptographic services, activation), that keep it secure (Defender, Security Center, firewall, Base Filtering Engine), that provide basic networking (DHCP, DNS client, network list, Wi-Fi), and `Appinfo`, without which "Run as administrator" stops working. The one change allowed is turning a protected service further on than it is now, in the order Disabled, Manual, AutomaticDelayed, Automatic: "debloat" tools often disable Windows Update, and restoring it only gives back what Windows needs. Moving one down (DHCP from Automatic to Manual would leave the PC without a network at the next boot), turning one off, or changing it with no start type given, is refused. Undo restores the state saved before, as for any action. Changing this list, or this rule, needs a maintainer vote; the rule was agreed on 2026-11-26.
+Defined in [`src/JumpBag.Core/Safety/ProtectedServices.cs`](../src/JumpBag.Core/Safety/ProtectedServices.cs). The `service_change_allowed` precondition refuses to reconfigure services that Windows needs to boot and sign in (RPC, DCOM, session and profile services, WMI, Task Scheduler), that keep it updated and able to install software (Windows Update and its helpers, BITS, Windows Installer, Store app services, cryptographic services, activation), that keep it secure (Defender, Security Center, firewall, Base Filtering Engine), that provide basic networking (DHCP, DNS client, network list, Wi-Fi), and `Appinfo`, without which "Run as administrator" stops working. The one change allowed is turning a protected service further on than it is now, in the order Disabled, Manual, AutomaticDelayed, Automatic: "debloat" tools often disable Windows Update, and restoring it only gives back what Windows needs. Moving one down (DHCP from Automatic to Manual would leave the PC without a network at the next boot), turning one off, or changing it with no start type given, is refused. Undo restores the state saved before, as for any action. Changing this list, or this rule, needs a maintainer vote.
 
 ## Never collected
 
@@ -116,7 +116,7 @@ Defined in [`src/JumpBag.Core/Safety/NeverCollect.cs`](../src/JumpBag.Core/Safet
 - Every action has at least one `verify` check.
 - Actions touching network, boot, display or input have a `deadman` block, so the engine can revert them without pack code or the model. Its check is one of `internet_reachable`, `gateway_reachable` or `dns_answers`: built in, and taking no arguments, because the switch passes none (a check that needs arguments would always fail and revert every change).
 - Every script reference (`name.ps1#Function`) points at a script and function that exist.
-- Every reversible action is run for real, then undone (or skipped with a stated reason, such as needing real hardware), on a disposable virtual machine (`jumpbag pack roundtrip`, run in Windows Sandbox; 67 passed and 0 failed on 2026-11-26, with the release build): it must commit, and its undo must restore exactly the captured state. Actions that need parameters have a case in `tests/roundtrip.yaml`, or a skip with the reason. Packs with scripts also have Pester tests for their helpers. CI has a round-trip job for GitHub-hosted runners, but it hasn't run yet: the repository hasn't been pushed.
+- Every reversible action is run for real, then undone (or skipped with a stated reason, such as needing real hardware), on a disposable virtual machine (`jumpbag pack roundtrip`, in Windows Sandbox or on CI's hosted runner): it must commit, and its undo must restore exactly the captured state. Actions that need parameters have a case in `tests/roundtrip.yaml`, or a skip with the reason. Packs with scripts also have Pester tests for their helpers.
 - No script uses an operation on the Never list.
 
 ## Review rules
@@ -124,7 +124,6 @@ Defined in [`src/JumpBag.Core/Safety/NeverCollect.cs`](../src/JumpBag.Core/Safet
 - Packs with only `auto` and `auto-undo` actions need one maintainer approval.
 - Any `confirm` action needs two maintainer approvals.
 - Changes to the policy engine, the Never list or this document need a maintainer vote.
-- Packs are signed at release (phase 10). Unsigned third-party packs run at the `confirm` tier until a user promotes them.
 
 ## Reporting a safety problem
 

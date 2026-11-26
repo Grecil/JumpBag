@@ -1,4 +1,4 @@
-# Displays, audio and printers (phase 5b)
+# Displays, audio and printers
 
 ## Read-only tools
 
@@ -26,6 +26,6 @@ A display fed a mode it can't show goes black while Windows still counts it as a
 
 ## Testing
 
-Live test (2026-11-23, a laptop's built-in display): `display.hdr.set state=on` showed the prompt, was kept with Yes, verified by the display, and undone; repeated twice. The prompt was then changed to stay on top without taking keyboard focus, so typing elsewhere can't answer it. With the new prompt left unanswered, the change was reverted after 15 seconds and the display was confirmed back in its saved state (16 seconds in all, asked once).
+The confirmation prompt stays on top without taking keyboard focus, so typing elsewhere can't answer it.
 
-Unit tests cover the findings, the validation rules for both blocks, and that a definite failure is checked once. Tests also read this machine's real displays, audio devices and printers, and check that unsupported refresh rates and unknown devices are refused before anything changes. Real changes (a refresh rate, HDR, a default device) are tried on a willing owner's PC, with undo afterwards.
+Unit tests cover the findings, the validation rules for both blocks, and that a definite failure is checked once. Tests also read the machine's real displays, audio devices and printers, and check that unsupported refresh rates and unknown devices are refused before anything changes.

@@ -14,8 +14,8 @@ packs/<name>/
   actions/
     <area>.<verb>.yaml      one manifest per action
     <script>.ps1            the action's functions
-  rules/                    watcher rules (phase 8)
-  playbooks/                markdown guidance the model reads (phase 1)
+  rules/                    watcher rules (see watcher.md)
+  playbooks/                markdown guidance the model reads
   tests/
     roundtrip.yaml          parameters for running actions for real on a disposable machine
     <script>.Tests.ps1      Pester 5 tests
@@ -66,7 +66,7 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `capture` | `audio_defaults`, `display_mode`, `dns_servers`, `registry_value`, `service_state`, `windows_feature`, `wsl_config`, `wsl_distro`, `script` |
 | `verify` | `audio_default_is`, `component_store_healthy`, `display_active`, `display_confirmed`, `display_mode_is`, `dns_answers`, `dns_servers_equal`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `recycle_bin_empty`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is`, `windows_feature_is`, `wsl_config_is`, `script` |
 
-The names are reserved in phase 0 and implemented as phases need them; `jumpbag pack validate` reports any that a pack uses before they exist. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
+`jumpbag pack validate` reports any name a pack uses that the engine doesn't implement. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
 
 For network changes: `dns_servers` captures the DNS servers fixed on an adapter (`adapter: $adapter`; an empty list means automatic), `dns_servers_equal` checks them (`servers: []` for automatic), and `dns_answers` passes when a DNS server in use answers a query sent to it directly, so Windows' cache can't hide a broken server.
 
@@ -158,7 +158,7 @@ The core saves every value first, writes them, checks each one reads back, and o
 5. **Journal** the entry (outcome `applying`) before touching anything, so an interrupted change can still be found and undone.
 6. **Apply.** If it throws, roll back.
 7. **Verify.** If any check fails, roll back.
-8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated from the machine install, a one-off SYSTEM scheduled task (`\JumpBag\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `jumpbag.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session. Tested live on 2026-11-25: `network.dns.servers.set` on Wi-Fi with its current servers, `jumpbag.exe` killed 6 seconds into the window; the SYSTEM task ran a minute after the window, DNS answered, the change was kept with "finished by the backstop" in the journal, and the task removed itself; undo then put the adapter back on automatic DNS. The same run found the machine install's files owned by the user account (a build server without admin rights wrote them); the elevated CLI refused to run until the installer gave them to Administrators.
+8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated from the machine install, a one-off SYSTEM scheduled task (`\JumpBag\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `jumpbag.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session.
 9. **Commit.**
 
 A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `jumpbag safety-stop clear`.
@@ -201,7 +201,7 @@ skip:
 
 `jumpbag pack validate` fails a pack whose reversible action needs parameters and has neither a case nor a skip. Each round trip ends passed, failed, or not applicable (the plan or a precondition says it can't run there, such as no GPU for GPU scheduling); only failures fail the run. Irreversible actions aren't round-tripped.
 
-`jumpbag pack roundtrip` refuses to run on a real PC: every path needs a virtual machine (the hardware model says so, which environment variables can't fake) and something only an administrator can set, since plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels). Within that, it runs in Windows Sandbox (its user and its container service), or in a virtual machine an administrator marked disposable: `HKLM\SOFTWARE\JumpBag\Testing`, `DisposableMachine` = 1 (DWORD). CI's workflow sets that marker on its GitHub-hosted runner (a job not yet run); the registry pack can't write it, because `HKLM\SOFTWARE\JumpBag` is a protected key. A release build accepts only Windows Sandbox, so `Invoke-RoundTrips.ps1 -Release <zip>` can check the release programs before a tag; the HKLM marker isn't enough for it. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
+`jumpbag pack roundtrip` refuses to run on a real PC: every path needs a virtual machine (the hardware model says so, which environment variables can't fake) and something only an administrator can set, since plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels). Within that, it runs in Windows Sandbox (its user and its container service), or in a virtual machine an administrator marked disposable: `HKLM\SOFTWARE\JumpBag\Testing`, `DisposableMachine` = 1 (DWORD). CI's workflow sets that marker on its GitHub-hosted runner; the registry pack can't write it, because `HKLM\SOFTWARE\JumpBag` is a protected key. A release build accepts only Windows Sandbox, so `Invoke-RoundTrips.ps1 -Release <zip>` can check the release programs before a tag; the HKLM marker isn't enough for it. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
 
 **Pester (for script packs).** Packs with scripts also keep Pester 5 tests in `tests/` for their helper functions: parsing, validation, the pieces that are hard to reach through a whole action.
 

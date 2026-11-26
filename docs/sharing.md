@@ -1,6 +1,6 @@
-# File sharing and Remote Desktop (phase 7)
+# File sharing, Remote Desktop, accounts and permissions
 
-Phase 7's first half covers the most-viewed gap in the demand data ([demand.md](demand.md)): file sharing between PCs (378 views a day) and Remote Desktop (397). It has a read-only tool, `get_sharing_status` (`jumpbag sharing`); the **sharing** pack; and the **sharing** playbook. Accounts, sign-in and permissions are the second half.
+File sharing between PCs and Remote Desktop have a read-only tool, `get_sharing_status` (`jumpbag sharing`); the **sharing** pack; and the **sharing** playbook. Accounts, sign-in and permissions are covered further down.
 
 ## get_sharing_status
 
@@ -26,13 +26,9 @@ Every action saves each firewall rule's on/off state and profiles (sorted, so ca
 
 SMB1 is never turned on. Guest logons and SMB signing are explained, not changed: the skill steers to a user name and password on the NAS.
 
-## Tested
+Some Windows builds ship their File and Printer Sharing rules as single "Private, Public" rules, so turning them on as they are would open file sharing on Public networks too. Enabling narrows each rule to Private (discovery too), the check after the change names any rule that is off or open on Public, and `get_sharing_status` flags groups open on Public.
 
-- 468 unit tests pass, including the findings and the real capture functions run in the constrained session against this PC's firewall (two reads compare equal, which is what undo relies on).
-- Live on this PC (read-only): Wi-Fi on a Private network, Network Discovery on for Private, File and Printer Sharing off, no user shares, SMB1 off, and Remote Desktop off with NLA on and Pro able to host it. All correct, with no findings.
-- Live on 2026-11-24, with the user's go-ahead:
-  - **Remote Desktop:** `sharing.rdp.enable` turned it on with NLA kept and the two user-mode rules narrowed to Domain and Private. Port 3389 listened, and the router check passed. Undo restored the setting, NLA and all three rules exactly.
-  - **File sharing:** the first run found that this Windows build ships its File and Printer Sharing rules as single "Private, Public" rules, so turning them on would have opened file sharing on Public networks too. The check after the change failed, and the engine rolled back by itself. Enabling now also narrows each rule to Private (discovery too), the check names any rule that is off or open on Public, and `get_sharing_status` flags groups open on Public. The rerun turned on 15 rules for Private only, and undo restored every rule exactly.
+Unit tests cover the findings and run the real capture functions in the constrained session against the machine's firewall (two reads must compare equal, which is what undo relies on).
 
 ## Accounts and sign-in
 
@@ -53,13 +49,7 @@ The **accounts** pack (Confirm tier, undo):
 | `accounts.admin.grant name` | Adds an enabled, non-built-in local account to Administrators (found by SID, so any display language) |
 | `accounts.admin.revoke name` | Refused for the signed-in account and the last enabled administrator |
 
-Account names are checked before they reach a WMI filter or `net localgroup`. On the PC this was built on, the tool found the setting that greys out removing the PIN, and a `defaultuser100000` folder left by Windows Setup with no account behind it.
-
-Live on 2026-11-25, with the user's go-ahead:
-
-- `accounts.hello-only.disable`: the setting went from 2 to 0, `get_accounts` showed "only Windows Hello" off, and undo put 2 back.
-- Admin rights, on a temporary standard account (the user typed its password; it was deleted afterwards): grant and undo; then grant, revoke, undo the revoke and undo the grant, each read back from the Administrators group. Revoking the signed-in account and a name that could break out of a WMI filter were both refused before anything changed.
-- The first revoke was refused with "isn't an administrator" although it was one: the list of administrators reached `Where-Object` as one item, so no one counted, and the last-admin guard couldn't have counted either. Fixed (`Get-EnabledAdminNames`) with an engine test that runs it in the constrained session.
+Account names are checked before they reach a WMI filter or `net localgroup`. Typical findings: the setting that greys out removing the PIN, and a `defaultuser100000` folder left by Windows Setup with no account behind it.
 
 ## Ownership and permissions
 
@@ -73,4 +63,4 @@ Refused:
 - the folder that holds all profiles, and other accounts' profiles on this PC;
 - trees over 2,000 items.
 
-Tested: a scratch tree owned by a made-up account from "another PC" was taken over and undone through the engine, and every item's owner and permissions came back byte for byte. That test caught a structure-packing bug in the privilege code and an empty `Get-Acl` SDDL in ConstrainedLanguage, both fixed.
+A test takes over a scratch tree owned by a made-up account from "another PC" and undoes it through the engine, and checks every item's owner and permissions come back byte for byte.

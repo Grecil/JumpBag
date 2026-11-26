@@ -1,6 +1,6 @@
 # Everyday settings
 
-Single settings people often ask about, shipped beside the phases ([demand.md](demand.md)): Windows restarting on its own for updates, the time zone and clock, keyboard layouts and the Print Screen key. There's one read-only tool, `get_everyday_settings` (`jumpbag settings`), three packs (**updates**, **time**, **keyboard**) and the **settings** playbook.
+Single settings people often ask about: Windows restarting on its own for updates, the time zone and clock, keyboard layouts and the Print Screen key. There's one read-only tool, `get_everyday_settings` (`jumpbag settings`), three packs (**updates**, **time**, **keyboard**) and the **settings** playbook.
 
 ## get_everyday_settings
 
@@ -31,16 +31,6 @@ Keyboard changes go through Windows' International module (`Get-WinUserLanguageL
 
 Update and clock settings are written where Settings keeps them (`HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`, the tzautoupdate and W32Time service keys); captures save the values by name, and undo removes the ones that didn't exist before.
 
-## Tested
+Undoing a registry write also removes empty parent keys the change created along the way (such as `Policies\Microsoft\Windows\WindowsUpdate`), for set_registry tweaks and the registry pack.
 
-- The report matches this PC: India Standard Time, automatic time zone off with location on, two languages with three keyboards, active hours 8 to 2, Print Screen opening the Snipping Tool by default.
-- Every action ran live on this PC and was undone straight away; the saved state came back identical each time:
-  - `updates.active-hours.set start=9 end=1`, including removing the automatic-hours value that didn't exist before;
-  - `updates.restart-notifications.enable`, `updates.pause weeks=1` (Settings data showed the pause until a week later), `updates.auto-restart.prevent` (shown as a policy while on; undo removes the policy keys it created);
-  - `time.zone.set id=UTC`, `time.auto-zone.enable`, and `time.sync.now` (synced with time.windows.com);
-  - `keyboard.layout.add` of US-International under English (US), and of German as a new language (added at the end, the display language untouched); `keyboard.print-screen.snipping.disable`.
-- The live runs found three bugs, now fixed with tests:
-  - Windows returns the language list as one object, and the capture treated it as one language, so verify and undo failed. A test now runs the real capture in the constrained session and compares it with the registry.
-  - Undoing a registry write removed the key it created but not empty parent keys created along the way (`Policies\Microsoft\Windows\WindowsUpdate`). Captures now record the deepest key that existed, and undo removes empty keys down to it, for set_registry tweaks and the registry pack.
-  - Journal ids use local time, so an entry made while the zone was UTC sorted hours too early. The journal now lists by each change's absolute start time.
-- Guards in the engine, without changing anything: active hours over 18 hours, an unknown time zone id, and removing a keyboard that isn't in the list.
+The engine refuses, before changing anything, active hours over 18 hours, an unknown time zone id, and removing a keyboard that isn't in the list.
