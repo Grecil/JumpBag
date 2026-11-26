@@ -16,13 +16,17 @@ public static class AppsCollector
 {
     private const string UninstallPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
-    /// <summary>Desktop apps registered for uninstall. Store (MSIX) apps are not included yet.</summary>
+    /// <summary>Desktop apps registered for uninstall, and the Store (MSIX) apps registered for this user that have a Start entry.</summary>
     public static AppsReport Collect(string? filter = null)
     {
         var apps = new List<InstalledApp>();
         Read(RegistryHive.LocalMachine, RegistryView.Registry64, "machine", apps);
         Read(RegistryHive.LocalMachine, RegistryView.Registry32, "machine", apps);
         Read(RegistryHive.CurrentUser, RegistryView.Registry64, "user", apps);
+
+        var notes = new List<string>();
+        // Store apps: the ones with a Start entry; frameworks and Windows' own system components are left out.
+        apps.AddRange(StorePackages.Read(notes).Where(p => p.IsApp && !p.IsSystem).Select(p => new InstalledApp(p.DisplayName, p.Version, p.Publisher, null, null, "store")));
 
         var unique = apps
             .GroupBy(app => (app.Name.ToUpperInvariant(), app.Version))
@@ -37,7 +41,7 @@ public static class AppsCollector
         {
             Count = unique.Count,
             Apps = unique,
-            Notes = ["Desktop apps only. Microsoft Store apps are not listed yet."],
+            Notes = notes,
         };
     }
 

@@ -20,7 +20,7 @@ public static class InsightTools
         InsightJson.Serialize(DiskUsageCollector.Collect(budget_seconds, Math.Clamp(largest_files, 0, 100)));
 
     [McpServerTool(Name = "get_startup_items", Title = "Startup items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Programs that start with Windows: Run registry keys, Startup folders and non-Windows scheduled tasks that run at boot or logon, each with its command and whether it is enabled (as in Task Manager's Startup tab).")]
+    [Description("Programs that start with Windows: Run registry keys, Startup folders, Store apps' startup tasks (on, off, turned off by the user or by a policy), and scheduled tasks that run at boot or logon (all but Windows' own under \\Microsoft\\Windows, so Office's count), each with its command and whether it is enabled (as in Task Manager's Startup tab).")]
     public static string GetStartupItems() => InsightJson.Serialize(StartupCollector.Collect());
 
     [McpServerTool(Name = "get_boot_performance", Title = "Boot performance", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -34,7 +34,7 @@ public static class InsightTools
         InsightJson.Serialize(MemoryCollector.Collect(Math.Clamp(top, 1, 100)));
 
     [McpServerTool(Name = "get_installed_apps", Title = "Installed apps", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Installed desktop apps with version, publisher, install date and size. Microsoft Store apps are not included yet.")]
+    [Description("Installed apps: desktop apps with version, publisher, install date and size, and Microsoft Store apps registered for this user that have a Start entry (scope \"store\", with version and publisher; frameworks and Windows' own system components left out).")]
     public static string GetInstalledApps(
         [Description("Optional text to match against app name or publisher.")] string? filter = null) =>
         InsightJson.Serialize(AppsCollector.Collect(string.IsNullOrWhiteSpace(filter) ? null : filter));

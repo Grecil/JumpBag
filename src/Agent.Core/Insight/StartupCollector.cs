@@ -38,8 +38,9 @@ public static class StartupCollector
         ReadStartupFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup), RegistryHive.CurrentUser, "Startup folder (user)");
         ReadStartupFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), RegistryHive.LocalMachine, "Startup folder (all users)");
 
+        ReadStoreStartupTasks();
         var tasks = ReadScheduledTasks(notes);
-        notes.Add("Scheduled tasks under \\Microsoft\\ are Windows' own and are not listed.");
+        notes.Add("Scheduled tasks under \\Microsoft\\Windows\\ are Windows' own and are not listed.");
 
         return new StartupReport
         {
@@ -60,6 +61,19 @@ public static class StartupCollector
             {
                 var enabled = approvedSubkey is null || IsApproved(hive, approvedSubkey, name);
                 items.Add(new StartupItem(name, key.GetValue(name)?.ToString(), location, enabled));
+            }
+        }
+
+        // Store apps' own startup tasks (Settings, Apps, Startup lists them with the rest).
+        void ReadStoreStartupTasks()
+        {
+            foreach (var package in StorePackages.Read(notes).Where(p => p.StartupTasks.Count > 0))
+            {
+                foreach (var task in package.StartupTasks)
+                {
+                    var (enabled, why) = StorePackages.StartupState(package.FamilyName, task);
+                    items.Add(new StartupItem(package.DisplayName, $"Store app {package.Name}, startup task {task.TaskId} ({why})", "Store app startup task", enabled));
+                }
             }
         }
 
@@ -132,10 +146,15 @@ public static class StartupCollector
         return tasks;
     }
 
+    internal static bool IsWindowsTaskFolder(string path) =>
+        path.Equals(@"\Microsoft\Windows", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"\Microsoft\Windows\", StringComparison.OrdinalIgnoreCase);
+
     private static void WalkFolder(dynamic folder, List<StartupTask> tasks)
     {
+        // Windows' own tasks live under \Microsoft\Windows; other Microsoft products (Office, Visual Studio)
+        // keep theirs elsewhere under \Microsoft and count like any other app's.
         string folderPath = folder.Path;
-        if (folderPath.StartsWith(@"\Microsoft", StringComparison.OrdinalIgnoreCase))
+        if (IsWindowsTaskFolder(folderPath))
             return;
 
         try
