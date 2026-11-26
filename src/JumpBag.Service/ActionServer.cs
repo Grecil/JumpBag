@@ -124,11 +124,11 @@ public sealed class ActionServer(ILogger<ActionServer> logger) : BackgroundServi
     private static ServiceResponse RunCli(IReadOnlyList<string> arguments)
     {
         if (TrustedLocations.WhyNotAdminOnly(TrustedLocations.MachineCli) is { } why)
-            return new ServiceResponse(1, $"The machine install of jumpbag.exe isn't safe to run: {why} Reinstall it with install.ps1 -Machine.");
+            return new ServiceResponse(1, $"The machine install of jumpbag.exe isn't safe to run: {why} Reinstall it: {TrustedLocations.InstallHint}.");
 
         var exe = Path.Combine(TrustedLocations.MachineCli, "jumpbag.exe");
         if (!File.Exists(exe))
-            return new ServiceResponse(1, "jumpbag.exe isn't installed for the service to use. Install it with install.ps1 -Machine.");
+            return new ServiceResponse(1, $"jumpbag.exe isn't installed for the service to use. To install it, {TrustedLocations.InstallHint}.");
 
         var start = new ProcessStartInfo(exe)
         {

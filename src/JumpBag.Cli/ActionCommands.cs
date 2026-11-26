@@ -72,8 +72,8 @@ internal static class ActionCommands
 
         var checks = new[]
         {
-            ("This copy of jumpbag.exe", AppContext.BaseDirectory, $"Run the machine install instead: {Path.Combine(TrustedLocations.MachineCli, "jumpbag.exe")} (install.ps1 -Machine)."),
-            ("The packs folder", options.Packs, "Use the machine install's packs (install.ps1 -Machine), or pass --allow-untrusted while developing packs."),
+            ("This copy of jumpbag.exe", AppContext.BaseDirectory, $"Run the machine install instead: {Path.Combine(TrustedLocations.MachineCli, "jumpbag.exe")} ({TrustedLocations.InstallHint})."),
+            ("The packs folder", options.Packs, $"Use the machine install's packs ({TrustedLocations.InstallHint}), or pass --allow-untrusted while developing packs."),
             ("The journal", journal, "Use the machine journal (the default when elevated)."),
         };
         foreach (var (what, path, fix) in checks)

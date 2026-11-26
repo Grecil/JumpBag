@@ -84,7 +84,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         {
             problems.Add(manifest.RunsAsUser
                 ? "This action needs administrator rights and works on your own account or apps. Run it from an elevated terminal."
-                : "This action needs administrator rights. Install the JumpBag service (install.ps1 -Machine -Service) so you can approve it at the desktop, or run it from an elevated terminal.");
+                : $"This action needs administrator rights. Install the JumpBag service ({JumpBag.Core.Safety.TrustedLocations.InstallHint}) so you can approve it at the desktop, or run it from an elevated terminal.");
         }
 
         var steps = new List<string>();

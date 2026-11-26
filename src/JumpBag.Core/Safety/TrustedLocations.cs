@@ -15,6 +15,9 @@ public static class TrustedLocations
     /// <summary>%ProgramFiles%\JumpBag: the machine install (install.ps1 -Machine or -Service).</summary>
     public static string MachineRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "JumpBag");
 
+    /// <summary>How to install or repair the machine install, for messages: release users have no install.ps1.</summary>
+    public const string InstallHint = "run 'jumpbag setup --service' from an elevated terminal in the unzipped release (from a source checkout: skill/install.ps1 -Service)";
+
     public static string MachinePacks => Path.Combine(MachineRoot, "packs");
 
     public static string MachineCli => Path.Combine(MachineRoot, "cli");
