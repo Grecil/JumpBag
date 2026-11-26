@@ -145,6 +145,18 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData("OPENAI_API_KEY", true)]
     [InlineData("DhcpNetworkHint", true)]
     [InlineData("LinkLayerAddress", true)]
+    [InlineData("LocalMac", true)]
+    [InlineData("SwitchMAC", true)]
+    [InlineData("MAC", true)]
+    [InlineData("LOCALMAC", true)]
+    [InlineData("DEST_MAC", true)]
+    [InlineData("local_mac", true)]
+    [InlineData("Hmac", false)]
+    [InlineData("UseHMAC", false)]
+    [InlineData("HMAC", false)]
+    [InlineData("USEHMAC", false)]
+    [InlineData("AES_CMAC", false)]
+    [InlineData("taxc.IMac", false)] // an integrity MAC, from a real provider's fields
     [InlineData("MachineName", false)]
     [InlineData("Caption", false)]
     public void HidesWhatIdentifiesHardwareOrPeople(string property, bool hidden) =>
@@ -259,5 +271,33 @@ public sealed class QueryToolsTests : IDisposable
             var flat = System.Text.Json.JsonSerializer.Serialize(result).Replace(":", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
             Assert.False(addresses.Any(a => flat.Contains(a, StringComparison.OrdinalIgnoreCase)), $"an adapter address came back from {what}");
         }
+    }
+
+    [Theory]
+    [InlineData("BLUETOOTH_0A1B2C3D4E5F", "0A1B2C3D4E5F")]
+    [InlineData("Bluetooth_0a1b2c3d4e5f", "0A1B2C3D4E5F")]
+    [InlineData("{6E9A5C3B-1D2F-4A8E-9B7C-0D1E2F3A4B5C}", null)]
+    [InlineData("BLUETOOTH_0A1B2C3D4E", null)]
+    public void ReadsTheRadiosAddressFromItsDeviceId(string name, string? address) =>
+        Assert.Equal(address, Safety.NeverCollect.RadioAddress(name) is { } bytes ? Convert.ToHexString(bytes) : null);
+
+    // Device container IDs end in the Bluetooth radio's address. It must count as this PC's own whether or not a
+    // Bluetooth network adapter (which also carries it) is installed: the radios read from the registry must be the
+    // ones Windows lists as devices, and a GUID ending in one is hidden. Compared, never printed.
+    [Fact]
+    public void TheRealBluetoothRadioIsOneOfThisPcsOwnAddresses()
+    {
+        using var searcher = new System.Management.ManagementObjectSearcher(@"SELECT DeviceID FROM Win32_PnPEntity WHERE DeviceID LIKE 'SWD\\RADIO\\BLUETOOTH%'");
+        var listed = searcher.Get().Cast<System.Management.ManagementBaseObject>()
+            .Select(o => (o["DeviceID"] as string ?? "").Split('\\')[^1])
+            .Select(Safety.NeverCollect.RadioAddress).OfType<byte[]>().Select(Convert.ToHexString)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (listed.Count == 0)
+            return; // no Bluetooth radio here
+
+        var read = Safety.NeverCollect.BluetoothRadioAddresses().Select(Convert.ToHexString).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.True(listed.IsSubsetOf(read), "a Bluetooth radio's address isn't among this PC's own addresses");
+        foreach (var radio in listed)
+            Assert.DoesNotContain(radio, Safety.NeverCollect.ScrubAddresses($"{{1E2F3A4B-B422-11F1-9F00-{radio}}}"), StringComparison.OrdinalIgnoreCase);
     }
 }

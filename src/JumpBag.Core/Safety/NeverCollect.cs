@@ -169,17 +169,47 @@ public static partial class NeverCollect
             : new Regex($"(?<![0-9A-Fa-f])({string.Join('|', alternatives)})(?![0-9A-Fa-f])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
+    /// <summary>
+    /// This PC's addresses: every network adapter's, and every Bluetooth radio's. The radio's comes from its device ID,
+    /// not from the Bluetooth network adapter that also carries it, since that adapter may be removed or never
+    /// installed while device container IDs still end in the radio's address.
+    /// </summary>
     private static List<byte[]> AdapterAddresses()
+    {
+        var addresses = new List<byte[]>();
+        try
+        {
+            addresses.AddRange(NetworkInterface.GetAllNetworkInterfaces().Select(n => n.GetPhysicalAddress().GetAddressBytes()));
+        }
+        catch (NetworkInformationException)
+        {
+            // no adapters to read; the radios still are
+        }
+
+        addresses.AddRange(BluetoothRadioAddresses());
+        return addresses;
+    }
+
+    /// <summary>The Bluetooth radios' addresses, from their device IDs' keys (Enum\SWD\RADIO\BLUETOOTH_&lt;address&gt;).</summary>
+    internal static List<byte[]> BluetoothRadioAddresses()
     {
         try
         {
-            return [.. NetworkInterface.GetAllNetworkInterfaces().Select(n => n.GetPhysicalAddress().GetAddressBytes())];
+            using var radios = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\SWD\RADIO");
+            return [.. (radios?.GetSubKeyNames() ?? []).Select(RadioAddress).OfType<byte[]>()];
         }
-        catch (NetworkInformationException)
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
             return [];
         }
     }
+
+    /// <summary>The address in a radio's device ID part (BLUETOOTH_0A1B2C3D4E5F); null for anything else.</summary>
+    internal static byte[]? RadioAddress(string name) =>
+        RadioName().Match(name) is { Success: true } match ? Convert.FromHexString(match.Groups[1].Value) : null;
+
+    [GeneratedRegex(@"^BLUETOOTH_([0-9A-F]{12})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RadioName();
 
     // Identity, User and Domain: the account an 802.1X (enterprise Wi-Fi or wired) sign-in used.
     [GeneratedRegex(@"(Profile|Mac$|Mac[A-Z]|Name$|Description$|Peer|Identity|^User$|^Domain$)", RegexOptions.CultureInvariant)]
@@ -207,10 +237,12 @@ public static partial class NeverCollect
         return HardwareAddress().IsMatch(t) || TokenLike().IsMatch(t);
     }
 
-    // MacAddr, Mac$, HWAddress, BtAddr: hardware addresses as event fields name them (MacAddr, LocalMac, PeerMac,
-    // SwitchMAC, HWAddress, BtAddress). LinkLayerAddress: a neighbor's (the router's) address in MSFT_NetNeighbor.
+    // MacAddr, Mac, HWAddress, BtAddr: hardware addresses as event fields name them (MacAddr, LocalMac, PeerMac,
+    // SwitchMAC, HWAddress, BtAddress). "Mac" counts alone or as a word at the end of a name, not inside one
+    // (Hmac, UseHMAC are about message authentication): LocalMac, SwitchMAC, local_mac, and all-caps LOCALMAC, except
+    // the codes HMAC, CMAC and GMAC. LinkLayerAddress: a neighbor's (the router's) address in MSFT_NetNeighbor.
     // ProfileName, NetworkName: a Wi-Fi network's name (WLAN, Group Policy).
-    [GeneratedRegex(@"(MACAddress|MacAddr|Mac$|HWAddress|HardwareAddress|BtAddr|LinkLayerAddress|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|ProfileName|NetworkName|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(MACAddress|MacAddr|^mac$|(?-i:(?<=[a-z0-9_])(Mac|MAC)$)|(?-i:_mac$)|(?-i:^(?![A-Z0-9_]*[HCG]MAC$)[A-Z0-9_]{2,}MAC$)|HWAddress|HardwareAddress|BtAddr|LinkLayerAddress|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|ProfileName|NetworkName|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HiddenNames();
 
     /// <summary>A MAC address, written with or without separators (as an adapter's NetworkAddress override is).</summary>
