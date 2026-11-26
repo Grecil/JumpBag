@@ -1,0 +1,96 @@
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+namespace JumpBag.Core.Safety;
+
+/// <summary>
+/// What no JumpBag tool returns, in one place for every reader: secrets (passwords, tokens, keys, environment
+/// variables), Wi-Fi network names, hardware addresses and serial numbers, and the lists of files and commands a
+/// person used. Readers ask here before returning a key, a property or a value. Like the safety rules, changing
+/// this needs a maintainer vote (see docs/SAFETY.md).
+/// </summary>
+public static partial class NeverCollect
+{
+    /// <summary>The note a hidden value carries in place of its data.</summary>
+    public const string HiddenValue = "(not shown: may hold a secret, a Wi-Fi name or something that identifies this PC)";
+
+    /// <summary>
+    /// Registry keys never read, at or under these paths. HKCU patterns also apply under every HKU\&lt;account&gt;;
+    /// control sets are matched as CurrentControlSet and the 32-bit view as the 64-bit one.
+    /// </summary>
+    private static readonly (RegistryHive Hive, Regex Path, string Why)[] RefusedKeys =
+    [
+        (RegistryHive.LocalMachine, Key(@"SAM"), "the SAM hive holds account password hashes"),
+        (RegistryHive.LocalMachine, Key(@"SECURITY"), "the SECURITY hive holds system secrets"),
+        (RegistryHive.LocalMachine, Key(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList"), "it holds the names of Wi-Fi networks this PC joined, which JumpBag never collects"),
+        (RegistryHive.LocalMachine, Key(@"SOFTWARE\Microsoft\WlanSvc"), "it holds Wi-Fi profiles"),
+        (RegistryHive.LocalMachine, Key(@"SOFTWARE\Policies\Microsoft\Windows\WiFi"), "it holds Wi-Fi network names"),
+        (RegistryHive.LocalMachine, Key(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), "environment variables hold tokens and passwords"),
+        (RegistryHive.LocalMachine, Key(@"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters"), "it holds Bluetooth device addresses, names and pairing keys"),
+        (RegistryHive.CurrentUser, Key(@"Environment"), "environment variables hold tokens and passwords"),
+        (RegistryHive.CurrentUser, Key(@"Volatile Environment"), "it holds the signed-in account's names and paths"),
+        (RegistryHive.CurrentUser, Key(@"Software\Microsoft\Windows\CurrentVersion\Explorer\(RecentDocs|RunMRU|TypedPaths|WordWheelQuery|ComDlg32|UserAssist)"), "it lists files, searches and commands this person used"),
+    ];
+
+    private static Regex Key(string path) =>
+        new("^" + Regex.Escape(path).Replace(@"\(", "(", StringComparison.Ordinal).Replace(@"\)", ")", StringComparison.Ordinal).Replace(@"\|", "|", StringComparison.Ordinal) + @"(\\|$)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A registry path as the registry itself opens it: empty segments dropped (.NET collapses "\\"), each segment
+    /// trimmed. Readers open this normalized path, so what is checked is what is read.
+    /// </summary>
+    public static string NormalizeRegistryPath(string subPath) =>
+        string.Join('\\', subPath.Replace('/', '\\').Split('\\').Select(s => s.Trim()).Where(s => s.Length > 0));
+
+    /// <summary>Why this registry key isn't read, or null when it may be.</summary>
+    public static string? WhyRegistryKeyRefused(RegistryHive hive, string subPath)
+    {
+        var path = NormalizeRegistryPath(subPath);
+        path = Wow6432().Replace(path, "$1").TrimEnd('\\');
+        path = ControlSet().Replace(path, @"SYSTEM\CurrentControlSet");
+
+        var asUser = hive switch
+        {
+            RegistryHive.CurrentUser => path,
+            // HKU\<account>\X is that account's HKCU\X.
+            RegistryHive.Users when path.IndexOf('\\') is > 0 and var slash => path[(slash + 1)..],
+            _ => null,
+        };
+
+        foreach (var (refusedHive, pattern, why) in RefusedKeys)
+        {
+            var target = refusedHive == RegistryHive.CurrentUser ? asUser : hive == refusedHive ? path : null;
+            if (target is not null && pattern.IsMatch(target))
+                return $"Not read: {why}.";
+        }
+
+        return null;
+    }
+
+    /// <summary>A registry value or CIM property whose name says it holds a secret, a Wi-Fi name or an identifier.</summary>
+    public static bool IsHiddenName(string name) => HiddenNames().IsMatch(name);
+
+    /// <summary>Text that is itself a secret or an identifier whatever it's called: a hardware address or a well-known token format.</summary>
+    public static bool IsHiddenText(string text)
+    {
+        var t = text.Trim();
+        return HardwareAddress().IsMatch(t) || TokenLike().IsMatch(t);
+    }
+
+    [GeneratedRegex(@"(MACAddress|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HiddenNames();
+
+    /// <summary>A MAC address, written with or without separators (as an adapter's NetworkAddress override is).</summary>
+    [GeneratedRegex(@"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{12}$", RegexOptions.CultureInvariant)]
+    public static partial Regex HardwareAddress();
+
+    [GeneratedRegex(@"\b(sk-|sk_live_|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abprs]-|AKIA|AIza|eyJ)[A-Za-z0-9_\-.]{16,}", RegexOptions.CultureInvariant)]
+    private static partial Regex TokenLike();
+
+    [GeneratedRegex(@"(^|\\)WOW6432Node(\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Wow6432();
+
+    [GeneratedRegex(@"^SYSTEM\\ControlSet\d{3}(?=\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ControlSet();
+}

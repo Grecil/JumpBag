@@ -35,6 +35,16 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles")]
     [InlineData(@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\NetworkList")]
     [InlineData(@"\HKLM\SOFTWARE\Microsoft\WlanSvc")]
+    [InlineData(@"HKLM\SOFTWARE\\Microsoft\Windows NT\CurrentVersion\NetworkList")] // .NET collapses the doubled backslash
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\ Windows NT \CurrentVersion\NetworkList")]
+    [InlineData(@"HKCU\Environment")]
+    [InlineData(@"HKCU\Volatile Environment")]
+    [InlineData(@"HKU\S-1-5-21-1-2-3-1001\Environment")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment")]
+    [InlineData(@"HKLM\SYSTEM\ControlSet001\Control\Session Manager\Environment")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.txt")]
     public void RefusesSecretsAndWifiNames(string path)
     {
         var result = RegistryQuery.Read(path.TrimStart('\\'));
@@ -62,8 +72,39 @@ public sealed class QueryToolsTests : IDisposable
         Assert.Equal("hello", result.Key!.Values["Text"]);
         Assert.Equal(4294967295L, result.Key.Values["Number"]);
         Assert.Equal("(binary, 3 bytes)", result.Key.Values["Blob"]);
-        Assert.Equal("(hardware address, not shown)", result.Key.Values["NetworkAddress"]);
+        Assert.Equal(JumpBag.Core.Safety.NeverCollect.HiddenValue, result.Key.Values["NetworkAddress"]);
         Assert.Equal(["A"], result.Key.SubkeyNames);
+    }
+
+    // A planted fake Wi-Fi name, API key, password and token: none may come back, under any name or path form.
+    [Fact]
+    public void PlantedSecretsAndWifiNamesNeverComeBack()
+    {
+        string[] planted = ["FakeWifiName-7c1e", "sk-proj-FAKEfakeFAKEfakeFAKE1234", "hunter2-fake-pw", "ghp_FAKEfakeFAKEfakeFAKEfake1234"];
+        using (var key = Registry.CurrentUser.CreateSubKey(keyName))
+        {
+            key.SetValue("DhcpNetworkHint", planted[0]);
+            key.SetValue("OPENAI_API_KEY", planted[1]);
+            key.SetValue("DefaultPassword", planted[2]);
+            key.SetValue("Innocent", planted[3]);
+            key.SetValue("Fine", "visible");
+            using var device = key.CreateSubKey(@"Devices\a4c3f0112233");
+            device.SetValue("Name", "x");
+        }
+
+        var doubled = @"HKCU\\" + keyName.Replace(@"\", @"\\", StringComparison.Ordinal);
+        foreach (var path in new[] { $@"HKCU\{keyName}", doubled })
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(RegistryQuery.Read(path, depth: 2));
+
+            Assert.Contains("visible", json, StringComparison.Ordinal);
+            foreach (var secret in planted)
+                Assert.DoesNotContain(secret, json, StringComparison.Ordinal);
+            Assert.DoesNotContain("a4c3f0112233", json, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var one = System.Text.Json.JsonSerializer.Serialize(RegistryQuery.Read($@"HKCU\{keyName}", "OPENAI_API_KEY"));
+        Assert.DoesNotContain(planted[1], one, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -87,6 +128,9 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData("SELECT * FROM Win32_Service; SELECT * FROM Win32_Process")]
     [InlineData("SELECT * FROM Win32_Environment")]
     [InlineData("select Name from win32_environment where Name = 'Path'")]
+    [InlineData("SELECT * FROM __InstanceCreationEvent WITHIN 1 WHERE TargetInstance ISA 'Win32_Process'")]
+    [InlineData("SELECT * FROM Win32_ProcessStartTrace")]
+    [InlineData("SELECT * FROM Win32_VolumeChangeEvent")]
     public void RefusesAnythingButOneSafeSelect(string wql) => Assert.NotNull(CimQuery.Check(wql));
 
     [Theory]
@@ -96,6 +140,10 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData("CommandLine", true)]
     [InlineData("SID", true)]
     [InlineData("VariableValue", true)]
+    [InlineData("DefaultPassword", true)]
+    [InlineData("GITHUB_TOKEN", true)]
+    [InlineData("OPENAI_API_KEY", true)]
+    [InlineData("DhcpNetworkHint", true)]
     [InlineData("MachineName", false)]
     [InlineData("Caption", false)]
     public void HidesWhatIdentifiesHardwareOrPeople(string property, bool hidden) =>

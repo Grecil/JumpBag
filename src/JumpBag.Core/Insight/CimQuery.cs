@@ -136,6 +136,9 @@ public static partial class CimQuery
             return "One query at a time (no ';').";
         if (FromClass().Match(text) is { Success: true } from && RefusedClasses.Contains(from.Groups[1].Value))
             return $"{from.Groups[1].Value} isn't read: its values are often secrets.";
+        // Event queries wait for something to happen instead of reading what is there.
+        if (EventQuery().IsMatch(text) || FromClass().Match(text) is { Success: true } cls && IsEventClass(cls.Groups[1].Value))
+            return "Event queries aren't allowed: query_cim reads what is there now. For past events, use query_event_log.";
         return null;
     }
 
@@ -145,11 +148,16 @@ public static partial class CimQuery
     [GeneratedRegex(@"\bFROM\s+(\w+)", RegexOptions.IgnoreCase)]
     private static partial Regex FromClass();
 
-    /// <summary>Properties that identify a device or a person, or hold secrets, are never returned.</summary>
-    internal static bool Hidden(string property) => HiddenNames().IsMatch(property);
+    [GeneratedRegex(@"\b(WITHIN|HAVING)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex EventQuery();
 
-    [GeneratedRegex(@"(MACAddress|PermanentAddress|NetworkAddress|BSSID|SSID|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|Password|CommandLine|RecoveryKey|VariableValue|SID$)", RegexOptions.IgnoreCase)]
-    private static partial Regex HiddenNames();
+    private static bool IsEventClass(string name) =>
+        name.StartsWith("__", StringComparison.Ordinal)
+        || name.EndsWith("Event", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith("Trace", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Properties that identify a device or a person, or hold secrets, are never returned.</summary>
+    internal static bool Hidden(string property) => JumpBag.Core.Safety.NeverCollect.IsHiddenName(property);
 
     private static object? Date(string dmtf)
     {
@@ -166,7 +174,7 @@ public static partial class CimQuery
     private static object? Value(object? value) => value switch
     {
         null => null,
-        string s => RegistryQuery.HardwareAddress.IsMatch(s.Trim()) ? "(hardware address, not shown)" : s.Length <= MaxText ? s : s[..MaxText] + "…",
+        string s => RegistryQuery.Text(s, MaxText),
         string[] list => list.Take(20).Select(x => Value(x)).ToArray(),
         byte[] bytes => $"(binary, {bytes.Length} bytes)",
         Array array => $"({array.Length} items)",

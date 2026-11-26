@@ -7,6 +7,8 @@ Nothing has been released yet. This is how the project was built, phase by phase
 ### Third review fixes
 
 - Protected services may only be turned further on than they are now (Disabled, Manual, AutomaticDelayed, Automatic): moving DHCP or Wi-Fi from Automatic to Manual was allowed and is now refused. `services.start-type.set` is 1.2.0.
+- `query_registry` broke two privacy promises: it read environment variables (API keys saved with `setx`) and Wi-Fi names in `DhcpNetworkHint`, a doubled backslash got past its refused keys, and value names like `DefaultPassword` weren't hidden. One shared never-collect policy now decides for both query tools: paths are normalized as the registry opens them, more keys are refused (environment variables, Bluetooth pairing, recent files and commands), and values named like secrets or holding tokens are hidden. Tests plant a fake Wi-Fi name, API key, password and token and check none comes back.
+- `query_cim` refuses event queries.
 
 ### Renamed to JumpBag
 

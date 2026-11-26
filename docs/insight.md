@@ -31,7 +31,7 @@ All 38 tools are read-only. The network tools send test traffic and nothing else
 | `get_hardware_health` | Disk health, battery wear, stability index, app crashes and their likely causes, blue screens, failed updates |
 | `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
 | `query_event_log` | Any event log except Security, filtered by source, ID, level and time, with repeats grouped |
-| `query_registry` | Any registry key's values and subkeys, down to 3 levels, for settings no focused tool covers. Not the SAM or SECURITY hives or the keys holding Wi-Fi names; binary values by size only; hardware addresses hidden |
+| `query_registry` | Any registry key's values and subkeys, down to 3 levels, for settings no focused tool covers. Not the SAM or SECURITY hives, environment variables, Wi-Fi networks, Bluetooth pairing or lists of recent files and commands; values named like secrets or holding hardware addresses or tokens hidden; binary values by size only |
 | `query_cim` | One WQL SELECT in an allowlisted WMI namespace, capped in rows, columns and time. Properties that identify hardware or people (MAC addresses, serial numbers, UUIDs, SSIDs, SIDs, command lines) are left out |
 
 **Repair, crashes and drivers** ([guide](repair-and-drivers.md))
@@ -92,7 +92,7 @@ To include them, start Claude Code, or run `jumpbag snapshot`, from a terminal o
 
 - Collected data stays on the PC. The MCP server only answers the agent that started it.
 - Before output, every string is masked: the profile path becomes `C:\Users\<user>`, `COMPUTER\user` becomes `<computer>\<user>`, the computer name becomes `<computer>`, and email addresses become `<email>`. The user name is only masked inside paths and `DOMAIN\user` forms, so words that happen to match it (such as the PC maker) stay readable.
-- Serial numbers, MAC addresses and Wi-Fi network names are never collected.
+- Serial numbers, MAC addresses, Wi-Fi network names, environment variables and secrets are never collected. The query tools apply one shared policy, [`NeverCollect`](../src/JumpBag.Core/Safety/NeverCollect.cs), and tests plant a fake Wi-Fi name, API key, password and token and check none comes back.
 - `jumpbag snapshot --no-redact` turns masking off for local debugging.
 
 ## Install for Claude Code
