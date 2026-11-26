@@ -59,6 +59,6 @@ The recovery pack exposes only source, destination, mode and filters. For anythi
 
 ## Reading the result
 
-- winfr reports progress and how many files it recovered. The pack records the last lines in the journal (`agent journal <entry-id>`).
+- winfr reports progress and how many files it recovered. The pack records the last lines in the journal (`jumpbag journal <entry-id>`).
 - Zero files in regular mode: try extensive mode. Zero in extensive mode on an SSD with TRIM is expected; the data is gone from the drive.
 - winfr has no undo and needs none: it never changed the source. Delete the Recovery folder to clean up.

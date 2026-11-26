@@ -4,7 +4,7 @@ The watcher turns what Windows records in its event logs into explained findings
 
 ## Rules
 
-Each pack can have a `rules/` folder of YAML files, checked by `agent pack validate` and again when the watcher loads them:
+Each pack can have a `rules/` folder of YAML files, checked by `jumpbag pack validate` and again when the watcher loads them:
 
 ```yaml
 id: repair.unexpected-shutdown          # starts with the pack name
@@ -47,9 +47,9 @@ Rules never change anything. Acting on a finding is the model's or the user's ca
 ## How it runs
 
 - `Watcher` loads the rules, catches up on the last 30 days from where it left off (a bookmark per log), then subscribes to each rule's events with `EventLogWatcher`. Between matching events nothing runs.
-- `WatchStore` keeps the matched events (named data fields and the message's first line, 35 days), findings (the last 200) and bookmarks, in `%ProgramData%\Agent\watcher`.
-- The `AgentWatcher` service (`Agent.Service`, LocalSystem, delayed start, below-normal priority) runs the watcher. `skill/install.ps1 -Service` publishes it and the packs to `%ProgramFiles%\Agent`, where only administrators can write, and the service secures the findings folder so only SYSTEM and administrators can change it. `-RemoveService` removes the service, its program folder and its findings.
-- Reading findings: `agent findings` and `get_watcher_findings` (the service's), `agent watcher scan` and `get_watcher_findings scan_history=true` (a read-only replay of the logs through the rules, for PCs without the service).
+- `WatchStore` keeps the matched events (named data fields and the message's first line, 35 days), findings (the last 200) and bookmarks, in `%ProgramData%\JumpBag\watcher`.
+- The `JumpBag` service (`JumpBag.Service`, LocalSystem, delayed start, below-normal priority) runs the watcher. `skill/install.ps1 -Service` publishes it and the packs to `%ProgramFiles%\JumpBag`, where only administrators can write, and the service secures the findings folder so only SYSTEM and administrators can change it. `-RemoveService` removes the service, its program folder and its findings.
+- Reading findings: `jumpbag findings` and `get_watcher_findings` (the service's), `jumpbag watcher scan` and `get_watcher_findings scan_history=true` (a read-only replay of the logs through the rules, for PCs without the service).
 
 ## Tested
 
@@ -61,13 +61,13 @@ Rules never change anything. Acting on a finding is the model's or the user's ca
 
 ## Tray icon
 
-`Agent.Tray` (`agent-tray.exe`) shows the service's findings to the signed-in user without a terminal. It reads `findings.json`, never writes the service's folder, and needs no administrator rights.
+`JumpBag.Tray` (`jumpbag-tray.exe`) shows the service's findings to the signed-in user without a terminal. It reads `findings.json`, never writes the service's folder, and needs no administrator rights.
 
 - A dot coloured by the worst finding the user hasn't seen: green (nothing new), blue (info), amber (warning), red (critical). Drawn at runtime, so the repository holds no image files. The tooltip says what's new.
 - A Windows notification when the service writes a new finding (one summary when several arrive, or at start for findings not yet seen).
-- Left click or "Show all findings": the list (new ones in bold) with the selected finding's explanation, evidence and next step. "Copy for Claude" puts a prompt with the finding on the clipboard; "Mark as seen" and "Mark all as seen" are kept per user in `%LOCALAPPDATA%\Agent\tray-seen.json`.
+- Left click or "Show all findings": the list (new ones in bold) with the selected finding's explanation, evidence and next step. "Copy for Claude" puts a prompt with the finding on the clipboard; "Mark as seen" and "Mark all as seen" are kept per user in `%LOCALAPPDATA%\JumpBag\tray-seen.json`.
 - It wakes only when `findings.json` changes (a file system watcher, no timers): 0 ms of CPU over an idle minute, about 12 MB of private memory, on the test PC.
-- `skill/install.ps1 -Tray` publishes it to `%LOCALAPPDATA%\Agent\tray` and starts it at sign-in (the user's Run key); `-RemoveTray` removes both. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.
+- `skill/install.ps1 -Tray` publishes it to `%LOCALAPPDATA%\JumpBag\tray` and starts it at sign-in (the user's Run key); `-RemoveTray` removes both. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.
 
 ## Next
 

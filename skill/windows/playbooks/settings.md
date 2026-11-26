@@ -5,7 +5,7 @@
 ## Rules
 
 - **Look first:** `get_everyday_settings` (read-only). It shows active hours, restart reminders, a pending restart, a pause, Windows Update policies, the time zone and automatic time settings, the Print Screen setting, and every language with its keyboards. `find_layout="dvorak"` searches the layouts Windows has and gives the id to add.
-- **Changes go through the packs below.** Each saves the previous state, so `agent undo <entry>` puts it back.
+- **Changes go through the packs below.** Each saves the previous state, so `jumpbag undo <entry>` puts it back.
 - Explain the trade-off before pausing updates or setting the no-restart policy: security fixes wait, and the policy makes Settings say "managed by your organization".
 
 ## Windows restarts for updates

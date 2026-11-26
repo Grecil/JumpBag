@@ -61,7 +61,7 @@ Use it only when step 2 failed. It needs **administrator rights** and a **destin
 
 1. **Install it if needed** (`winfrInstalled: false`). Installing writes to C:, so mention that small risk if the lost files were on C:.
    ```
-   agent run recovery.winfr.install --yes
+   jumpbag run recovery.winfr.install --yes
    ```
    This needs approval (Confirm tier); undo uninstalls it. Alternatively, install "Windows File Recovery" from the Microsoft Store.
 2. **Pick the mode** (details in [the winfr reference](file-recovery/winfr.md)):
@@ -70,8 +70,8 @@ Use it only when step 2 failed. It needs **administrator rights** and a **destin
 3. **Filter narrowly.** A whole-drive recovery can be huge, so match only what was lost: `filter=*.docx`, `filter=\Users\<name>\Documents\Thesis\`, or several separated by `;`.
 4. **Plan, then run** once the user agrees. This needs an elevated terminal:
    ```
-   agent plan recovery.winfr.run source=C: destination=E:\Recovered mode=regular "filter=\Users\<name>\Documents\*.docx"
-   agent run  recovery.winfr.run source=C: destination=E:\Recovered mode=regular "filter=\Users\<name>\Documents\*.docx" --yes
+   jumpbag plan recovery.winfr.run source=C: destination=E:\Recovered mode=regular "filter=\Users\<name>\Documents\*.docx"
+   jumpbag run  recovery.winfr.run source=C: destination=E:\Recovered mode=regular "filter=\Users\<name>\Documents\*.docx" --yes
    ```
 5. **If regular mode finds nothing,** offer `extensive` with the same filter. Say it can take hours.
 

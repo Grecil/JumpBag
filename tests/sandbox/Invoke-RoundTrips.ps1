@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Runs every pack action for real, then undoes it, inside Windows Sandbox: agent pack roundtrip.
+    Runs every pack action for real, then undoes it, inside Windows Sandbox: jumpbag pack roundtrip.
 
 .DESCRIPTION
     Windows Sandbox is a throwaway Windows: whatever the actions change there is gone when it closes, and
-    this PC is untouched. The script publishes agent.dll, stages it
+    this PC is untouched. The script publishes jumpbag.dll, stages it
     with the packs, starts a Sandbox that runs the round trips and shuts itself down, waits for the results
     and prints them.
 
@@ -21,7 +21,7 @@
     How long to wait for the Sandbox before giving up. Default 40.
 
 .PARAMETER DisableAppControlInSandbox
-    On some Windows builds the Sandbox enforces Smart App Control, which blocks the agent's unsigned code
+    On some Windows builds the Sandbox enforces Smart App Control, which blocks JumpBag's unsigned code
     ("An Application Control policy has blocked this file"). This switch turns it off inside the Sandbox only,
     before the run; the Sandbox is discarded when it closes, and this PC is not touched. It's a switch so
     turning off a security control is always a choice someone made.
@@ -43,20 +43,20 @@ if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) {
     throw 'A Windows Sandbox is already running; close it first (only one can run at a time).'
 }
 
-$stage = Join-Path ([IO.Path]::GetTempPath()) ('agent-roundtrip-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$stage = Join-Path ([IO.Path]::GetTempPath()) ('jumpbag-roundtrip-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $results = Join-Path $stage 'results'
 New-Item -ItemType Directory -Force -Path $results | Out-Null
 
-# Windows Sandbox enforces an application control policy that blocks unsigned programs such as agent.exe's
-# launcher, and it has no .NET. So the Sandbox gets this PC's .NET (read-only) and runs agent.dll through
+# Windows Sandbox enforces an application control policy that blocks unsigned programs such as jumpbag.exe's
+# launcher, and it has no .NET. So the Sandbox gets this PC's .NET (read-only) and runs jumpbag.dll through
 # Microsoft's signed dotnet.exe.
 $dotnet = Split-Path (Get-Command dotnet -ErrorAction Stop).Source -Parent
-Write-Host "Publishing agent.dll to $stage\cli (run in the Sandbox with the .NET in $dotnet)"
-& dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --output (Join-Path $stage 'cli') --nologo -v quiet
+Write-Host "Publishing jumpbag.dll to $stage\cli (run in the Sandbox with the .NET in $dotnet)"
+& dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --output (Join-Path $stage 'cli') --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $stage 'packs') -Recurse
 
-# Inside the Sandbox the staging folder is C:\agent. The run writes its results there, then shuts the Sandbox down.
+# Inside the Sandbox the staging folder is C:\jumpbag. The run writes its results there, then shuts the Sandbox down.
 $filter = ''
 if ($Pack) { $filter += ",'--pack','$Pack'" }
 if ($Action) { $filter += ",'--action','$Action'" }
@@ -72,7 +72,7 @@ $appControl = if ($DisableAppControlInSandbox) {
 
 $run = @"
 `$ErrorActionPreference = 'Continue'
-`$results = 'C:\agent\results'
+`$results = 'C:\jumpbag\results'
 "started" | Out-File "`$results\started.txt" -Encoding ascii
 $appControl
 Start-Sleep -Seconds 10  # let networking settle after sign-in
@@ -80,7 +80,7 @@ Start-Sleep -Seconds 10  # let networking settle after sign-in
 try {
     `$exe = 'C:\dotnet\dotnet.exe'
     "user: `$env:USERNAME; dotnet present: `$(Test-Path `$exe)" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
-    `$arguments = @('C:\agent\cli\agent.dll','pack','roundtrip','C:\agent\packs','--out',"`$results\roundtrip.json"$filter)
+    `$arguments = @('C:\jumpbag\cli\jumpbag.dll','pack','roundtrip','C:\jumpbag\packs','--out',"`$results\roundtrip.json"$filter)
     `$process = Start-Process -FilePath `$exe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
         -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"
     `$code = `$process.ExitCode
@@ -100,7 +100,7 @@ $wsb = @"
   <MappedFolders>
     <MappedFolder>
       <HostFolder>$stage</HostFolder>
-      <SandboxFolder>C:\agent</SandboxFolder>
+      <SandboxFolder>C:\jumpbag</SandboxFolder>
       <ReadOnly>false</ReadOnly>
     </MappedFolder>
     <MappedFolder>
@@ -110,7 +110,7 @@ $wsb = @"
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\agent\run.ps1</Command>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\jumpbag\run.ps1</Command>
   </LogonCommand>
 </Configuration>
 "@

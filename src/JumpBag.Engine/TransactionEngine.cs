@@ -1,0 +1,747 @@
+using System.Globalization;
+using System.Management;
+using System.Text.Json.Nodes;
+using JumpBag.Core.Insight;
+using JumpBag.Core.Packs;
+using JumpBag.Core.Safety;
+
+namespace JumpBag.Engine;
+
+public sealed record RunRequest(bool Approved = false, string RequestedBy = "cli", string? Reason = null);
+
+public sealed record EngineOptions
+{
+    /// <summary>Tests shorten the dead-man window; real runs use the manifest's window_s.</summary>
+    public TimeSpan? DeadmanWindowOverride { get; init; }
+    public TimeSpan DeadmanRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
+    public int DeadmanAttempts { get; init; } = 3;
+
+    /// <summary>Tests simulate a lost network here; real runs use the manifest's built-in check.</summary>
+    public Func<string, CheckResult>? DeadmanCheck { get; init; }
+    public Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
+
+    /// <summary>True in jumpbag.exe started by the JumpBag service (SYSTEM, session 0), which can't act as the signed-in person.</summary>
+    public bool InService { get; init; }
+
+    /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
+    public Func<string, CheckResult> CreateRestorePoint { get; init; } = RestorePoints.TryCreate;
+
+    /// <summary>
+    /// Arms a backstop that finishes an automatic dead-man check if this process dies during the window
+    /// (the CLI schedules a SYSTEM task running 'jumpbag journal settle'); disposed once the check is decided.
+    /// Null: no backstop (tests, and runs from locations a normal account could change).
+    /// </summary>
+    public Func<JournalEntry, TimeSpan, IDisposable?>? DeadmanBackstop { get; init; }
+}
+
+public sealed record ActionPlan(
+    CatalogAction Action,
+    IReadOnlyDictionary<string, object> Parameters,
+    IReadOnlyList<string> Steps,
+    IReadOnlyList<string> Problems)
+{
+    public bool CanRun => Problems.Count == 0;
+}
+
+/// <summary>
+/// Runs actions as transactions: preconditions, capture, apply, verify, dead-man's switch, then commit;
+/// any failure after apply rolls back from the captured state, and the rollback itself is verified.
+/// </summary>
+public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, EngineOptions? options = null)
+{
+    private readonly EngineOptions options = options ?? new EngineOptions();
+
+    public ActionPlan Plan(string actionId, IReadOnlyDictionary<string, string> rawParameters)
+    {
+        var action = catalog.Find(actionId) ?? throw new EngineException($"No action named '{actionId}'. Run 'jumpbag actions' to list them.");
+        var manifest = action.Manifest;
+        var problems = new List<string>();
+
+        IReadOnlyDictionary<string, object> parameters = new Dictionary<string, object>();
+        try
+        {
+            parameters = Parameters.Bind(manifest.Params, rawParameters);
+        }
+        catch (EngineException ex)
+        {
+            problems.Add(ex.Message);
+        }
+
+        problems.AddRange(StaticProblems(action));
+
+        if (manifest.Elevation == "required" && manifest.RunsAsUser && options.InService)
+            problems.Add("This action works on your own account or apps, so the JumpBag service (which runs as SYSTEM) can't run it. Run it from an elevated terminal.");
+        else if (manifest.Elevation == "required" && !options.IsElevated())
+        {
+            problems.Add(manifest.RunsAsUser
+                ? "This action needs administrator rights and works on your own account or apps. Run it from an elevated terminal."
+                : "This action needs administrator rights. Install the JumpBag service (install.ps1 -Machine -Service) so you can approve it at the desktop, or run it from an elevated terminal.");
+        }
+
+        var steps = new List<string>();
+        try
+        {
+            steps = Describe(manifest, parameters);
+            if (manifest.SetWslConfig is { } wslConfig)
+            {
+                // A value WSL would ignore is refused before anything changes.
+                var (key, value) = WslConfigTarget(wslConfig, parameters);
+                var setting = JumpBag.Core.Virtualization.WslConfigWriter.Writable(key);
+                if (value is not null && JumpBag.Core.Virtualization.WslConfigFile.Problem(setting, value) is { } bad)
+                    problems.Add(bad);
+            }
+        }
+        catch (Exception ex) when (ex is EngineException or InvalidOperationException)
+        {
+            problems.Add(ex.Message);
+        }
+
+        return new ActionPlan(action, parameters, steps, problems.Distinct().ToList());
+    }
+
+    /// <summary>
+    /// Problems that don't depend on parameters or the machine: unimplemented step names, script
+    /// rule breaks (unlisted commands, protected registry paths, the Never list), and computed
+    /// registry writes without a registry_write_allowed precondition. `jumpbag pack validate` runs these too.
+    /// </summary>
+    public static List<string> StaticProblems(CatalogAction action)
+    {
+        var manifest = action.Manifest;
+        var problems = new List<string>();
+
+        RequireImplemented(manifest.Preconditions, StepRunner.Preconditions, "Precondition", problems);
+        RequireImplemented(manifest.Capture, StepRunner.Captures, "Capture provider", problems);
+        RequireImplemented(manifest.Verify, StepRunner.Checks, "Check", problems);
+        if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
+            problems.Add($"Check '{dead.Check}' is not implemented yet.");
+
+        var guarded = manifest.Preconditions.Any(step => step.ContainsKey("registry_write_allowed"));
+        foreach (var (file, function) in ScriptReferences(manifest).Select(StepRunner.SplitReference).Distinct())
+        {
+            var script = Path.Combine(action.ActionsDirectory, file);
+            if (!File.Exists(script))
+                continue; // the validator already reports missing scripts
+
+            problems.AddRange(ScriptHost.Inspect(script, manifest.Commands, function));
+            if (!guarded && ScriptHost.WritesComputedRegistryPaths(script, function))
+            {
+                problems.Add($"{file}#{function} writes registry values at a path computed at run time. Add a registry_write_allowed precondition for that path, so protected keys are refused.");
+            }
+        }
+
+        return problems.Distinct().ToList();
+    }
+
+    /// <summary>Marks changes a crashed process left unfinished, and returns those still unresolved.</summary>
+    public List<JournalEntry> CheckInterrupted()
+    {
+        using var lockHandle = journal.AcquireLock();
+        return journal.MarkInterrupted();
+    }
+
+    /// <summary>A person reviewed an interrupted change and keeps whatever state it left.</summary>
+    public JournalEntry ResolveInterrupted(string entryId)
+    {
+        using var lockHandle = journal.AcquireLock();
+        journal.MarkInterrupted();
+        var entry = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
+        if (entry.Outcome != Outcomes.Interrupted)
+            throw new EngineException($"{entryId} is '{entry.Outcome}', not an interrupted change.");
+
+        entry.Outcome = Outcomes.InterruptedResolved;
+        entry.Record("resolve", "manual", true, "reviewed by a person; the state it left was kept");
+        journal.Save(entry);
+        return entry;
+    }
+
+    public JournalEntry Run(string actionId, IReadOnlyDictionary<string, string> rawParameters, RunRequest request)
+    {
+        using var lockHandle = journal.AcquireLock();
+        var interrupted = journal.MarkInterrupted();
+
+        var plan = Plan(actionId, rawParameters);
+        var action = plan.Action;
+        var manifest = action.Manifest;
+        var entry = journal.Create(action);
+        entry.Parameters = rawParameters.ToDictionary(StringComparer.Ordinal);
+        entry.RequestedBy = request.RequestedBy;
+        entry.Reason = request.Reason;
+
+        if (!plan.CanRun)
+            return Finish(entry, Outcomes.Refused, string.Join(" ", plan.Problems));
+        if (manifest.Tier == "confirm" && !request.Approved)
+            return Finish(entry, Outcomes.Refused, "This is a Confirm-tier action. Review the plan, then approve it.");
+        if (journal.SafetyStop is { } stop && !request.Approved)
+            return Finish(entry, Outcomes.Refused, $"A safety stop is active after a failed rollback ({stop}). Check the system, then clear it with 'jumpbag safety-stop clear'.");
+        if (interrupted.Count > 0 && !request.Approved)
+        {
+            return Finish(entry, Outcomes.Refused,
+                $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). Undo each with 'jumpbag undo <id>', or keep it with 'jumpbag journal resolve <id>'.");
+        }
+
+        using var runner = new StepRunner(action, plan.Parameters);
+
+        foreach (var (name, args) in Steps(manifest.Preconditions, plan.Parameters))
+        {
+            var result = runner.Check(name, args);
+            entry.Record("precondition", name, result.Ok, result.Detail);
+            if (!result.Ok)
+                return Finish(entry, Outcomes.PreconditionFailed, $"Precondition {name} failed: {result.Detail.TrimEnd('.')}. Nothing was changed.");
+        }
+
+        try
+        {
+            foreach (var (name, args) in CaptureSteps(manifest, plan.Parameters))
+            {
+                entry.Captured.Add(new CapturedState(name, args, runner.Capture(name, args)));
+                entry.Record("capture", name, true, "current state saved");
+            }
+        }
+        catch (Exception ex) when (IsStepFailure(ex))
+        {
+            return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {ex.Message}");
+        }
+
+        // A system-wide safety net for Confirm-tier changes. Its absence never blocks the change.
+        if (manifest.Tier == "confirm")
+        {
+            var restorePoint = options.CreateRestorePoint($"JumpBag: {manifest.Title}");
+            entry.Record("restore-point", "system restore", restorePoint.Ok, restorePoint.Detail);
+        }
+
+        // Written before anything changes, so an interrupted change can still be found and undone.
+        entry.Outcome = Outcomes.Applying;
+        journal.Save(entry);
+
+        var applyName = manifest.DeclarativeName ?? manifest.Apply!;
+        try
+        {
+            if (manifest.SetWslConfig is { } wslConfig)
+            {
+                var (key, value) = WslConfigTarget(wslConfig, plan.Parameters);
+                JumpBag.Core.Virtualization.WslConfigWriter.Set(key, value);
+                entry.Record("apply", applyName, true, value is null ? $"{key} removed from .wslconfig" : $".wslconfig {key}={value}");
+            }
+            else if (manifest.SetAudioDefault is { } audio)
+            {
+                var (device, direction, role) = AudioTarget(audio, plan.Parameters);
+                JumpBag.Core.Peripherals.AudioWriter.SetDefault(device, direction, role);
+                entry.Record("apply", applyName, true, $"{device} is now the {direction} default ({role})");
+            }
+            else if (manifest.SetDisplay is { } display)
+            {
+                var (target, hz, hdr) = DisplayTarget(display, plan.Parameters);
+                if (hz is { } rate)
+                    JumpBag.Core.Peripherals.DisplayWriter.SetRefreshRate(target, rate);
+                if (hdr is { } on)
+                    JumpBag.Core.Peripherals.DisplayWriter.SetHdr(target, on == "on");
+                entry.Record("apply", applyName, true, hz is not null ? $"{target}: {hz} Hz" : $"{target}: HDR {hdr}");
+            }
+            else if (manifest.SetRegistry.Count > 0)
+            {
+                foreach (var write in manifest.SetRegistry)
+                    RegistryWriter.Write(write, manifest.Id);
+                entry.Record("apply", applyName, true, $"{manifest.SetRegistry.Count} value(s) written");
+            }
+            else
+            {
+                // Whatever apply returns last (for example what a cleanup freed) goes into the journal.
+                var output = runner.RunScript(manifest.Apply!, new Dictionary<string, object?>());
+                var report = output.Count > 0 ? ScriptHost.ToJson(output[^1])?.ToJsonString() : null;
+                entry.Record("apply", applyName, true, report ?? "done");
+            }
+        }
+        catch (Exception ex) when (IsStepFailure(ex))
+        {
+            entry.Record("apply", applyName, false, ex.Message);
+            return Rollback(entry, action, runner, $"Apply failed: {ex.Message}");
+        }
+
+        foreach (var (name, args) in VerifySteps(manifest, plan.Parameters))
+        {
+            var result = runner.Check(name, args);
+            entry.Record("verify", name, result.Ok, result.Detail);
+            if (!result.Ok)
+                return Rollback(entry, action, runner, $"Check {name} failed after the change: {result.Detail.TrimEnd('.')}.");
+        }
+
+        if (manifest.Deadman is { } deadman)
+        {
+            var window = options.DeadmanWindowOverride ?? TimeSpan.FromSeconds(deadman.WindowSeconds);
+
+            // The person is asked straight away, like Windows' own display prompt, with the window as the time
+            // to answer; automatic checks wait for the change to settle first.
+            var asksPerson = deadman.Check == "display_confirmed";
+            var seconds = ((int)window.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            entry.Record("deadman", deadman.Check, true,
+                asksPerson ? $"asking the person to keep the change; {seconds} s to answer" : $"waiting {seconds} s, then confirming");
+            journal.Save(entry);
+
+            // If this process dies while waiting, the backstop finishes the check (jumpbag journal settle).
+            // Only automatic checks: a person's confirmation needs their session.
+            using var backstop = asksPerson ? null : options.DeadmanBackstop?.Invoke(entry, window);
+            if (!asksPerson)
+                Thread.Sleep(window);
+
+            var result = new CheckResult(false, "not run");
+            JsonNode? deadmanArgs = asksPerson ? new JsonObject { ["seconds"] = (int)window.TotalSeconds } : null;
+            for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok && !result.Definite; attempt++)
+            {
+                if (attempt > 1)
+                    Thread.Sleep(options.DeadmanRetryDelay);
+                result = options.DeadmanCheck?.Invoke(deadman.Check) ?? runner.Check(deadman.Check, deadmanArgs);
+            }
+
+            entry.Record("deadman", deadman.Check, result.Ok, result.Detail);
+            if (!result.Ok)
+            {
+                return Rollback(entry, action, runner,
+                    string.Create(CultureInfo.InvariantCulture, $"Dead-man's switch: {deadman.Check} still failed {window.TotalSeconds:0} s after the change ({result.Detail}), so the change was reverted."));
+            }
+        }
+
+        return Finish(entry, Outcomes.Committed, null);
+    }
+
+    /// <summary>
+    /// Finishes a dead-man check that its process didn't (it died during the window): runs the check now,
+    /// keeps the change if it passes and reverts it if not. Does nothing while the original process still
+    /// holds the journal lock, or when the check was already decided.
+    /// </summary>
+    public JournalEntry? Settle(string entryId)
+    {
+        IDisposable lockHandle;
+        try
+        {
+            lockHandle = journal.AcquireLock();
+        }
+        catch (EngineException)
+        {
+            return null; // the original process is still running and will decide itself
+        }
+
+        using (lockHandle)
+        {
+            var entry = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
+            if (!DeadmanPending(entry))
+                return entry;
+
+            var action = catalog.Find(entry.ActionId) ?? throw new EngineException($"Action {entry.ActionId} is no longer installed.");
+            var deadman = action.Manifest.Deadman ?? throw new EngineException($"{entry.ActionId} has no dead-man's switch.");
+            IReadOnlyDictionary<string, object> parameters;
+            try
+            {
+                parameters = Parameters.Bind(action.Manifest.Params, entry.Parameters);
+            }
+            catch (EngineException)
+            {
+                parameters = new Dictionary<string, object>();
+            }
+
+            using var runner = new StepRunner(action, parameters);
+            var result = new CheckResult(false, "not run");
+            for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok && !result.Definite; attempt++)
+            {
+                if (attempt > 1)
+                    Thread.Sleep(options.DeadmanRetryDelay);
+                result = options.DeadmanCheck?.Invoke(deadman.Check) ?? runner.Check(deadman.Check, null);
+            }
+
+            entry.Record("deadman", deadman.Check, result.Ok, $"{result.Detail} (finished by the backstop: jumpbag.exe stopped during the window)");
+            return result.Ok
+                ? Finish(entry, Outcomes.Committed, null)
+                : Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
+        }
+    }
+
+    /// <summary>The wait was recorded, but no result: its process stopped before deciding.</summary>
+    internal static bool DeadmanPending(JournalEntry entry) =>
+        entry.UndoneBy is null
+        && entry.Outcome is Outcomes.Applying or Outcomes.Interrupted
+        && entry.Steps.Count(s => s.Phase == "deadman") == 1;
+
+    /// <summary>Restores the state captured by an earlier change, and verifies it.</summary>
+    public JournalEntry Undo(string entryId, RunRequest request)
+    {
+        using var lockHandle = journal.AcquireLock();
+        journal.MarkInterrupted();
+
+        var original = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
+        if (original.UndoneBy is not null)
+            throw new EngineException($"{entryId} was already undone by {original.UndoneBy}.");
+        if (original.UndoOf is not null)
+            throw new EngineException($"{entryId} is itself an undo. Run the action again instead.");
+        if (original.Outcome is not (Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved))
+            throw new EngineException($"{entryId} ended as '{original.Outcome}', so there is nothing to undo.");
+        if (original.Irreversible)
+            throw new EngineException($"{original.ActionId} is irreversible and cannot be undone.");
+
+        var action = catalog.Find(original.ActionId)
+            ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");
+        if (Major(action.Manifest.Version) != Major(original.ActionVersion))
+            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}; undo needs the same major version.");
+
+        // Undo writes back the state saved before the change. If a later change touched the same thing,
+        // that would silently wipe it (two PATH edits: undoing the first would drop the second).
+        var later = NewerChangesToSameTarget(original);
+        if (later.Count > 0)
+        {
+            throw new EngineException(
+                $"{string.Join(", ", later.Select(e => $"{e.Id} ({e.ActionId})"))} changed the same thing after {original.Id}. " +
+                $"Undoing {original.Id} now would also throw away {(later.Count == 1 ? "that change" : "those changes")}. " +
+                $"Undo {(later.Count == 1 ? "it" : "them, newest first,")} before this one: jumpbag undo {later[^1].Id}.");
+        }
+
+        var entry = journal.Create(action);
+        entry.UndoOf = original.Id;
+        entry.Parameters = original.Parameters;
+        entry.Captured = original.Captured;
+        entry.RequestedBy = request.RequestedBy;
+        entry.Reason = request.Reason;
+
+        if (original.Tier == "confirm" && !request.Approved)
+            return Finish(entry, Outcomes.Refused, "Undoing a Confirm-tier change needs approval.");
+
+        entry.Outcome = Outcomes.Applying;
+        journal.Save(entry);
+
+        // Steps that guard which registry key or service an action may touch run again on the saved
+        // parameters: the journal is data, and undo must not write where the action itself couldn't.
+        var guards = action.Manifest.Preconditions.Where(step => step.ContainsKey("registry_write_allowed") || step.ContainsKey("service_change_allowed")).ToList();
+        IReadOnlyDictionary<string, object> parameters;
+        try
+        {
+            parameters = Parameters.Bind(action.Manifest.Params, original.Parameters);
+        }
+        catch (EngineException ex)
+        {
+            if (guards.Count > 0)
+                return Finish(entry, Outcomes.Refused, $"The saved parameters no longer pass the action's checks ({ex.Message}), so it isn't undone. Nothing was changed.");
+            parameters = new Dictionary<string, object>(); // rollback still gets -Captured, which is what matters
+        }
+
+        using var runner = new StepRunner(action, parameters);
+        foreach (var (name, args) in Steps(guards, parameters))
+        {
+            var result = runner.Check(name, args);
+            entry.Record("undo-guard", name, result.Ok, result.Detail);
+            if (!result.Ok)
+                return Finish(entry, Outcomes.Refused, $"{name} refused the saved target: {result.Detail.TrimEnd('.')}. Nothing was changed.");
+        }
+        var restored = Restore(entry, original.Captured, action, runner, "undo");
+        if (restored)
+        {
+            original.UndoneBy = entry.Id;
+            journal.Save(original);
+            return Finish(entry, Outcomes.Undone, null);
+        }
+
+        journal.SetSafetyStop($"{entry.Id}: undo of {original.Id} ({original.ActionId}) did not restore the saved state");
+        return Finish(entry, Outcomes.RollbackFailed, "The earlier state could not be fully restored.");
+    }
+
+    /// <summary>Later changes, still in effect, whose saved state covers something this one's does.</summary>
+    internal List<JournalEntry> NewerChangesToSameTarget(JournalEntry original)
+    {
+        var targets = Targets(original).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (targets.Count == 0)
+            return [];
+
+        return journal.Since(original.Started)
+            .Where(e => e.Id != original.Id && e.Started > original.Started
+                && e.UndoOf is null && e.UndoneBy is null
+                && e.Outcome is Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved
+                && Targets(e).Any(targets.Contains))
+            .OrderBy(e => e.Started)
+            .ToList();
+    }
+
+    /// <summary>
+    /// What a change's saved state covers, as comparable keys. A registry value is its path and name, so
+    /// different actions writing the same value match (every PATH action captures HKCU\Environment\Path).
+    /// A script capture is its pack, script function and the parameters that function receives, so actions
+    /// sharing one capture function match when they aim at the same thing. Other captures are their
+    /// provider and arguments.
+    /// </summary>
+    internal IEnumerable<string> Targets(JournalEntry entry)
+    {
+        foreach (var captured in entry.Captured)
+        {
+            switch (captured.Provider)
+            {
+                case "registry_value":
+                    var path = ProtectedRegistry.Normalize(captured.Args?["path"]?.ToString() ?? "") ?? captured.Args?["path"]?.ToString();
+                    yield return $"registry_value:{path}|{captured.Args?["name"]}";
+                    break;
+
+                case "script":
+                    var reference = captured.Args is JsonValue value ? value.ToString() : captured.Args?.ToJsonString() ?? "";
+                    var (file, function) = StepRunner.SplitReference(reference);
+                    var saved = new Dictionary<string, string>(entry.Parameters, StringComparer.OrdinalIgnoreCase);
+                    IEnumerable<string> names = saved.Keys;
+                    if (catalog.Find(entry.ActionId) is { } action && File.Exists(Path.Combine(action.ActionsDirectory, file)))
+                        names = ScriptHost.DeclaredParameters(Path.Combine(action.ActionsDirectory, file), function);
+                    var arguments = names
+                        .Where(saved.ContainsKey)
+                        .Select(n => n.ToLowerInvariant())
+                        .Order(StringComparer.Ordinal)
+                        .Select(n => $"{n}={saved[n]}");
+                    yield return $"script:{entry.Pack}/{file}#{function}|{string.Join(";", arguments)}";
+                    break;
+
+                default:
+                    yield return $"{captured.Provider}:{captured.Args?.ToJsonString()}";
+                    break;
+            }
+        }
+    }
+
+    private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
+    {
+        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && !action.Manifest.IsDeclarative))
+            return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
+
+        var restored = Restore(entry, entry.Captured, action, runner, "rollback");
+        if (!restored)
+            journal.SetSafetyStop($"{entry.Id}: rollback of {entry.ActionId} did not restore the saved state");
+
+        return Finish(entry, restored ? Outcomes.RolledBack : Outcomes.RollbackFailed, reason);
+    }
+
+    private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
+    {
+        var declarative = action.Manifest.SetRegistry.Count > 0;
+        var rollback = action.Manifest.DeclarativeName ?? action.Manifest.Rollback!;
+        try
+        {
+            if (action.Manifest.SetWslConfig is not null)
+            {
+                foreach (var state in captured)
+                    JumpBag.Core.Virtualization.WslConfigWriter.Restore(state.State);
+            }
+            else if (action.Manifest.SetAudioDefault is not null)
+            {
+                foreach (var state in captured)
+                    JumpBag.Core.Peripherals.AudioWriter.Restore(state.State);
+            }
+            else if (action.Manifest.SetDisplay is not null)
+            {
+                foreach (var state in captured)
+                    JumpBag.Core.Peripherals.DisplayWriter.Restore(state.Args!["display"]!.ToString(), state.State);
+            }
+            else if (declarative)
+            {
+                // Restore in reverse order, so values written later are undone first.
+                foreach (var state in captured.Reverse())
+                {
+                    // Only values the action itself writes are put back, whatever the journal says.
+                    var path = ProtectedRegistry.Normalize(state.Args?["path"]?.ToString() ?? "");
+                    var name = state.Args?["name"]?.ToString() ?? "";
+                    if (path is null || !action.Manifest.SetRegistry.Any(w => ProtectedRegistry.Normalize(w.Path) == path && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                        throw new EngineException($"The saved state names a registry value {action.Manifest.Id} doesn't write ({path}\\{name}); it isn't restored.");
+                    RegistryWriter.Restore(state.Args, state.State, action.Manifest.Id);
+                }
+            }
+            else
+            {
+                // One capture is passed as its state; several are passed as a list in manifest order.
+                object? argument = captured.Count == 1
+                    ? ScriptHost.ToPowerShell(captured[0].State)
+                    : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
+                runner.RunScript(rollback, new Dictionary<string, object?> { ["Captured"] = argument });
+            }
+
+            record.Record(phase, rollback, true, "done");
+        }
+        catch (Exception ex) when (IsStepFailure(ex))
+        {
+            record.Record(phase, rollback, false, ex.Message);
+            return false;
+        }
+
+        var allRestored = true;
+        foreach (var state in captured)
+        {
+            bool matches;
+            try
+            {
+                matches = runner.Matches(state.Provider, state.Args, state.State);
+            }
+            catch (Exception ex) when (IsStepFailure(ex))
+            {
+                matches = false;
+            }
+
+            record.Record($"{phase}-check", state.Provider, matches, matches ? "matches the saved state" : "differs from the saved state");
+            allRestored &= matches;
+        }
+
+        return allRestored;
+    }
+
+    private JournalEntry Finish(JournalEntry entry, string outcome, string? error)
+    {
+        entry.Outcome = outcome;
+        entry.Error ??= error;
+        entry.Finished = DateTimeOffset.Now;
+        journal.Save(entry);
+        return entry;
+    }
+
+    private static IEnumerable<(string Name, JsonNode? Args)> Steps(List<Dictionary<string, object?>> steps, IReadOnlyDictionary<string, object> parameters)
+    {
+        foreach (var step in steps)
+        {
+            var (name, value) = step.First();
+            yield return (name, ScriptHost.ToJson(Parameters.Substitute(value, parameters)));
+        }
+    }
+
+    /// <summary>The display, refresh rate and HDR state a set_display names, with parameters filled in.</summary>
+    private static (string Display, int? Hz, string? Hdr) DisplayTarget(DisplayChange change, IReadOnlyDictionary<string, object> parameters)
+    {
+        string? Text(string? value) => value is null ? null : Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture);
+        var hz = Text(change.RefreshHz);
+        return (Text(change.Display)!, hz is null ? null : int.Parse(hz, CultureInfo.InvariantCulture), Text(change.Hdr)?.ToLowerInvariant());
+    }
+
+    /// <summary>The .wslconfig key and value a set_wsl_config names, with parameters filled in (null value: remove).</summary>
+    private static (string Key, string? Value) WslConfigTarget(WslConfigChange change, IReadOnlyDictionary<string, object> parameters)
+    {
+        string? Text(string? value) => value is null ? null : Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture);
+        var value = Text(change.Value);
+        return (Text(change.Key)!, string.IsNullOrEmpty(value) ? null : value);
+    }
+
+    private static (string Device, string Direction, string Role) AudioTarget(AudioDefaultChange change, IReadOnlyDictionary<string, object> parameters)
+    {
+        string Text(string value) => Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture) ?? "";
+        return (Text(change.Device), Text(change.Direction).ToLowerInvariant(), Text(change.Role).ToLowerInvariant());
+    }
+
+    /// <summary>Declarative tweaks capture every value they will write; scripted actions declare their own.</summary>
+    private static IEnumerable<(string Name, JsonNode? Args)> CaptureSteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        if (manifest.SetWslConfig is not null)
+            return [("wsl_config", null)];
+        if (manifest.SetAudioDefault is { } audio)
+            return [("audio_defaults", new JsonObject { ["direction"] = AudioTarget(audio, parameters).Direction })];
+        if (manifest.SetDisplay is { } display)
+            return [("display_mode", new JsonObject { ["display"] = DisplayTarget(display, parameters).Display })];
+        return manifest.SetRegistry.Count > 0
+            ? manifest.SetRegistry.Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
+            : Steps(manifest.Capture, parameters);
+    }
+
+    /// <summary>Declarative tweaks verify that every value reads back as written.</summary>
+    private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        if (manifest.SetWslConfig is { } wslConfig)
+        {
+            var (key, value) = WslConfigTarget(wslConfig, parameters);
+            return [("wsl_config_is", new JsonObject { ["key"] = key, ["value"] = value })];
+        }
+
+        if (manifest.SetAudioDefault is { } audio)
+        {
+            var (device, direction, role) = AudioTarget(audio, parameters);
+            return [("audio_default_is", new JsonObject { ["device"] = device, ["direction"] = direction, ["role"] = role })];
+        }
+
+        if (manifest.SetDisplay is { } display)
+        {
+            var (target, hz, hdr) = DisplayTarget(display, parameters);
+            return [("display_mode_is", new JsonObject { ["display"] = target, ["refresh_hz"] = hz, ["hdr"] = hdr })];
+        }
+
+        return manifest.SetRegistry.Count > 0
+            ? manifest.SetRegistry.Select(w => ("registry_value_equals", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name, ["value"] = w.Value }))
+            : Steps(manifest.Verify, parameters);
+    }
+
+    private static List<string> Describe(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        string Line((string Name, JsonNode? Args) step) =>
+            step.Args is null ? step.Name : $"{step.Name} {step.Args.ToJsonString()}";
+
+        var lines = new List<string> { $"Tier: {manifest.Tier}{(manifest.Irreversible ? " (irreversible)" : "")}" };
+        lines.AddRange(Steps(manifest.Preconditions, parameters).Select(s => $"Check first: {Line(s)}"));
+
+        if (manifest.SetWslConfig is { } wslConfig)
+        {
+            var (key, value) = WslConfigTarget(wslConfig, parameters);
+            lines.Add(value is null ? $"Set: remove {key} from .wslconfig so WSL uses its default, saving the file first" : $"Set: {key}={value} in .wslconfig, saving the file first");
+            lines.Add("Verify: the file holds the new setting");
+        }
+        else if (manifest.SetAudioDefault is { } audio)
+        {
+            var (device, direction, role) = AudioTarget(audio, parameters);
+            lines.Add($"Set: {device} as the {direction} default for {(role == "all" ? "apps and calls" : role)}, saving the current defaults first");
+            lines.Add("Verify: Windows reports the new default");
+        }
+        else if (manifest.SetDisplay is { } display)
+        {
+            var (target, hz, hdr) = DisplayTarget(display, parameters);
+            lines.Add(hz is not null ? $"Set: {target} to {hz} Hz, saving the current mode first" : $"Set: turn HDR {hdr} for {target}, saving the current state first");
+            lines.Add("Verify: the display reports the new setting");
+        }
+        else if (manifest.SetRegistry.Count > 0)
+        {
+            lines.AddRange(manifest.SetRegistry.Select(w => $"Set: {w.Path}\\{w.Name} = {(w.Value.Length == 0 ? "(empty)" : w.Value)} ({w.Type}), saving the current value first"));
+            lines.Add("Verify: every value reads back as written");
+        }
+        else
+        {
+            lines.AddRange(Steps(manifest.Capture, parameters).Select(s => $"Save current state: {Line(s)}"));
+            var args = string.Join(" ", parameters.Select(p => $"{p.Key}={(p.Value is Array a ? string.Join(",", a.Cast<object>()) : p.Value)}"));
+            lines.Add($"Apply: {manifest.Apply} {args}".TrimEnd());
+            lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
+
+            // The script can't call anything outside this list: the engine refuses it before running.
+            if (manifest.Commands.Count > 0)
+                lines.Add($"Can run only: {string.Join(", ", manifest.Commands)}");
+        }
+
+        lines.Add($"Touches: {string.Join(", ", manifest.Touches)}{(manifest.Elevation == "required" ? "; needs administrator rights" : "")}");
+
+        if (manifest.Deadman is { Check: "display_confirmed" } asks)
+            lines.Add($"Dead-man's switch: you are asked to keep the change; without a Yes within {asks.WindowSeconds} s it is reverted");
+        else if (manifest.Deadman is { } deadman)
+            lines.Add($"Dead-man's switch: {deadman.Check} must pass {deadman.WindowSeconds} s after the change, or it is reverted");
+        if (manifest.Applies is "wsl-restart")
+            lines.Add("Takes effect: when WSL next starts (after wsl --shutdown, or about 8 seconds after every distro closes)");
+        else if (manifest.Applies is { } applies)
+            lines.Add($"Takes effect: {applies.Replace('-', ' ')}");
+        lines.Add(manifest.Irreversible
+            ? "If anything fails: stop (this action cannot be rolled back)"
+            : manifest.IsDeclarative
+                ? "If anything fails: put every saved value back, then confirm they match"
+                : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
+        return lines;
+    }
+
+    private static void RequireImplemented(List<Dictionary<string, object?>> steps, IReadOnlySet<string> implemented, string kind, List<string> problems)
+    {
+        foreach (var name in steps.Select(step => step.Keys.First()).Where(name => !implemented.Contains(name)))
+            problems.Add($"{kind} '{name}' is not implemented yet.");
+    }
+
+    private static IEnumerable<string> ScriptReferences(ActionManifest manifest)
+    {
+        if (manifest.Apply is { } apply)
+            yield return apply;
+        if (manifest.Rollback is { } rollback)
+            yield return rollback;
+        foreach (var step in manifest.Preconditions.Concat(manifest.Capture).Concat(manifest.Verify))
+        {
+            if (step.TryGetValue("script", out var reference) && reference is string text)
+                yield return text;
+        }
+    }
+
+    private static bool IsStepFailure(Exception ex) =>
+        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException
+            or InvalidOperationException or FormatException or System.Security.SecurityException or ArgumentException;
+
+    private static string Major(string version) => version.Split('.')[0];
+}

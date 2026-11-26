@@ -22,16 +22,16 @@ jobs:
           global-json-file: global.json
 
       - name: Restore
-        run: dotnet restore Agent.slnx
+        run: dotnet restore JumpBag.slnx
 
       - name: Build
-        run: dotnet build Agent.slnx --no-restore --configuration Release
+        run: dotnet build JumpBag.slnx --no-restore --configuration Release
 
       - name: Unit tests
-        run: dotnet test Agent.slnx --no-build --configuration Release
+        run: dotnet test JumpBag.slnx --no-build --configuration Release
 
       - name: Validate packs against the safety checklist
-        run: dotnet run --project src/Agent.Cli --no-build --configuration Release -- pack validate packs
+        run: dotnet run --project src/JumpBag.Cli --no-build --configuration Release -- pack validate packs
 
       - name: Pack tests (Pester)
         shell: pwsh
@@ -41,8 +41,8 @@ jobs:
           Invoke-Pester -Path packs -CI
 
       - name: Pack round trips (run each action for real, then undo it)
-        # agent pack roundtrip refuses to run anywhere but a disposable machine; a GitHub-hosted runner is one.
-        run: dotnet run --project src/Agent.Cli --no-build --configuration Release -- pack roundtrip packs --out roundtrip.json
+        # jumpbag pack roundtrip refuses to run anywhere but a disposable machine; a GitHub-hosted runner is one.
+        run: dotnet run --project src/JumpBag.Cli --no-build --configuration Release -- pack roundtrip packs --out roundtrip.json
 
       - name: Keep the round-trip results
         if: always()

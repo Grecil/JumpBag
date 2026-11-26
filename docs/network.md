@@ -2,8 +2,8 @@
 
 Phase 4 finds out why the network doesn't work, and fixes the common causes as reversible transactions. It has four parts:
 
-- **The diagnosis ladder** in `src/Agent.Core/Network`: plain C# that checks the network bottom-up and stops at the first broken layer. The model only explains the result and proposes the fix.
-- **Read-only MCP tools** and `agent network` commands that expose it.
+- **The diagnosis ladder** in `src/JumpBag.Core/Network`: plain C# that checks the network bottom-up and stops at the first broken layer. The model only explains the result and proposes the fix.
+- **Read-only MCP tools** and `jumpbag network` commands that expose it.
 - **The network pack** (`packs/network`): the fixes, each with its previous state saved for undo and, where a change could cut the connection, a dead-man's switch.
 - **The network playbook** (`skill/windows/playbooks/network.md`): when to use which tool, how to explain the results, and the rules for changing anything.
 
@@ -21,18 +21,18 @@ Phase 4 finds out why the network doesn't work, and fixes the common causes as r
 
 When a layer fails, the layers above it are skipped, except that cause and effect are kept apart: if DNS fails only because nothing past the router answers, DNS is "skipped" and the internet layer is the broken one. A router that ignores pings while traffic passes is a note, not a failure.
 
-Each failed layer carries suggested fixes as network-pack actions, with the exact command (`agent run network.dns.automatic adapter=Wi-Fi`).
+Each failed layer carries suggested fixes as network-pack actions, with the exact command (`jumpbag run network.dns.automatic adapter=Wi-Fi`).
 
 ## Tools and commands
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `diagnose_network` | `agent network diagnose [--deep] [--text]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks (as JSON, or readable text with `--text`) |
-| none | `agent network fix` | Diagnose, explain and fix step by step, asking before each change; works offline |
-| `benchmark_network` | `agent network benchmark [--speed] [--text] [--save N] [--compare N]` | Wi-Fi link and channel width, jitter and loss over 30 pings, route, DNS timing, adapter errors, optional speed and bufferbloat; ranked bottlenecks; before/after |
-| `get_wifi_details` | `agent network wifi [--no-scan] [--days N]` | The Wi-Fi link, access points per channel, congestion on yours, the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects with their reasons |
-| `get_network_connections` | `agent network connections [--top N]` | Connections and listening ports grouped by process (with the services inside svchost), busiest remote addresses, and traffic per adapter |
-| none | `agent network capture --consent [--seconds N]` | Packets and drops per network component, from Packet Monitor |
+| `diagnose_network` | `jumpbag network diagnose [--deep] [--text]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks (as JSON, or readable text with `--text`) |
+| none | `jumpbag network fix` | Diagnose, explain and fix step by step, asking before each change; works offline |
+| `benchmark_network` | `jumpbag network benchmark [--speed] [--text] [--save N] [--compare N]` | Wi-Fi link and channel width, jitter and loss over 30 pings, route, DNS timing, adapter errors, optional speed and bufferbloat; ranked bottlenecks; before/after |
+| `get_wifi_details` | `jumpbag network wifi [--no-scan] [--days N]` | The Wi-Fi link, access points per channel, congestion on yours, the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects with their reasons |
+| `get_network_connections` | `jumpbag network connections [--top N]` | Connections and listening ports grouped by process (with the services inside svchost), busiest remote addresses, and traffic per adapter |
+| none | `jumpbag network capture --consent [--seconds N]` | Packets and drops per network component, from Packet Monitor |
 
 The tools send test traffic (pings, DNS queries, one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses) and change nothing. A diagnosis takes about a second when the network works and up to six seconds when it doesn't.
 
@@ -40,7 +40,7 @@ Windows doesn't count bytes per process without tracing, so traffic is reported 
 
 ### When it works but is slow: the benchmark
 
-`benchmark_network` and `agent network benchmark` measure instead of diagnose, one step at a time so idle latency isn't measured under load:
+`benchmark_network` and `jumpbag network benchmark` measure instead of diagnose, one step at a time so idle latency isn't measured under load:
 
 | Step | Measures |
 | --- | --- |
@@ -51,26 +51,26 @@ Windows doesn't count bytes per process without tracing, so traffic is reported 
 | Adapter | Error and discard counters |
 | Speed (opt-in) | Download and upload against Cloudflare for about 8 seconds each with 4 connections, pinging throughout: speed, latency under load, and the bufferbloat grade (latency rise: under 5 ms A+, 30 A, 60 B, 200 C, 400 D, else F). Uses up to a few hundred MB |
 
-The result ends with bottlenecks ranked by impact, each saying whether this PC, the router or the provider can fix it, and how. `--save NAME` keeps a result in `%LOCALAPPDATA%\Agent\benchmarks`, and `--compare NAME` prints a before/after table in which changes within run-to-run noise (10%, or 1 ms, 2% or 1 Mbps) count as the same.
+The result ends with bottlenecks ranked by impact, each saying whether this PC, the router or the provider can fix it, and how. `--save NAME` keeps a result in `%LOCALAPPDATA%\JumpBag\benchmarks`, and `--compare NAME` prints a before/after table in which changes within run-to-run noise (10%, or 1 ms, 2% or 1 Mbps) count as the same.
 
 Windows doesn't report Wi-Fi noise, so signal-to-noise ratio can't be measured; signal strength and link rate stand in for it.
 
-### When the internet is down: `agent network fix`
+### When the internet is down: `jumpbag network fix`
 
-The coding agent runs in the cloud, so it can't help once the internet is down, which is exactly when network help is needed. `agent network fix` covers that case without a model:
+The coding agent runs in the cloud, so it can't help once the internet is down, which is exactly when network help is needed. `jumpbag network fix` covers that case without a model:
 
 1. It runs the diagnosis and prints one line per layer, with the findings for anything broken.
 2. It shows the suggested fix and its plan (what is saved, changed and checked), then asks. Auto-tier fixes take `y`; Confirm-tier fixes need `yes` typed out. With several fixes, the person picks one by number.
 3. It runs the fix through the same engine: state saved for undo, verified, and reverted by the dead-man's switch if the network stays broken.
 4. It diagnoses again, and repeats for the next broken layer, at most three fixes in a row.
 
-Nothing changes without an answer, so with no one at the keyboard (input closed) it only reports. `agent network diagnose --text` prints the same readable report without offering fixes.
+Nothing changes without an answer, so with no one at the keyboard (input closed) it only reports. `jumpbag network diagnose --text` prints the same readable report without offering fixes.
 
 The other way back is a phone hotspot or USB tethering, which gets the agent online so it can diagnose the real adapter.
 
 ### Packet capture needs consent
 
-`agent network capture` runs Packet Monitor (`pktmon`) in counters-only mode while the user reproduces the problem: it records how many packets each network component passed or dropped, and why. No packet contents are recorded, nothing is written to disk, and the monitor is always stopped afterwards. It is not an MCP tool: the user must agree first, and the command refuses to run without `--consent`. It needs administrator rights.
+`jumpbag network capture` runs Packet Monitor (`pktmon`) in counters-only mode while the user reproduces the problem: it records how many packets each network component passed or dropped, and why. No packet contents are recorded, nothing is written to disk, and the monitor is always stopped afterwards. It is not an MCP tool: the user must agree first, and the command refuses to run without `--consent`. It needs administrator rights.
 
 ## The network pack
 

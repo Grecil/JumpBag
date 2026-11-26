@@ -15,16 +15,16 @@ Thanks for helping. The most useful contributions are action packs: they are how
 - A Windows VM is strongly recommended for running pack tests that change system state.
 
 ```powershell
-dotnet build Agent.slnx
-dotnet test Agent.slnx
-dotnet run --project src/Agent.Cli -- pack validate packs
+dotnet build JumpBag.slnx
+dotnet test JumpBag.slnx
+dotnet run --project src/JumpBag.Cli -- pack validate packs
 Invoke-Pester -Path packs
 ```
 
 ## Pull requests
 
 - One pack or one core change per pull request.
-- CI must pass: build, unit tests, `agent pack validate`, and Pester tests on a fresh Windows VM.
+- CI must pass: build, unit tests, `jumpbag pack validate`, and Pester tests on a fresh Windows VM.
 - Describe what the change does on a real machine, and how you tested rollback.
 - Packs with any `confirm` action need two maintainer approvals. Changes to the Never list, the policy engine or the safety policy need a maintainer vote.
 - By contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).

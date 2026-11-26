@@ -9,7 +9,7 @@
     is given. Writes repair-result.json and repair.log to -Output and exits 0 when every step passed.
 #>
 param(
-    [Parameter(Mandatory)] [string] $Agent,
+    [Parameter(Mandatory)] [string] $JumpBag,
     [Parameter(Mandatory)] [string] $Packs,
     [Parameter(Mandatory)] [string] $Output,
     [switch] $IAmInADisposableVm
@@ -25,8 +25,8 @@ $journal = Join-Path $Output 'journal'
 $log = Join-Path $Output 'repair.log'
 function Log([string] $text) { $text | Tee-Object -FilePath $log -Append | Out-Host }
 
-function Invoke-Agent([string[]] $Arguments) {
-    $lines = & $Agent @Arguments --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
+function Invoke-JumpBag([string[]] $Arguments) {
+    $lines = & $JumpBag @Arguments --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
     $lines | ForEach-Object { Log "    $_" }
     return [pscustomobject]@{ Exit = $LASTEXITCODE; Lines = $lines }
 }
@@ -38,29 +38,29 @@ $cache = Join-Path $env:windir 'SoftwareDistribution'
 $backup = Join-Path $env:windir 'SoftwareDistribution.agent-backup'
 
 Log '== Status before'
-$before = (& $Agent repair-status) -join "`n" | ConvertFrom-Json
+$before = (& $JumpBag repair-status) -join "`n" | ConvertFrom-Json
 Log "   component store: $($before.componentStore); restart pending: $($before.restartPending)"
 $marker = Join-Path $cache 'agent-test-marker.txt'
 'kept by the old cache' | Set-Content -Path $marker
 
 Log '== Reset the Windows Update cache, then undo'
-$reset = Invoke-Agent @('run', 'repair.wu-cache.reset', '--yes', '--reason', 'repair test')
+$reset = Invoke-JumpBag @('run', 'repair.wu-cache.reset', '--yes', '--reason', 'repair test')
 $afterReset = (Test-Path $backup) -and (Test-Path $cache) -and -not (Test-Path $marker)
-$undo = Invoke-Agent @('undo', (Get-EntryId $reset), '--yes')
+$undo = Invoke-JumpBag @('undo', (Get-EntryId $reset), '--yes')
 $afterUndo = (Test-Path $marker) -and -not (Test-Path $backup)
 $results['wu-cache.reset'] = [ordered]@{ passed = $reset.Exit -eq 0 -and $afterReset -and $undo.Exit -eq 0 -and $afterUndo; reset = $reset.Exit; cacheSetAside = $afterReset; undo = $undo.Exit; oldCacheBack = $afterUndo }
 Log "   passed: $($results['wu-cache.reset'].passed)"
 
 Log '== SFC'
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$sfc = Invoke-Agent @('run', 'repair.sfc', '--yes', '--reason', 'repair test')
+$sfc = Invoke-JumpBag @('run', 'repair.sfc', '--yes', '--reason', 'repair test')
 $results['sfc'] = [ordered]@{ passed = $sfc.Exit -eq 0; exit = $sfc.Exit; minutes = [math]::Round($watch.Elapsed.TotalMinutes, 1) }
 Log "   passed: $($results['sfc'].passed) in $($results['sfc'].minutes) min"
 
 Log '== DISM RestoreHealth'
 $watch.Restart()
-$dism = Invoke-Agent @('run', 'repair.dism-restorehealth', '--yes', '--reason', 'repair test')
-$after = (& $Agent repair-status) -join "`n" | ConvertFrom-Json
+$dism = Invoke-JumpBag @('run', 'repair.dism-restorehealth', '--yes', '--reason', 'repair test')
+$after = (& $JumpBag repair-status) -join "`n" | ConvertFrom-Json
 $results['dism-restorehealth'] = [ordered]@{ passed = $dism.Exit -eq 0 -and $after.componentStore -eq 'healthy'; exit = $dism.Exit; componentStore = $after.componentStore; minutes = [math]::Round($watch.Elapsed.TotalMinutes, 1) }
 Log "   passed: $($results['dism-restorehealth'].passed) in $($results['dism-restorehealth'].minutes) min"
 

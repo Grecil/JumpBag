@@ -1,6 +1,6 @@
 # File sharing and Remote Desktop (phase 7)
 
-Phase 7's first half covers the most-viewed gap in the demand data ([demand.md](demand.md)): file sharing between PCs (378 views a day) and Remote Desktop (397). It has a read-only tool, `get_sharing_status` (`agent sharing`); the **sharing** pack; and the **sharing** playbook. Accounts, sign-in and permissions are the second half.
+Phase 7's first half covers the most-viewed gap in the demand data ([demand.md](demand.md)): file sharing between PCs (378 views a day) and Remote Desktop (397). It has a read-only tool, `get_sharing_status` (`jumpbag sharing`); the **sharing** pack; and the **sharing** playbook. Accounts, sign-in and permissions are the second half.
 
 ## get_sharing_status
 
@@ -36,7 +36,7 @@ SMB1 is never turned on. Guest logons and SMB signing are explained, not changed
 
 ## Accounts and sign-in
 
-`get_accounts` (`agent accounts`) lists:
+`get_accounts` (`jumpbag accounts`) lists:
 - local accounts: enabled, local, Microsoft or work account, administrator, password required, last sign-in;
 - whether the current user is an administrator and running elevated;
 - "only allow Windows Hello sign-in for Microsoft accounts" (why the PIN can't be removed) and the biometric service;
@@ -63,7 +63,7 @@ Live on 2026-11-25, with the user's go-ahead:
 
 ## Ownership and permissions
 
-`get_permissions path` (`agent permissions <path>`) shows an item's owner (flagged when it's an account this PC doesn't know), each permission rule with its rights in plain words (including the "for new items" rules Windows stores as generic bits), and whether your account can open it.
+`get_permissions path` (`jumpbag permissions <path>`) shows an item's owner (flagged when it's an account this PC doesn't know), each permission rule with its rights in plain words (including the "for new items" rules Windows stores as generic bits), and whether your account can open it.
 
 `permissions.ownership.take path` (Confirm, admin) makes the signed-in account the owner of a folder tree or file and grants it full control, using icacls. Before that, the engine's `Get-ItemSecurity` saves every item's owner and permissions as SDDL. Undo writes them back with `Set-ItemSecurity`, which enables the restore privilege for the call. That privilege is needed because owners from another PC can't be named, and icacls refuses to set them ("No mapping between account names and security IDs"). Parents are restored before children, so inherited permissions come out identical.
 

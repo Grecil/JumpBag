@@ -2,7 +2,7 @@
 
 BeforeAll {
     . "$PSScriptRoot/../actions/registry.ps1"
-    $Key = 'HKCU:\Software\AgentPlaceholder\RegistryPackTest'
+    $Key = 'HKCU:\Software\JumpBagPlaceholder\RegistryPackTest'
 }
 
 Describe 'registry values' {

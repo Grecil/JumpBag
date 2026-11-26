@@ -1,13 +1,13 @@
-# Agent (working name)
+# JumpBag
 
 **Let your AI agent fix Windows without giving it admin.**
 
-It finds out why something broke and fixes it with undo. The agent reads the facts through read-only tools and changes things only through typed actions that save an undo first. With the agent service installed, you approve each change that needs admin rights, and each Confirm-tier change, in a Windows dialog the agent can't click.
+It finds out why something broke and fixes it with undo. The agent reads the facts through read-only tools and changes things only through typed actions that save an undo first. With the JumpBag service installed, you approve each change that needs admin rights, and each Confirm-tier change, in a Windows dialog the agent can't click.
 
 It's built for developers on Windows who use AI coding agents (WSL, PATH, CUDA, Docker, networking), and for the person who fixes friends' and family's PCs.
 
 - **Facts, not guesses.** 35 read-only tools that explain causes, not just list data: why the camera is blocked, which driver is behind a blue screen, which copy of python shadows the one you installed, which layer of the network is broken.
-- **"What changed since it last worked?"** `agent watcher scan` replays the last 30 days of event logs through the watcher's rules on a fresh install, with no service needed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors, new drivers and updates.
+- **"What changed since it last worked?"** `jumpbag watcher scan` replays the last 30 days of event logs through the watcher's rules on a fresh install, with no service needed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors, new drivers and updates.
 - **Undo, with approval the model can't give itself.** Every change runs as a transaction with a journal entry, rolls back on its own when a check fails, and has a dead-man's switch where it could cut the network. Reversible by default: the 14 irreversible actions (of 100) say so and need approval. Each reversible action with a test case was applied and undone for real in Windows Sandbox ([numbers](#how-changes-stay-safe)).
 
 ## Install
@@ -18,9 +18,9 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) until signed r
 ./skill/install.ps1
 ```
 
-Start a new Claude Code session and ask "why is my PC slow?" or "what changed since last week?". Other MCP clients can use the server too: point them at `agent-mcp.exe` (the installer prints where it is).
+Start a new Claude Code session and ask "why is my PC slow?" or "what changed since last week?". Other MCP clients can use the server too: point them at `jumpbag-mcp.exe` (the installer prints where it is).
 
-To let the agent make admin changes without running it elevated, install the machine copy and the agent service from an elevated prompt:
+To let the agent make admin changes without running it elevated, install the machine copy and the JumpBag service from an elevated prompt:
 
 ```powershell
 ./skill/install.ps1 -Machine -Service
@@ -32,14 +32,14 @@ Each line names the read-only tool that finds the cause and the actions that fix
 
 | Symptom | Finds the cause | Fixes it |
 | --- | --- | --- |
-| **No internet** | `diagnose_network` (adapter, Wi-Fi, IP, router, DNS, internet, proxy, VPN, firewall; stops at the first broken layer), `get_wifi_details`, `benchmark_network` | `network.dns.*`, `network.proxy.disable`, `network.proxy.winhttp-reset`, `network.ip.automatic`, `network.adapter.restart`, `network.firewall.block-rule.disable`; `agent network fix` works without the model |
-| **WSL won't start** | `get_wsl_status` (firmware virtualization, hypervisor, features, distro disks, `.wslconfig` mistakes, VirtualBox and VMware clashes), `agent wsl --error <code>` | `wsl.config.set`, `wsl.config.reset`, `wsl.feature.set`, `wsl.default.set`, `wsl.distro.move`, `wsl.shutdown`, `wsl.update` |
+| **No internet** | `diagnose_network` (adapter, Wi-Fi, IP, router, DNS, internet, proxy, VPN, firewall; stops at the first broken layer), `get_wifi_details`, `benchmark_network` | `network.dns.*`, `network.proxy.disable`, `network.proxy.winhttp-reset`, `network.ip.automatic`, `network.adapter.restart`, `network.firewall.block-rule.disable`; `jumpbag network fix` works without the model |
+| **WSL won't start** | `get_wsl_status` (firmware virtualization, hypervisor, features, distro disks, `.wslconfig` mistakes, VirtualBox and VMware clashes), `jumpbag wsl --error <code>` | `wsl.config.set`, `wsl.config.reset`, `wsl.feature.set`, `wsl.default.set`, `wsl.distro.move`, `wsl.shutdown`, `wsl.update` |
 | **Blue screens** | `get_crash_history` (bug check explained, triage dump analysis naming the driver, live kernel reports, power loss told apart), `get_hardware_health` | `drivers.rollback`, `drivers.rollback-display`, `drivers.rollback-network` |
 | **Slow boot or slow PC** | `get_boot_performance`, `get_activity`, `get_memory_usage`, `get_kernel_memory` (pool leaks and the driver behind them), `get_startup_items`, `get_power_status` | `startup.*-item.disable`, `services.start-type.set`, `power.plan.set` |
 | **Disk full** | `get_disk_usage` | `storage.temp.clear`, `storage.recycle-bin.empty`, `storage.dev-cache.clear`, `storage.disk-cleanup.run`, `storage.storage-sense.enable`, `power.hibernation.disable` |
-| **Devices and drivers** | `get_devices` (problem codes explained, driver ages, older versions on the PC) | `drivers.backup`, `drivers.rollback*`; `agent drivers fix` works without the model |
+| **Devices and drivers** | `get_devices` (problem codes explained, driver ages, older versions on the PC) | `drivers.backup`, `drivers.rollback*`; `jumpbag drivers fix` works without the model |
 | **Sound, displays, cameras, Bluetooth, printers** | `get_audio_devices`, `get_displays`, `get_camera`, `get_bluetooth`, `get_printers` | `audio.default.set`, `display.refresh-rate.set`, `display.hdr.set`, `printers.default.set`, `printers.queue.clear` |
-| **Windows Update and repair** | `get_repair_status` (component store, SFC results, pending restarts, failed updates with codes explained, boot partitions and WinRE) | `repair.dism-restorehealth`, `repair.sfc`, `repair.wu-cache.reset`, `updates.*`; `agent repair fix` works without the model |
+| **Windows Update and repair** | `get_repair_status` (component store, SFC results, pending restarts, failed updates with codes explained, boot partitions and WinRE) | `repair.dism-restorehealth`, `repair.sfc`, `repair.wu-cache.reset`, `updates.*`; `jumpbag repair fix` works without the model |
 | **Sharing and Remote Desktop** | `get_sharing_status` (firewall profiles and rules, SMB signing and guest access, Remote Desktop) | `sharing.network-profile.set`, `sharing.discovery.enable`, `sharing.file-sharing.enable`, `sharing.rdp.enable`, `sharing.rdp.disable` |
 | **Accounts and "Access denied"** | `get_accounts`, `get_permissions`, `get_policies` (which policy or MDM greys a setting out) | `accounts.admin.grant`, `accounts.admin.revoke`, `accounts.hello-only.disable`, `permissions.ownership.take` |
 | **Developer setup** | `get_dev_environment` (every PATH entry, which tool copy runs and what it hides, CUDA on Windows and in WSL, long paths, Dev Drive), `get_network_connections` (who holds a port), `diagnose_network` (reserved port ranges) | `dev.path.*`, `dev.long-paths.enable`, `dev.developer-mode.enable` |
@@ -51,7 +51,7 @@ Each line names the read-only tool that finds the cause and the actions that fix
 
 - **No admin shell.** The model never gets one. Changes are typed actions from action packs; their scripts are checked against the commands they declare and run in PowerShell's ConstrainedLanguage mode. A Never list of operations no pack may perform is checked in CI.
 - **Transactions.** Each action checks its preconditions, saves what it will change, applies, verifies, and either commits or rolls back, with the rollback itself verified. A failed rollback stops all further changes until you clear it.
-- **A journal entry before every change**, so `agent undo` works later, and a **dead-man's switch** that reverts network and display changes if the PC stops answering, even if the agent dies.
+- **A journal entry before every change**, so `jumpbag undo` works later, and a **dead-man's switch** that reverts network and display changes if the PC stops answering, even if the agent dies.
 - **Approval the model can't give itself.** With the service installed, admin and Confirm-tier changes wait for a Yes in a Windows dialog on your desktop. Standard accounts can't approve admin changes, as with UAC.
 - **Proved by round trips.** Every reversible action with a test case is applied for real and undone in Windows Sandbox, and the undo must put back exactly what was saved: 66 passed, 0 failed, 3 correctly refused where they don't apply, and 31 skipped with a stated reason (irreversible, or needing real hardware, a second account or WSL). The run found 4 bugs that unit tests missed.
 
@@ -70,11 +70,11 @@ Tweak packs for settings people change all the time, with the same undo:
 
 ## The watcher
 
-`agent watcher scan` needs nothing installed beyond the CLI. To keep watching, `./skill/install.ps1 -Service` adds the `AgentWatcher` service: event log subscriptions, no polling, and it only writes findings. An optional tray icon (`-Tray`) shows new findings. See [the watcher guide](docs/watcher.md).
+`jumpbag watcher scan` needs nothing installed beyond the CLI. To keep watching, `./skill/install.ps1 -Service` adds the `JumpBag` service: event log subscriptions, no polling, and it only writes findings. An optional tray icon (`-Tray`) shows new findings. See [the watcher guide](docs/watcher.md).
 
 ## Roadmap
 
-1. Signed releases for x64 and ARM64, a winget package, and `agent setup` for Claude Code, Claude Desktop, Cursor, VS Code and Codex.
+1. Signed releases for x64 and ARM64, a winget package, and `jumpbag setup` for Claude Code, Claude Desktop, Cursor, VS Code and Codex.
 2. Two general read-only tools for the long tail: `query_registry` and `query_cim`.
 3. A broken-PC scenario suite: faults planted in Windows Sandbox, and a check that the right tool names the cause and the right fix.
 
@@ -85,9 +85,9 @@ How the project got here, phase by phase: [CHANGELOG.md](CHANGELOG.md).
 ## Build and test
 
 ```powershell
-dotnet build Agent.slnx
-dotnet test Agent.slnx
-dotnet run --project src/Agent.Cli -- pack validate packs
+dotnet build JumpBag.slnx
+dotnet test JumpBag.slnx
+dotnet run --project src/JumpBag.Cli -- pack validate packs
 ```
 
 Pack tests need PowerShell 7 and Pester 5 (`Invoke-Pester -Path packs`). Round trips run in Windows Sandbox with `tests/sandbox/Invoke-RoundTrips.ps1`.

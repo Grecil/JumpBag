@@ -1,4 +1,4 @@
-# Run for real, then undone, on a disposable machine (Windows Sandbox or CI): agent pack roundtrip.
+# Run for real, then undone, on a disposable machine (Windows Sandbox or CI): jumpbag pack roundtrip.
 # Actions without required parameters run on their own. For the others, give parameters here, or a skip
 # with the reason the action can't run on a disposable machine (it needs hardware, accounts, WSL...).
 # Placeholders: {adapter} (the connected network adapter), {scratch} (an empty folder), {profile}.

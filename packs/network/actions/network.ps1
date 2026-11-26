@@ -1,4 +1,4 @@
-# Network: the fixes suggested by the network diagnosis (agent network diagnose).
+# Network: the fixes suggested by the network diagnosis (jumpbag network diagnose).
 # These functions run in a ConstrainedLanguage runspace and may call only the commands their
 # action lists. Rollback functions receive the state their action captured as -Captured.
 

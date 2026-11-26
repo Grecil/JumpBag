@@ -1,6 +1,6 @@
 # Everyday settings
 
-Single settings people often ask about, shipped beside the phases ([demand.md](demand.md)): Windows restarting on its own for updates, the time zone and clock, keyboard layouts and the Print Screen key. There's one read-only tool, `get_everyday_settings` (`agent settings`), three packs (**updates**, **time**, **keyboard**) and the **settings** playbook.
+Single settings people often ask about, shipped beside the phases ([demand.md](demand.md)): Windows restarting on its own for updates, the time zone and clock, keyboard layouts and the Print Screen key. There's one read-only tool, `get_everyday_settings` (`jumpbag settings`), three packs (**updates**, **time**, **keyboard**) and the **settings** playbook.
 
 ## get_everyday_settings
 
@@ -10,7 +10,7 @@ Single settings people often ask about, shipped beside the phases ([demand.md](d
 | `time` | Time zone id, name and UTC offset; "Set time zone automatically" (the tzautoupdate service) and the location access it needs; "Set time automatically" and the time server |
 | `keyboard` | Whether Print Screen opens the Snipping Tool (and whether that is Windows' default or was set); each language in preference order with its keyboards, by id and name |
 
-`find_layout="..."` (`agent settings --find-layout dvorak`) searches the keyboard layouts Windows has (HKLM\...\Keyboard Layouts) and returns ids ready for `keyboard.layout.add`.
+`find_layout="..."` (`jumpbag settings --find-layout dvorak`) searches the keyboard layouts Windows has (HKLM\...\Keyboard Layouts) and returns ids ready for `keyboard.layout.add`.
 
 ## The packs
 

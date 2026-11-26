@@ -2,24 +2,24 @@ cases:
   - action: startup.user-item.disable
     with:
       - action: registry.user-value.set
-        params: { path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', name: AgentRoundTrip, type: String, value: notepad.exe }
-    params: { name: AgentRoundTrip, list: Run }
+        params: { path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', name: JumpBagRoundTrip, type: String, value: notepad.exe }
+    params: { name: JumpBagRoundTrip, list: Run }
   - action: startup.user-item.enable
     with:
       - action: registry.user-value.set
-        params: { path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', name: AgentRoundTrip, type: String, value: notepad.exe }
+        params: { path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', name: JumpBagRoundTrip, type: String, value: notepad.exe }
       - action: startup.user-item.disable
-        params: { name: AgentRoundTrip, list: Run }
-    params: { name: AgentRoundTrip, list: Run }
+        params: { name: JumpBagRoundTrip, list: Run }
+    params: { name: JumpBagRoundTrip, list: Run }
   - action: startup.machine-item.disable
     with:
       - action: registry.machine-value.set
-        params: { path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', name: AgentRoundTrip, type: String, value: notepad.exe }
-    params: { name: AgentRoundTrip, list: Run }
+        params: { path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', name: JumpBagRoundTrip, type: String, value: notepad.exe }
+    params: { name: JumpBagRoundTrip, list: Run }
   - action: startup.machine-item.enable
     with:
       - action: registry.machine-value.set
-        params: { path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', name: AgentRoundTrip, type: String, value: notepad.exe }
+        params: { path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', name: JumpBagRoundTrip, type: String, value: notepad.exe }
       - action: startup.machine-item.disable
-        params: { name: AgentRoundTrip, list: Run }
-    params: { name: AgentRoundTrip, list: Run }
+        params: { name: JumpBagRoundTrip, list: Run }
+    params: { name: JumpBagRoundTrip, list: Run }

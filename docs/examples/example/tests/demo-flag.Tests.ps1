@@ -4,7 +4,7 @@
 BeforeAll {
     . "$PSScriptRoot/../actions/demo-flag.ps1"
 
-    $KeyPath = 'HKCU:\Software\AgentPlaceholder\Demo'
+    $KeyPath = 'HKCU:\Software\JumpBagPlaceholder\Demo'
 
     # Stands in for the engine's registry_value capture provider until phase 2.
     function Get-DemoCapture {

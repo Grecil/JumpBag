@@ -4,9 +4,9 @@
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `get_displays` | `agent displays` | Active displays (QueryDisplayConfig and EnumDisplaySettings): name, connection, resolution and native resolution, refresh rate and the rates available at this resolution, scaling, HDR support and state |
-| `get_audio_devices` | `agent audio` | Playback and recording endpoints (MMDevice API) with state, the default device for apps, and the default for calls |
-| `get_printers` | `agent printers` | Printers with status, the default and whether Windows manages it, queued and stuck jobs (document names aren't collected), the spooler |
+| `get_displays` | `jumpbag displays` | Active displays (QueryDisplayConfig and EnumDisplaySettings): name, connection, resolution and native resolution, refresh rate and the rates available at this resolution, scaling, HDR support and state |
+| `get_audio_devices` | `jumpbag audio` | Playback and recording endpoints (MMDevice API) with state, the default device for apps, and the default for calls |
+| `get_printers` | `jumpbag printers` | Printers with status, the default and whether Windows manages it, queued and stuck jobs (document names aren't collected), the spooler |
 
 ## Changes
 

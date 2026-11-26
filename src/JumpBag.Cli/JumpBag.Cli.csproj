@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>jumpbag</AssemblyName>
+    <RootNamespace>JumpBag.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JumpBag.Core\JumpBag.Core.csproj" />
+    <ProjectReference Include="..\JumpBag.Engine\JumpBag.Engine.csproj" />
+  </ItemGroup>
+
+</Project>

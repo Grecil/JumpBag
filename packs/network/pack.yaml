@@ -2,7 +2,7 @@ name: network
 version: 0.1.0
 title: Network fixes
 description: >-
-  The fixes the network diagnosis suggests (agent network diagnose): clear the DNS cache,
+  The fixes the network diagnosis suggests (jumpbag network diagnose): clear the DNS cache,
   change or reset DNS servers, turn off a broken proxy, switch an adapter back to automatic
   addresses, reconnect an adapter, and turn off a firewall block rule. Each saves the current
   setting for undo, and changes that could cut the connection have a dead-man's switch that

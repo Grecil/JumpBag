@@ -6,9 +6,9 @@ Phase 5 finds out whether Windows needs repair, why it crashes, and which driver
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `get_repair_status` | `agent repair-status` | Component store health (DISM's quick check, through the DISM API because `dism.exe` prints in the display language; needs administrator rights), system files SFC repaired or couldn't repair (from the CBS log, which is always English), pending restarts and why, the Windows Update services, failed updates with each error code explained, the download cache size |
-| `get_crash_history` | `agent crashes [--days N]` | Blue screens and unexpected shutdowns from the event log (a real blue screen, power loss, a shutdown while asleep or hibernating, a held power button), crash dumps and live kernel reports with the bug check read from each dump's header, and whether a kernel debugger is installed |
-| `get_devices` | `agent devices [--windows-update]` | Problem devices with Device Manager's code explained; for graphics, network, audio, Bluetooth, storage, camera and USB devices and anything with a non-Microsoft driver: the installed driver and its age, older versions still on the PC and the one Windows would fall back to, newer versions on disk but not in use; optionally Windows Update's driver offers |
+| `get_repair_status` | `jumpbag repair-status` | Component store health (DISM's quick check, through the DISM API because `dism.exe` prints in the display language; needs administrator rights), system files SFC repaired or couldn't repair (from the CBS log, which is always English), pending restarts and why, the Windows Update services, failed updates with each error code explained, the download cache size |
+| `get_crash_history` | `jumpbag crashes [--days N]` | Blue screens and unexpected shutdowns from the event log (a real blue screen, power loss, a shutdown while asleep or hibernating, a held power button), crash dumps and live kernel reports with the bug check read from each dump's header, and whether a kernel debugger is installed |
+| `get_devices` | `jumpbag devices [--windows-update]` | Problem devices with Device Manager's code explained; for graphics, network, audio, Bluetooth, storage, camera and USB devices and anything with a non-Microsoft driver: the installed driver and its age, older versions still on the PC and the one Windows would fall back to, newer versions on disk but not in use; optionally Windows Update's driver offers |
 
 Device instance IDs are left out of `get_devices`: they can contain serial numbers.
 
@@ -30,12 +30,12 @@ DISM and SFC only replace damaged files with good copies, so they are marked irr
 
 | Action | Tier | Devices | Dead-man's switch |
 | --- | --- | --- | --- |
-| `drivers.backup` | Auto + undo | Every non-Microsoft driver, to `%ProgramData%\Agent\driver-backups\all-<date>` | none |
+| `drivers.backup` | Auto + undo | Every non-Microsoft driver, to `%ProgramData%\JumpBag\driver-backups\all-<date>` | none |
 | `drivers.rollback` | Confirm, undo | Audio, camera, Bluetooth, scanner, fingerprint, printer | none |
 | `drivers.rollback-network` | Confirm, undo | Wi-Fi and Ethernet | `gateway_reachable`, 90 s |
 | `drivers.rollback-display` | Confirm, undo | Graphics | `display_active`, 60 s |
 
-A rollback works like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\Agent\driver-backups\<device>\<version>`, removed with `pnputil /delete-driver /uninstall`, and Windows installs the best remaining version. Undo reinstalls the export. The device is named as `get_devices` shows it, and found through pnputil's `/enum-devices /drivers` XML. Windows 11 24H2 and later write it; on older versions (Windows 10, Windows 11 before 24H2) the engine rebuilds the same XML from WMI and the INF files each driver package keeps in `%SystemRoot%\INF` (`Get-DriverInventory`), with approximate ranks (hardware ID matches before compatible ID matches). A test on a 24H2+ PC checks the rebuild agrees with pnputil's own list.
+A rollback works like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\JumpBag\driver-backups\<device>\<version>`, removed with `pnputil /delete-driver /uninstall`, and Windows installs the best remaining version. Undo reinstalls the export. The device is named as `get_devices` shows it, and found through pnputil's `/enum-devices /drivers` XML. Windows 11 24H2 and later write it; on older versions (Windows 10, Windows 11 before 24H2) the engine rebuilds the same XML from WMI and the INF files each driver package keeps in `%SystemRoot%\INF` (`Get-DriverInventory`), with approximate ranks (hardware ID matches before compatible ID matches). A test on a 24H2+ PC checks the rebuild agrees with pnputil's own list.
 
 Refused: Windows' own drivers, devices with no other driver on the PC, graphics whose only fallback is the basic display driver, and storage controllers, USB controllers and input devices, where a bad driver can stop Windows from booting or leave no keyboard.
 

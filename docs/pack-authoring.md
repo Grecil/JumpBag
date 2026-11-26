@@ -63,7 +63,7 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `capture` | `audio_defaults`, `display_mode`, `dns_servers`, `registry_value`, `service_state`, `windows_feature`, `wsl_config`, `wsl_distro`, `script` |
 | `verify` | `audio_default_is`, `component_store_healthy`, `display_active`, `display_confirmed`, `display_mode_is`, `dns_answers`, `dns_servers_equal`, `file_absent`, `file_exists`, `gateway_reachable`, `internet_reachable`, `recycle_bin_empty`, `registry_value_absent`, `registry_value_equals`, `resolve`, `service_state_is`, `windows_feature_is`, `wsl_config_is`, `script` |
 
-The names are reserved in phase 0 and implemented as phases need them; `agent pack validate` reports any that a pack uses before they exist. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
+The names are reserved in phase 0 and implemented as phases need them; `jumpbag pack validate` reports any that a pack uses before they exist. Prefer a built-in over `script`: built-ins are reviewed once and shared by every pack.
 
 For network changes: `dns_servers` captures the DNS servers fixed on an adapter (`adapter: $adapter`; an empty list means automatic), `dns_servers_equal` checks them (`servers: []` for automatic), and `dns_answers` passes when a DNS server in use answers a query sent to it directly, so Windows' cache can't hide a broken server.
 
@@ -99,12 +99,12 @@ params:
     max_length: 64
 capture:
   - registry_value:
-      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      path: 'HKCU:\Software\JumpBagPlaceholder\Demo'
       name: Flag
 apply: demo-flag.ps1#Apply
 verify:
   - registry_value_equals:
-      path: 'HKCU:\Software\AgentPlaceholder\Demo'
+      path: 'HKCU:\Software\JumpBagPlaceholder\Demo'
       name: Flag
       value: $value
 rollback: demo-flag.ps1#Rollback
@@ -132,7 +132,7 @@ set_registry:
     value: '0'
 ```
 
-The core saves every value first, writes them, checks each one reads back, and on failure or `agent undo` puts them back (removing keys the tweak created). Protected keys are refused when the pack is validated and again at every write. No `commands`, `apply`, `capture`, `verify` or `rollback` keys: the core does all of it. Values use the same formats as the registry pack (decimal numbers, `a,b` lists, `3,0,0` bytes, `(default)` for a key's default value). Quote numbers so YAML keeps them as text.
+The core saves every value first, writes them, checks each one reads back, and on failure or `jumpbag undo` puts them back (removing keys the tweak created). Protected keys are refused when the pack is validated and again at every write. No `commands`, `apply`, `capture`, `verify` or `rollback` keys: the core does all of it. Values use the same formats as the registry pack (decimal numbers, `a,b` lists, `3,0,0` bytes, `(default)` for a key's default value). Quote numbers so YAML keeps them as text.
 
 ## Script contract
 
@@ -146,21 +146,21 @@ The core saves every value first, writes them, checks each one reads back, and o
 
 ## How the engine runs an action
 
-`agent run <action> name=value` runs these steps in order. `agent plan` shows them without changing anything.
+`jumpbag run <action> name=value` runs these steps in order. `jumpbag plan` shows them without changing anything.
 
-1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved. With the agent service running, approval is a Yes in a Windows dialog at the desktop, and a non-elevated `agent run` hands actions with `elevation: required` to the service, which asks and then runs them as SYSTEM. An action that works on the signed-in person's own profile, apps or WSL can't run as SYSTEM: declare `runs_as_user: true`, and it runs only from that person's elevated terminal. Without the service, approval is `--yes`.
+1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved. With the JumpBag service running, approval is a Yes in a Windows dialog at the desktop, and a non-elevated `jumpbag run` hands actions with `elevation: required` to the service, which asks and then runs them as SYSTEM. An action that works on the signed-in person's own profile, apps or WSL can't run as SYSTEM: declare `runs_as_user: true`, and it runs only from that person's elevated terminal. Without the service, approval is `--yes`.
 2. **Preconditions.** If any fails, stop. Nothing has changed.
 3. **Capture** the current state. If that fails, stop. Nothing has changed.
 4. **Restore point** (Confirm tier only): the engine asks Windows for a System Restore point and records the result. It is skipped, never blocking, when the process isn't elevated, System Protection is off, or Windows' one-per-24-hours limit applies.
 5. **Journal** the entry (outcome `applying`) before touching anything, so an interrupted change can still be found and undone.
 6. **Apply.** If it throws, roll back.
 7. **Verify.** If any check fails, roll back.
-8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated from the machine install, a one-off SYSTEM scheduled task (`\Agent\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `agent.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `agent journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session. Tested live on 2026-11-25: `network.dns.servers.set` on Wi-Fi with its current servers, `agent.exe` killed 6 seconds into the window; the SYSTEM task ran a minute after the window, DNS answered, the change was kept with "finished by the backstop" in the journal, and the task removed itself; undo then put the adapter back on automatic DNS. The same run found the machine install's files owned by the user account (a build server without admin rights wrote them); the elevated CLI refused to run until the installer gave them to Administrators.
+8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated from the machine install, a one-off SYSTEM scheduled task (`\JumpBag\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `jumpbag.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session. Tested live on 2026-11-25: `network.dns.servers.set` on Wi-Fi with its current servers, `jumpbag.exe` killed 6 seconds into the window; the SYSTEM task ran a minute after the window, DNS answered, the change was kept with "finished by the backstop" in the journal, and the task removed itself; undo then put the adapter back on automatic DNS. The same run found the machine install's files owned by the user account (a build server without admin rights wrote them); the elevated CLI refused to run until the installer gave them to Administrators.
 9. **Commit.**
 
-A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `agent safety-stop clear`.
+A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `jumpbag safety-stop clear`.
 
-`agent undo <entry>` runs the same rollback-and-compare later, from the journal. Each change can be undone once.
+`jumpbag undo <entry>` runs the same rollback-and-compare later, from the journal. Each change can be undone once.
 
 Undo refuses while a later change, still in effect, saved state covering the same thing, because writing the older saved state back would throw that later change away. Two changes cover the same thing when they captured the same registry value (by path and name, whichever actions they come from), the same other capture with the same arguments, or the same script capture function with the same values for the parameters that function takes. So give a script capture function the parameters that name its target (a folder path, an account), and share one capture function between actions that change the same thing. The refusal names the later change; undo it first.
 
@@ -168,11 +168,11 @@ A script capture of many files can return `compare = 'by-path'` with an `items` 
 
 Undo also treats the journal as data: protected registry keys are refused, a declarative tweak restores only the values its manifest writes, and the action's `registry_write_allowed` and `service_change_allowed` preconditions run again on the saved parameters.
 
-Only one change runs at a time; a second `agent run` waits for nothing and is refused while another is in progress. If the process dies mid-change (a crash, a power cut, a killed window), its entry is left at `applying`. The next `agent run`, `agent undo` or `agent journal` marks it **interrupted**, and new changes are refused until a person either undoes it (`agent undo <entry>`) or reviews it and keeps the state it left (`agent journal resolve <entry>`).
+Only one change runs at a time; a second `jumpbag run` waits for nothing and is refused while another is in progress. If the process dies mid-change (a crash, a power cut, a killed window), its entry is left at `applying`. The next `jumpbag run`, `jumpbag undo` or `jumpbag journal` marks it **interrupted**, and new changes are refused until a person either undoes it (`jumpbag undo <entry>`) or reviews it and keeps the state it left (`jumpbag journal resolve <entry>`).
 
-The journal is one JSON file per change in `%LOCALAPPDATA%\Agent\journal` (override with `--journal` or `AGENT_JOURNAL`). `agent journal` lists changes; `agent journal <entry>` shows every step.
+The journal is one JSON file per change in `%LOCALAPPDATA%\JumpBag\journal` (override with `--journal` or `JUMPBAG_JOURNAL`). `jumpbag journal` lists changes; `jumpbag journal <entry>` shows every step.
 
-Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (refuses the [protected registry list](SAFETY.md#protected-registry-keys); `hive: HKCU` also limits writes to one hive), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `agent plan` report "not implemented yet".
+Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (refuses the [protected registry list](SAFETY.md#protected-registry-keys); `hive: HKCU` also limits writes to one hive), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
 
 The command check follows only the code an action can reach: top-level statements, its entry function, and the functions that one calls. Several actions can share one script file, each with its own `commands` list.
 
@@ -180,15 +180,15 @@ Any action that writes a registry path taken from a parameter must start with a 
 
 ## Tests
 
-**Round trips (required).** Every reversible action is run for real, then undone, on a disposable machine: `agent pack roundtrip packs` must see it commit (its own `verify` checks pass) and its undo must put back exactly the state captured before. Actions without required parameters run as they are. For the others, `tests/roundtrip.yaml` gives parameters, or says why the action can't run on a disposable machine:
+**Round trips (required).** Every reversible action is run for real, then undone, on a disposable machine: `jumpbag pack roundtrip packs` must see it commit (its own `verify` checks pass) and its undo must put back exactly the state captured before. Actions without required parameters run as they are. For the others, `tests/roundtrip.yaml` gives parameters, or says why the action can't run on a disposable machine:
 
 ```yaml
 cases:
   - action: registry.user-value.delete
     with:                       # run first, undone afterwards: something to delete
       - action: registry.user-value.set
-        params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe, type: String, value: kept }
-    params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe }
+        params: { path: 'HKCU:\Software\JumpBagRoundTrip', name: Probe, type: String, value: kept }
+    params: { path: 'HKCU:\Software\JumpBagRoundTrip', name: Probe }
   - action: network.dns.servers.set
     params: { adapter: '{adapter}', servers: '1.1.1.1,8.8.8.8' }   # {adapter}, {scratch}, {profile}
 skip:
@@ -196,16 +196,16 @@ skip:
     reason: needs a device with an earlier driver in the driver store
 ```
 
-`agent pack validate` fails a pack whose reversible action needs parameters and has neither a case nor a skip. Each round trip ends passed, failed, or not applicable (the plan or a precondition says it can't run there, such as no GPU for GPU scheduling); only failures fail the run. Irreversible actions aren't round-tripped.
+`jumpbag pack validate` fails a pack whose reversible action needs parameters and has neither a case nor a skip. Each round trip ends passed, failed, or not applicable (the plan or a precondition says it can't run there, such as no GPU for GPU scheduling); only failures fail the run. Irreversible actions aren't round-tripped.
 
-`agent pack roundtrip` refuses to run on a real PC: every path needs a virtual machine (the hardware model says so, which environment variables can't fake). Within that, it runs in Windows Sandbox (its user and its container service), on a GitHub-hosted runner (CI has a job for it, not yet run), or in a virtual machine marked with `AGENT_DISPOSABLE_VM=1`. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
+`jumpbag pack roundtrip` refuses to run on a real PC: every path needs a virtual machine (the hardware model says so, which environment variables can't fake). Within that, it runs in Windows Sandbox (its user and its container service), on a GitHub-hosted runner (CI has a job for it, not yet run), or in a virtual machine marked with `JUMPBAG_DISPOSABLE_VM=1`. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
 
 **Pester (for script packs).** Packs with scripts also keep Pester 5 tests in `tests/` for their helper functions: parsing, validation, the pieces that are hard to reach through a whole action.
 
 ## Check your pack
 
 ```powershell
-dotnet run --project src/Agent.Cli -- pack validate packs/<name>
+dotnet run --project src/JumpBag.Cli -- pack validate packs/<name>
 Invoke-Pester -Path packs/<name>
 ./tests/sandbox/Invoke-RoundTrips.ps1 -Pack <name> -DisableAppControlInSandbox   # runs its actions for real in Windows Sandbox
 ```

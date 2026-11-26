@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="System.Management" />
+    <PackageReference Include="System.Diagnostics.EventLog" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="JumpBag.Core.Tests" />
+    <InternalsVisibleTo Include="JumpBag.Engine" />
+  </ItemGroup>
+
+</Project>

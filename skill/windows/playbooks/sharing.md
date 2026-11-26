@@ -5,7 +5,7 @@
 ## Rules
 
 - **Look first:** `get_sharing_status`. It's read-only and shows network profiles, which firewall rule groups are on and for which profile, the sharing services, shares, mapped drives, SMB signing and guest settings, SMB1 and Remote Desktop. Network names aren't collected.
-- **Changes go through the sharing pack.** Each one saves the previous firewall rules and settings, so `agent undo` restores them:
+- **Changes go through the sharing pack.** Each one saves the previous firewall rules and settings, so `jumpbag undo` restores them:
   - `sharing.network-profile.set adapter="<name>" category=Private|Public` (Confirm). Only make a network Private when the user owns or trusts it.
   - `sharing.discovery.enable`, `sharing.file-sharing.enable` (Confirm): firewall rules for **Private networks only**, never Public.
   - `sharing.rdp.enable` (Confirm): Network Level Authentication on, and firewall open for Private and Domain only. `sharing.rdp.disable` (Auto + undo) refuses inside an RDP session.

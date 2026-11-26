@@ -6,7 +6,7 @@
 2. **Saves** the current value, its type, and whether the key existed.
 3. **Writes** the value, creating the key if needed.
 4. **Verifies** that the value now reads back as requested. If not, it rolls back.
-5. **Journals** the change. `agent undo <entry>` restores the saved value and type, or removes the value or the key it created, and then checks the result.
+5. **Journals** the change. `jumpbag undo <entry>` restores the saved value and type, or removes the value or the key it created, and then checks the result.
 
 ## Commands
 
@@ -15,21 +15,21 @@
 reg query "HKCU\Control Panel\Mouse"
 
 # See the plan: validates everything, changes nothing
-agent plan registry.user-value.set "path=HKCU:\Control Panel\Mouse" name=MouseSpeed type=String value=0
+jumpbag plan registry.user-value.set "path=HKCU:\Control Panel\Mouse" name=MouseSpeed type=String value=0
 
 # Apply after the user agrees
-agent run registry.user-value.set "path=HKCU:\Control Panel\Mouse" name=MouseSpeed type=String value=0 --yes --reason "turn off mouse acceleration"
+jumpbag run registry.user-value.set "path=HKCU:\Control Panel\Mouse" name=MouseSpeed type=String value=0 --yes --reason "turn off mouse acceleration"
 
 # Delete a value (saved first, so it can be restored)
-agent run registry.user-value.delete "path=HKCU:\Software\Example" name=OldSetting --yes
+jumpbag run registry.user-value.delete "path=HKCU:\Software\Example" name=OldSetting --yes
 
 # Machine-wide (HKLM) needs an elevated terminal
-agent run registry.machine-value.set "path=HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" name=LongPathsEnabled type=DWord value=1 --yes
+jumpbag run registry.machine-value.set "path=HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" name=LongPathsEnabled type=DWord value=1 --yes
 
 # History and undo
-agent journal
-agent journal <entry-id>
-agent undo <entry-id>
+jumpbag journal
+jumpbag journal <entry-id>
+jumpbag undo <entry-id>
 ```
 
 ## Formats
@@ -62,5 +62,5 @@ When a tweak needs several values (for example, all three mouse values), run one
 | A setting reverts by itself | Group Policy or MDM, or the app rewrites it on exit | `gpresult /r` (read-only); close the app before editing |
 | "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings. Don't take ownership |
 | A 32-bit app ignores an HKLM setting | 32-bit registry view | The app reads `HKLM\SOFTWARE\WOW6432Node\...` |
-| `agent plan` says the key is protected | It's on the core protected list | Explain the risk; don't look for another way in |
-| The edit broke something | – | `agent journal`, then `agent undo <entry-id>`, then apply it again (Explorer restart, sign-out or reboot) |
+| `jumpbag plan` says the key is protected | It's on the core protected list | Explain the risk; don't look for another way in |
+| The edit broke something | – | `jumpbag journal`, then `jumpbag undo <entry-id>`, then apply it again (Explorer restart, sign-out or reboot) |

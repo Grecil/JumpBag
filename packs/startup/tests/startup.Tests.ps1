@@ -3,7 +3,7 @@
 
 BeforeAll {
     . "$PSScriptRoot/../actions/startup.ps1"
-    $Name = 'AgentPlaceholderStartupTest'
+    $Name = 'JumpBagPlaceholderStartupTest'
     $Run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     $Approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 
@@ -16,7 +16,7 @@ BeforeAll {
 
 Describe 'startup user items' {
     BeforeEach {
-        Set-ItemProperty -LiteralPath $Run -Name $Name -Value 'C:\AgentPlaceholder\does-not-exist.exe'
+        Set-ItemProperty -LiteralPath $Run -Name $Name -Value 'C:\JumpBagPlaceholder\does-not-exist.exe'
         Remove-ItemProperty -LiteralPath $Approved -Name $Name -ErrorAction SilentlyContinue
     }
 

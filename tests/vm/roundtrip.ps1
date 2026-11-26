@@ -10,7 +10,7 @@
     Writes roundtrip-result.json and roundtrip.log to -Output, and exits 0 when everything was restored.
 #>
 param(
-    [Parameter(Mandatory)] [string] $Agent,
+    [Parameter(Mandatory)] [string] $JumpBag,
     [Parameter(Mandatory)] [string] $Packs,
     [Parameter(Mandatory)] [string] $Output,
     [switch] $IAmInADisposableVm
@@ -26,8 +26,8 @@ $journal = Join-Path $Output 'journal'
 $log = Join-Path $Output 'roundtrip.log'
 function Log([string] $text) { $text | Tee-Object -FilePath $log -Append | Out-Host }
 
-function Invoke-Agent([string[]] $Arguments) {
-    $output = & $Agent @Arguments --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
+function Invoke-JumpBag([string[]] $Arguments) {
+    $output = & $JumpBag @Arguments --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
     $output | ForEach-Object { Log "    $_" }
     return $LASTEXITCODE
 }
@@ -64,22 +64,22 @@ Log "== Recording the starting state"
 $before = Get-State
 
 Log "== Applying every declarative tweak"
-$tweakIds = @(& $Agent actions --packs $Packs | ForEach-Object { ($_ -split '\s+')[0] } |
+$tweakIds = @(& $JumpBag actions --packs $Packs | ForEach-Object { ($_ -split '\s+')[0] } |
     Where-Object { $_ -match '^(privacy|gaming|explorer)\.' })
 foreach ($id in $tweakIds) {
     Log "-- $id"
-    Invoke-Agent @('run', $id, '--yes', '--reason', 'phase 3 round trip') | Out-Null
+    Invoke-JumpBag @('run', $id, '--yes', '--reason', 'phase 3 round trip') | Out-Null
 }
 
 Log "== Removing each preinstalled app that can be removed with undo"
 foreach ($app in 'clipchamp','news','weather','solitaire','get-help','tips','feedback-hub','todo','power-automate','microsoft-365-hub','maps','teams-personal','outlook-new','xbox-app','phone-link','people','skype','mixed-reality-portal','3d-viewer','dev-home','copilot','family','quick-assist') {
     Log "-- debloat $app"
-    Invoke-Agent @('run', 'debloat.app.remove', "app=$app", '--yes') | Out-Null
+    Invoke-JumpBag @('run', 'debloat.app.remove', "app=$app", '--yes') | Out-Null
 }
 
 Log "== Service and power changes"
-Invoke-Agent @('run', 'services.start-type.set', 'name=Spooler', 'start_type=Manual', '--yes') | Out-Null
-Invoke-Agent @('run', 'power.plan.set', 'plan=power-saver', '--yes') | Out-Null
+Invoke-JumpBag @('run', 'services.start-type.set', 'name=Spooler', 'start_type=Manual', '--yes') | Out-Null
+Invoke-JumpBag @('run', 'power.plan.set', 'plan=power-saver', '--yes') | Out-Null
 
 $middle = Get-State
 
@@ -89,7 +89,7 @@ $entries = Get-ChildItem -Path $journal -Filter *.json | Sort-Object Name -Desce
     Where-Object { $_.outcome -eq 'committed' -and -not $_.undoneBy -and -not $_.undoOf }
 foreach ($entry in $entries) {
     Log "-- undo $($entry.id) $($entry.actionId)"
-    Invoke-Agent @('undo', $entry.id, '--yes') | Out-Null
+    Invoke-JumpBag @('undo', $entry.id, '--yes') | Out-Null
 }
 
 Log "== Comparing"

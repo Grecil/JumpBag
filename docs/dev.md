@@ -1,6 +1,6 @@
 # Developer setup (phase 6b)
 
-The second half of phase 6 sorts out the things that make a Windows dev machine confusing: which copy of a tool runs, PATH clutter, Store placeholders, and CUDA. It has a read-only tool, `get_dev_environment` (`agent dev`); the **dev** pack; an engine cmdlet, `Edit-PathVariable`; and the **dev** playbook.
+The second half of phase 6 sorts out the things that make a Windows dev machine confusing: which copy of a tool runs, PATH clutter, Store placeholders, and CUDA. It has a read-only tool, `get_dev_environment` (`jumpbag dev`); the **dev** pack; an engine cmdlet, `Edit-PathVariable`; and the **dev** playbook.
 
 ## get_dev_environment
 

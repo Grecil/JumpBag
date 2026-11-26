@@ -3,7 +3,7 @@ version: 1.0.1
 title: Back up all installed drivers
 description: >-
   Exports every non-Microsoft driver package on this PC to
-  %ProgramData%\Agent\driver-backups\all-<date>, so they can be reinstalled after a reset or on a
+  %ProgramData%\JumpBag\driver-backups\all-<date>, so they can be reinstalled after a reset or on a
   clean install (pnputil /add-driver <folder>\*.inf /subdirs /install). Takes a minute or two and
   usually a few hundred MB. Undo deletes the backup.
 

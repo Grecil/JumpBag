@@ -5,7 +5,7 @@
 ## Rules
 
 - **Look first:** `get_dev_environment`. It's read-only. It shows every PATH entry, which copy of each tool runs and which copies it hides, Store placeholders, the GPU and CUDA, long paths, Developer Mode and Dev Drives.
-- **PATH changes go through the dev pack**, never `setx` (it truncates PATH at 1024 characters) and never by pasting a new value. Each saves the exact old value, so `agent undo` puts it back:
+- **PATH changes go through the dev pack**, never `setx` (it truncates PATH at 1024 characters) and never by pasting a new value. Each saves the exact old value, so `jumpbag undo` puts it back:
   - `dev.path.dedupe` (your PATH) and `dev.path.dedupe-machine` (system, Confirm): remove repeats and keep the first of each. What runs doesn't change.
   - `dev.path.remove entry="<folder>"` and `dev.path.remove-machine` (Confirm). Windows' own folders are refused, except a repeat of one.
   - `dev.path.add entry="<folder>" position=start|end`: add a folder or move it first, to pick which copy of a tool runs.

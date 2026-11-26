@@ -2,11 +2,11 @@
 
 The read-only tools let an AI agent explain a Windows PC without changing anything. They have three parts:
 
-- **Collectors** in `src/Agent.Core` (Insight, Network, Devices, Peripherals, Settings and the other area folders): plain C# that reads WMI, the registry, event logs, the file system and process lists, and runs a few Windows programs that only report (netsh, pnputil, powercfg). None of them write anything.
-- **The MCP server** (`agent-mcp.exe`): exposes each collector as a read-only MCP tool.
+- **Collectors** in `src/JumpBag.Core` (Insight, Network, Devices, Peripherals, Settings and the other area folders): plain C# that reads WMI, the registry, event logs, the file system and process lists, and runs a few Windows programs that only report (netsh, pnputil, powercfg). None of them write anything.
+- **The MCP server** (`jumpbag-mcp.exe`): exposes each collector as a read-only MCP tool.
 - **The Claude Code skill** (`skill/windows/playbooks/insight.md`): tells the model which tool answers which question, and how to explain the results.
 
-The CLI exposes the same data with `agent snapshot`.
+The CLI exposes the same data with `jumpbag snapshot`.
 
 ## Tools
 
@@ -72,7 +72,7 @@ All 35 tools are read-only. The network tools send test traffic and nothing else
 | `get_dev_environment` | Every PATH entry, which copy of each tool runs and what it hides, package managers, CUDA, long paths, Dev Drives ([guide](dev.md)) |
 | `get_wsl_status` | Virtualization, the hypervisor, WSL features, distros and their disks, `.wslconfig` mistakes, other hypervisors ([guide](wsl.md)) |
 
-Every result has a `notes` list that says what was unavailable and why. The CLI shows the same data: `agent snapshot` for the PC sections, and a command per area (`agent network`, `agent wsl`, `agent dev` and so on).
+Every result has a `notes` list that says what was unavailable and why. The CLI shows the same data: `jumpbag snapshot` for the PC sections, and a command per area (`jumpbag network`, `jumpbag wsl`, `jumpbag dev` and so on).
 
 ## Administrator rights
 
@@ -83,14 +83,14 @@ The tools work as a normal user. A few details need an elevated process:
 - TPM state.
 - Some system folders in the disk scan.
 
-To include them, start Claude Code, or run `agent snapshot`, from a terminal opened with "Run as administrator". The tools are still read-only when elevated.
+To include them, start Claude Code, or run `jumpbag snapshot`, from a terminal opened with "Run as administrator". The tools are still read-only when elevated.
 
 ## Privacy
 
 - Collected data stays on the PC. The MCP server only answers the agent that started it.
 - Before output, every string is masked: the profile path becomes `C:\Users\<user>`, `COMPUTER\user` becomes `<computer>\<user>`, the computer name becomes `<computer>`, and email addresses become `<email>`. The user name is only masked inside paths and `DOMAIN\user` forms, so words that happen to match it (such as the PC maker) stay readable.
 - Serial numbers, MAC addresses and Wi-Fi network names are never collected.
-- `agent snapshot --no-redact` turns masking off for local debugging.
+- `jumpbag snapshot --no-redact` turns masking off for local debugging.
 
 ## Install for Claude Code
 
@@ -100,16 +100,16 @@ Needs the .NET 10 SDK and Claude Code: either the `claude` CLI on PATH, or the C
 ./skill/install.ps1
 ```
 
-The script publishes `agent-mcp.exe` to its own versioned folder, `%LOCALAPPDATA%\Agent\mcp\<date-time>`, registers it as the user-scoped MCP server `agent`, publishes the CLI to `%LOCALAPPDATA%\Agent\cli`, copies the packs, and copies every skill to `~\.claude\skills`. Running it again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `agent`.
+The script publishes `jumpbag-mcp.exe` to its own versioned folder, `%LOCALAPPDATA%\JumpBag\mcp\<date-time>`, registers it as the user-scoped MCP server `jumpbag`, publishes the CLI to `%LOCALAPPDATA%\JumpBag\cli`, copies the packs, and copies every skill to `~\.claude\skills`. Running it again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `agent`.
 
 Then start a new Claude Code session and ask "explain my PC", "where did my disk space go" or "what slows my boot".
 
-To uninstall: `claude mcp remove agent -s user`, then delete `%LOCALAPPDATA%\Agent` and the `windows-*` folders in `~\.claude\skills`.
+To uninstall: `claude mcp remove jumpbag -s user`, then delete `%LOCALAPPDATA%\JumpBag` and the `windows-*` folders in `~\.claude\skills`.
 
 ## Snapshot from the command line
 
 ```powershell
-dotnet run --project src/Agent.Cli -- snapshot --only system,disk --out snapshot.json
+dotnet run --project src/JumpBag.Cli -- snapshot --only system,disk --out snapshot.json
 ```
 
 Options: `--only <sections>`, `--out <file>`, `--disk-budget <seconds>` (default 25), `--no-redact`.

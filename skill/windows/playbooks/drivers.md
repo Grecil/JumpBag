@@ -10,14 +10,14 @@
   - `drivers.rollback`: audio, camera, Bluetooth, scanner, fingerprint and printer devices.
   - `drivers.rollback-network`: Wi-Fi and Ethernet. The connection drops for a while, including this session's; if the router doesn't answer within 90 seconds afterwards, it reverts on its own.
   - `drivers.rollback-display`: graphics. The screen goes black briefly; if no display works within 60 seconds afterwards, it reverts on its own. Refused when the only fallback is Windows' basic display driver.
-  All are Confirm tier: show `agent plan <action> device="<name>"`, get a yes, run with `--yes`. Use the device name exactly as `get_devices` shows it.
+  All are Confirm tier: show `jumpbag plan <action> device="<name>"`, get a yes, run with `--yes`. Use the device name exactly as `get_devices` shows it.
 - **Refused on purpose:** storage controllers, USB controllers and input devices. A bad driver there can stop Windows from booting or leave no keyboard; those need Device Manager and a restore point, by the user.
 - **A driver or anti-cheat that won't load with Memory Integrity on.** Windows Security, Device security, Core isolation lists the incompatible drivers. First look for an updated driver or version from its maker. Only when the user needs that driver or software and no update exists, offer `compatibility.memory-integrity.disable` (Confirm tier, restart): say plainly that it lowers protection against malicious drivers, and that `compatibility.memory-integrity.enable` turns it back on once the driver is updated. Never offer it for frame rates or speed.
-- **Before risky driver work or a clean install:** `drivers.backup` exports every non-Microsoft driver to `%ProgramData%\Agent\driver-backups\all-<date>`.
+- **Before risky driver work or a clean install:** `drivers.backup` exports every non-Microsoft driver to `%ProgramData%\JumpBag\driver-backups\all-<date>`.
 
 ## Playbooks
 
-**"It broke after an update."** `get_devices`: find the device, check whether `older` has a version from the same maker and what `fallbackIfRemoved` is. If the problem began when the current driver arrived, propose the matching rollback action. After it, check the problem is gone; if not, `agent undo <id>`.
+**"It broke after an update."** `get_devices`: find the device, check whether `older` has a version from the same maker and what `fallbackIfRemoved` is. If the problem began when the current driver arrived, propose the matching rollback action. After it, check the problem is gone; if not, `jumpbag undo <id>`.
 
 **Yellow mark or error code.** Read the explained code. Code 28 (no driver): Windows Update's optional updates, or the maker's site. Code 43 or 10 (device reported a problem or won't start): a rollback if an older version exists, otherwise a newer driver from the maker, otherwise the hardware. Code 22 (disabled): ask whether it was disabled on purpose.
 
@@ -29,8 +29,8 @@
 
 ## What rollback does
 
-Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\Agent\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
+Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\JumpBag\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
 
-## Without the model: `agent drivers fix`
+## Without the model: `jumpbag drivers fix`
 
-`agent drivers fix` checks for devices with a problem and offers to roll each back to the previous driver still in the driver store (the display and network variants revert on their own if the screen or network is lost). It asks before each change, and every rollback can be undone with `agent undo <id>`. Disabled devices, missing drivers and devices with no earlier driver get advice instead. Tell the person about it when a driver update has just broken something and they'd rather fix it themselves, or offline.
+`jumpbag drivers fix` checks for devices with a problem and offers to roll each back to the previous driver still in the driver store (the display and network variants revert on their own if the screen or network is lost). It asks before each change, and every rollback can be undone with `jumpbag undo <id>`. Disabled devices, missing drivers and devices with no earlier driver get advice instead. Tell the person about it when a driver update has just broken something and they'd rather fix it themselves, or offline.

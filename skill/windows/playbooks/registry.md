@@ -8,7 +8,7 @@ The registry is Windows' settings database. Almost every setting lives there, bu
 
 1. **Never write the registry directly.** No `regedit`, `reg add`, `reg delete`, `reg import`, `Set-ItemProperty` or `New-ItemProperty`. Every change goes through the registry pack, which saves the old value and type, checks the result, and can undo it. Direct writes skip all of that.
 2. **Reading is fine.** Use `reg query` or `Get-ItemProperty` to look at current values before proposing anything.
-3. **Prefer the right tool over a raw edit.** Use Settings when the setting is there, and a dedicated pack when one exists: the startup pack for startup programs, and the curated tweaks in the **privacy**, **gaming** and **explorer** packs (`agent actions` lists them). A curated tweak is reviewed, labelled with when it takes effect, and undoable as one unit. Use a raw registry edit when none of these covers it.
+3. **Prefer the right tool over a raw edit.** Use Settings when the setting is there, and a dedicated pack when one exists: the startup pack for startup programs, and the curated tweaks in the **privacy**, **gaming** and **explorer** packs (`jumpbag actions` lists them). A curated tweak is reviewed, labelled with when it takes effect, and undoable as one unit. Use a raw registry edit when none of these covers it.
 4. **Every edit is Confirm tier.** Show the user the plan: what changes, the current value, the new value, when it takes effect, and how to undo it. Run it only after the user says yes in chat.
 5. **Never weaken security,** and don't try to work around protected keys. When the core refuses a key, explain why; don't look for another way in.
 6. **No "registry cleaners," no `.reg` files from the internet,** and never take ownership of keys owned by TrustedInstaller.
@@ -17,11 +17,11 @@ The registry is Windows' settings database. Almost every setting lives there, bu
 
 1. **Find the setting.** Check [the settings map](registry/settings-map.md). If it isn't there, explain the structure from [how the registry works](registry/structure.md) and say what you are unsure of. Don't guess value names.
 2. **Read the current value** (read-only), for example: `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v HideFileExt`
-3. **Plan the change.** `agent plan` validates it and shows each step without changing anything.
+3. **Plan the change.** `jumpbag plan` validates it and shows each step without changing anything.
 4. **Ask the user.** Give the current value, the new value, the effect, when it applies, and the undo command.
-5. **Run it** once the user has agreed: the agent service asks them to approve HKLM changes in a dialog at the desktop (without the service, pass `--yes`).
+5. **Run it** once the user has agreed: the JumpBag service asks them to approve HKLM changes in a dialog at the desktop (without the service, pass `--yes`).
 6. **Make it take effect.** Tell the user whether it needs nothing, an Explorer restart, a sign-out or a reboot. Don't restart Explorer or reboot yourself; ask.
-7. **Confirm it worked.** If it didn't, check [troubleshooting](registry/editing.md#troubleshooting), and offer `agent undo`.
+7. **Confirm it worked.** If it didn't, check [troubleshooting](registry/editing.md#troubleshooting), and offer `jumpbag undo`.
 
 Full command reference and examples: [editing safely](registry/editing.md).
 
@@ -37,17 +37,17 @@ The registry pack has four actions, all Confirm tier:
 | `registry.machine-value.delete` | HKLM | Yes |
 
 ```powershell
-agent plan registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0
-agent run  registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0 --yes --reason "show file extensions"
-agent journal
-agent undo <entry-id>
+jumpbag plan registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0
+jumpbag run  registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0 --yes --reason "show file extensions"
+jumpbag journal
+jumpbag undo <entry-id>
 ```
 
-Which `agent.exe` to run:
+Which `jumpbag.exe` to run:
 
-- **From an elevated terminal** (any action marked `elevation: required`, or when Claude Code runs as administrator): `& "C:\Program Files\Agent\cli\agent.exe" ...`. It's the only copy that will run elevated; the one in the user's folder refuses, because other programs the user runs could change it. Its journal is `%ProgramData%\Agent\journal`. If it isn't installed, the user runs `skill\install.ps1 -Machine` from an elevated prompt.
-- **Without administrator rights**: `& "$env:LOCALAPPDATA\Agent\cli\agent.exe" ...`, with a per-user journal.
-- Undo with the same copy that made the change, since each keeps its own journal. Changes made elevated before the machine install are in the per-user journal; undo those with `--journal "$env:LOCALAPPDATA\Agent\journal" --allow-untrusted` only after telling the user why that flag exists.
+- **From an elevated terminal** (any action marked `elevation: required`, or when Claude Code runs as administrator): `& "C:\Program Files\JumpBag\cli\jumpbag.exe" ...`. It's the only copy that will run elevated; the one in the user's folder refuses, because other programs the user runs could change it. Its journal is `%ProgramData%\JumpBag\journal`. If it isn't installed, the user runs `skill\install.ps1 -Machine` from an elevated prompt.
+- **Without administrator rights**: `& "$env:LOCALAPPDATA\JumpBag\cli\jumpbag.exe" ...`, with a per-user journal.
+- Undo with the same copy that made the change, since each keeps its own journal. Changes made elevated before the machine install are in the per-user journal; undo those with `--journal "$env:LOCALAPPDATA\JumpBag\journal" --allow-untrusted` only after telling the user why that flag exists.
 
 ## Reference
 

@@ -7,7 +7,7 @@ BeforeAll {
 
 Describe 'storage.temp.clear' {
     BeforeEach {
-        $root = Join-Path ([IO.Path]::GetTempPath()) ("agent-storage-test-" + [guid]::NewGuid().ToString('N'))
+        $root = Join-Path ([IO.Path]::GetTempPath()) ("jumpbag-storage-test-" + [guid]::NewGuid().ToString('N'))
         $Temp = Join-Path $root 'AppData\Local\Temp'
         New-Item -ItemType Directory -Path (Join-Path $Temp 'old-folder') -Force | Out-Null
 

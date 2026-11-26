@@ -2,7 +2,7 @@
 
 Phase 6 starts with the biggest gap in the demand data ([demand.md](demand.md)): WSL that won't install or start, and virtual machine apps that clash with Hyper-V. It has four parts:
 
-- a read-only tool, `get_wsl_status`, and the `agent wsl` command;
+- a read-only tool, `get_wsl_status`, and the `jumpbag wsl` command;
 - the **wsl** pack, whose changes can be undone where Windows allows it;
 - an engine addition, `set_wsl_config`, which edits `.wslconfig` and restores the exact file on undo;
 - the **wsl** playbook.
@@ -24,8 +24,8 @@ It answers without starting WSL. It reads the registry, WMI, file attributes and
 Known errors: `0x80370102`, `0x80370114`, `0x8007019e`, `0x80040154`, `0x800701bc`, `0x80070422`, `0x8000ffff` (catastrophic failure), `MountVhd/ERROR_FILE_NOT_FOUND` (and `MountDisk/HCS/ERROR_FILE_NOT_FOUND` on newer WSL), `ERROR_SHARING_VIOLATION`, "virtual disk system limitation", `0x80070003`, `0x80040306`, and "no installed distributions". Most come from Microsoft's WSL troubleshooting page. The `vmcompute.exe` exploit-protection cause of `0x80370114` comes from community reports, so the tool shows whether this PC has such an override rather than assuming it.
 
 ```powershell
-agent wsl
-agent wsl --error "Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND"
+jumpbag wsl
+jumpbag wsl --error "Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND"
 ```
 
 ## The wsl pack

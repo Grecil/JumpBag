@@ -9,18 +9,18 @@
 - **Tiers:**
   - `network.dns.flush` is Auto: harmless.
   - `network.dns.servers.set`, `network.dns.automatic` and `network.proxy.disable` are Auto + undo. Still say what you're about to change before running them.
-  - `network.ip.automatic`, `network.adapter.restart`, `network.firewall.block-rule.disable` and `network.proxy.winhttp-reset` (a stale machine-wide proxy breaking Windows Update and the Store; ask first whether an employer set it) are Confirm: show `agent plan <action> ...`, get the user's approval, then run with `--yes`.
+  - `network.ip.automatic`, `network.adapter.restart`, `network.firewall.block-rule.disable` and `network.proxy.winhttp-reset` (a stale machine-wide proxy breaking Windows Update and the Store; ask first whether an employer set it) are Confirm: show `jumpbag plan <action> ...`, get the user's approval, then run with `--yes`.
 - **Warn first:** a network change can drop this session's connection to the model for a few seconds. If the network stays broken, the dead-man's switch puts the old setting back by itself, without the model.
 - **Prepare the user for being offline.** You run in the cloud, so you can't help once the internet is down. Before any Confirm-tier network change, and whenever the user mentions flaky internet, tell them the two ways to fix it without you (see "When the internet is down" below).
 - **Never turn off the firewall** (Never list), even "to test". Turning off one block rule is as far as it goes.
-- **Packet capture only with consent.** Ask the user first, then run `agent network capture --seconds 30 --consent` from an administrator terminal while they reproduce the problem. It counts packets and drops per component and keeps no packet contents.
+- **Packet capture only with consent.** Ask the user first, then run `jumpbag network capture --seconds 30 --consent` from an administrator terminal while they reproduce the problem. It counts packets and drops per component and keeps no packet contents.
 - **Privacy:** Wi-Fi network names and MAC addresses are never collected. Don't print saved Wi-Fi passwords (`key=clear`) unless the user asks for their own network's password.
 
 ## When the internet is down
 
 The model can't be reached then, but the tools are local. Tell the user, in plain words:
 
-1. **`agent network fix`** in a terminal. With the agent service installed, a normal terminal is enough: fixes that need administrator rights are approved in a dialog on the desktop; without it, use an elevated terminal. It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `agent undo <id>`, also offline.
+1. **`jumpbag network fix`** in a terminal. With the JumpBag service installed, a normal terminal is enough: fixes that need administrator rights are approved in a dialog on the desktop; without it, use an elevated terminal. It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `jumpbag undo <id>`, also offline.
 2. **A phone hotspot** (or tethering over USB) gets this session back online. The diagnosis then looks at the real adapter: run `diagnose_network` and read the adapter that isn't the hotspot. Fixes are made to that adapter by name.
 
 Changes made through this skill already protect the user: if one breaks the connection, the dead-man's switch reverts it within half a minute with no model involved, and the command reports why.
@@ -29,12 +29,12 @@ Changes made through this skill already protect the user: if one breaks the conn
 
 | Question | Tool | Command line |
 | --- | --- | --- |
-| The internet is down and the agent can't be reached | none | `agent network fix` |
-| Why doesn't the internet (or a site) work? | `diagnose_network` (`deep: true` adds MTU and a longer router test) | `agent network diagnose [--deep]` |
-| It works but is slow, laggy or unstable; how good is it? | `benchmark_network` (`speed_test: true` with consent) | `agent network benchmark [--speed] [--save N] [--compare N]` |
-| Why is Wi-Fi slow or dropping? Which channel? | `get_wifi_details` | `agent network wifi` |
-| What is using the network? What listens for connections? | `get_network_connections` | `agent network connections` |
-| Where are packets dropped? (with consent) | none | `agent network capture --consent` |
+| The internet is down and the agent can't be reached | none | `jumpbag network fix` |
+| Why doesn't the internet (or a site) work? | `diagnose_network` (`deep: true` adds MTU and a longer router test) | `jumpbag network diagnose [--deep]` |
+| It works but is slow, laggy or unstable; how good is it? | `benchmark_network` (`speed_test: true` with consent) | `jumpbag network benchmark [--speed] [--save N] [--compare N]` |
+| Why is Wi-Fi slow or dropping? Which channel? | `get_wifi_details` | `jumpbag network wifi` |
+| What is using the network? What listens for connections? | `get_network_connections` | `jumpbag network connections` |
+| Where are packets dropped? (with consent) | none | `jumpbag network capture --consent` |
 
 ## Slow or unstable, but working: benchmark
 
@@ -50,7 +50,7 @@ When the network works but feels slow, laggy or unstable, `diagnose_network` fin
   - SQM or Smart Queue for bufferbloat, at about 90% of measured speeds.
   - Unused guest networks off; for double NAT, the provider's modem-router in bridge mode or your router in access-point mode.
   - For loss past the router: the modem's signal page (power levels, SNR, uncorrectable errors), then the provider.
-- **Before and after:** from the command line, `agent network benchmark --speed --save before`, change the settings, then `agent network benchmark --speed --compare before` prints a before/after table that ignores run-to-run noise. Through the tool, run it again with the same options and compare the two results in a table.
+- **Before and after:** from the command line, `jumpbag network benchmark --speed --save before`, change the settings, then `jumpbag network benchmark --speed --compare before` prints a before/after table that ignores run-to-run noise. Through the tool, run it again with the same options and compare the two results in a table.
 
 ## Reading a diagnosis
 
@@ -78,7 +78,7 @@ When the network works but feels slow, laggy or unstable, `diagnose_network` fin
 
 Warnings worth explaining even when nothing is broken: weak Wi-Fi signal, packet loss to the router, a slow or dead secondary DNS server, broken IPv6, a low MTU, a machine-wide WinHTTP proxy, a firewall profile turned off.
 
-After a fix, run `diagnose_network` again and confirm the layer is `ok`. To undo: `agent journal` lists changes, `agent undo <id>` reverts one.
+After a fix, run `diagnose_network` again and confirm the layer is `ok`. To undo: `jumpbag journal` lists changes, `jumpbag undo <id>` reverts one.
 
 ## Wi-Fi
 

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/JumpBag.Core/JumpBag.Core.csproj" />
+    <Project Path="src/JumpBag.Engine/JumpBag.Engine.csproj" />
+    <Project Path="src/JumpBag.Service/JumpBag.Service.csproj" />
+    <Project Path="src/JumpBag.Mcp/JumpBag.Mcp.csproj" />
+    <Project Path="src/JumpBag.Cli/JumpBag.Cli.csproj" />
+    <Project Path="src/JumpBag.Tray/JumpBag.Tray.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JumpBag.Core.Tests/JumpBag.Core.Tests.csproj" />
+  </Folder>
+</Solution>

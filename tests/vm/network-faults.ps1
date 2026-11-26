@@ -15,7 +15,7 @@
     was found and fixed.
 #>
 param(
-    [Parameter(Mandatory)] [string] $Agent,
+    [Parameter(Mandatory)] [string] $JumpBag,
     [Parameter(Mandatory)] [string] $Packs,
     [Parameter(Mandatory)] [string] $Output,
     [switch] $IAmInADisposableVm
@@ -31,14 +31,14 @@ $journal = Join-Path $Output 'journal'
 $log = Join-Path $Output 'network-faults.log'
 function Log([string] $text) { $text | Tee-Object -FilePath $log -Append | Out-Host }
 
-function Invoke-Agent([string[]] $Arguments) {
-    $output = & $Agent @Arguments --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
+function Invoke-JumpBag([string[]] $Arguments) {
+    $output = & $JumpBag @Arguments --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
     $output | ForEach-Object { Log "    $_" }
     return $LASTEXITCODE
 }
 
 function Get-Diagnosis {
-    $diagnosis = (& $Agent network diagnose) -join "`n" | ConvertFrom-Json
+    $diagnosis = (& $JumpBag network diagnose) -join "`n" | ConvertFrom-Json
     Log "    diagnosis: $($diagnosis.summary)"
     return $diagnosis
 }
@@ -116,9 +116,9 @@ $faults = [ordered]@{
         Fix = 'network.firewall.block-rule.disable'
         Answers = 'yes' # a Confirm-tier change needs the word typed out
         Plant = {
-            New-NetFirewallRule -Name 'agent-test-block' -DisplayName 'Agent test: block web' -Direction Outbound -Action Block -Protocol TCP -RemotePort 80, 443 | Out-Null
+            New-NetFirewallRule -Name 'jumpbag-test-block' -DisplayName 'JumpBag test: block web' -Direction Outbound -Action Block -Protocol TCP -RemotePort 80, 443 | Out-Null
         }
-        Clean = { Remove-NetFirewallRule -Name 'agent-test-block' -ErrorAction SilentlyContinue }
+        Clean = { Remove-NetFirewallRule -Name 'jumpbag-test-block' -ErrorAction SilentlyContinue }
     }
 }
 
@@ -193,16 +193,16 @@ foreach ($name in $faults.Keys) {
 
     $exit = $null
     if ($found -and $fault.Answers) {
-        Log "   fixing: agent network fix (answering '$($fault.Answers)')"
+        Log "   fixing: jumpbag network fix (answering '$($fault.Answers)')"
         # Not $output: PowerShell names ignore case, and that would overwrite the -Output parameter.
-        $fixOutput = $fault.Answers | & $Agent network fix --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
+        $fixOutput = $fault.Answers | & $JumpBag network fix --packs $Packs --journal $journal 2>&1 | ForEach-Object { "$_" }
         $exit = $LASTEXITCODE
         $fixOutput | ForEach-Object { Log "    $_" }
     }
     elseif ($found) {
         $arguments = @('run', $fix.action) + @($fix.parameters.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) + @('--yes', '--reason', "network fault test: $name")
         Log "   fixing: agent $($arguments -join ' ')"
-        $exit = Invoke-Agent $arguments
+        $exit = Invoke-JumpBag $arguments
     }
 
     $after = Wait-Healthy 60
@@ -218,7 +218,7 @@ foreach ($name in $faults.Keys) {
         found = $found
         diagnosedLayer = $diagnosis.firstBrokenLayer
         diagnosis = $diagnosis.summary
-        fix = if ($fix -and $fault.Answers) { 'agent network fix' } elseif ($fix) { $fix.command } else { $null }
+        fix = if ($fix -and $fault.Answers) { 'jumpbag network fix' } elseif ($fix) { $fix.command } else { $null }
         fixExitCode = $exit
         fixed = $fixed
         after = $after.summary

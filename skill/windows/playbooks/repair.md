@@ -9,7 +9,7 @@
   - `repair.dism-restorehealth` (Confirm): repairs the component store from Windows Update; verified by DISM's own health check.
   - `repair.sfc` (Confirm): `sfc /scannow`; verified from the CBS log.
   - `repair.wu-cache.reset` (Confirm, with undo): sets the Windows Update download cache aside and starts with an empty one.
-  Show `agent plan <action>`, get a yes, then `agent run <action>`: the user approves it in the dialog the agent service opens (without the service: `--yes` from an elevated terminal). DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
+  Show `jumpbag plan <action>`, get a yes, then `jumpbag run <action>`: the user approves it in the dialog the JumpBag service opens (without the service: `--yes` from an elevated terminal). DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
 - **Read-only checks run freely:** `/ScanHealth`, `/AnalyzeComponentStore`, `sfc /verifyonly`, `chkdsk C: /scan`, and reading logs.
 - `chkdsk /f` isn't in the pack yet: Confirm tier, run by the user from an elevated terminal.
 - **Never run `DISM /StartComponentCleanup /ResetBase`** unless the user explicitly wants it and understands it: it makes every installed update permanent (they can no longer be uninstalled).
@@ -75,6 +75,6 @@ An **in-place upgrade repair** reinstalls Windows while keeping apps and files: 
 
 **0x80070643 on a security update, or "We couldn't update the system reserved partition":** `get_repair_status` → `recovery` says which partition is too full. A recovery partition under about 250 MB free can't take WinRE updates (KB5034441); Microsoft's fix (KB5028997) shrinks the Windows partition and grows the recovery one, a manual change to do only with a backup, and the user's call. An EFI or System Reserved partition under about 15 MB free fails feature updates. WinRE off (`winReEnabled: false`): `reagentc /enable` in an elevated terminal, the user's call.
 
-## Without the model: `agent repair fix`
+## Without the model: `jumpbag repair fix`
 
-When the person wants to repair Windows on their own, or later, tell them to run `agent repair fix` in a terminal. It checks in the same order as this playbook (a pending restart first, then the component store, system files, and Windows Update), explains the first problem, shows the plan, and asks before each repair; Confirm-tier repairs need "yes" typed out, and with the agent service installed they're approved in a dialog on the desktop as well. It stops with advice where no action applies (restart first, an in-place upgrade, Windows Update's services).
+When the person wants to repair Windows on their own, or later, tell them to run `jumpbag repair fix` in a terminal. It checks in the same order as this playbook (a pending restart first, then the component store, system files, and Windows Update), explains the first problem, shows the plan, and asks before each repair; Confirm-tier repairs need "yes" typed out, and with the JumpBag service installed they're approved in a dialog on the desktop as well. It stops with advice where no action applies (restart first, an in-place upgrade, Windows Update's services).

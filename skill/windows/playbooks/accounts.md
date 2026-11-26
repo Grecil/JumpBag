@@ -35,7 +35,7 @@
 ## Access denied on files and folders
 
 - **Look first:** `get_permissions path="<folder>"` shows the owner, each rule (account, rights, allow or deny, inherited), whether your account can open it, and whether the owner is an account this PC doesn't know.
-- **Data from another PC, an old drive or an earlier Windows install:** the owner and permissions name accounts that no longer exist. `permissions.ownership.take path="<folder>"` (Confirm, admin) makes your account the owner and gives you full control. It saves every item's previous owner and permissions first, and `agent undo` puts them back exactly, including owners this PC can't name.
+- **Data from another PC, an old drive or an earlier Windows install:** the owner and permissions name accounts that no longer exist. `permissions.ownership.take path="<folder>"` (Confirm, admin) makes your account the owner and gives you full control. It saves every item's previous owner and permissions first, and `jumpbag undo` puts them back exactly, including owners this PC can't name.
 - It refuses Windows, Program Files and ProgramData, drive roots, other people's profiles on this PC (ask them to share instead), and folders over 2,000 items (do subfolders one at a time).
 - Explorer's own "You don't currently have permission… Continue" button does a similar thing without undo. Prefer the action.
 - **Deny rules** win over Allow rules. If `get_permissions` shows one, removing it is the user's step in the folder's Properties, Security, Advanced.

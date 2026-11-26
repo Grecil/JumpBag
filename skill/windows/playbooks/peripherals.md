@@ -5,7 +5,7 @@
 ## Rules
 
 - **Look first:** `get_displays`, `get_audio_devices`, `get_camera`, `get_bluetooth`, `get_printers`. They're read-only and flag the usual problems.
-- **Changes go through the packs**, with the previous setting saved for undo (`agent undo <id>`):
+- **Changes go through the packs**, with the previous setting saved for undo (`jumpbag undo <id>`):
   - `display.refresh-rate.set display="<name>" hz=<rate>` and `display.hdr.set display="<name>" state=on|off`: Auto + undo. A "Keep these display settings?" prompt appears on screen; tell the user to choose **Yes** if the screen looks right. Without a Yes within 15 seconds (for example because the screen went black) the old setting comes back by itself. Only rates the display reports are accepted.
   - `audio.default.set device="<name>" direction=playback|recording role=all|apps|calls`: Auto + undo.
   - `printers.default.set printer="<name>"`: Auto + undo; it also stops Windows from switching the default by itself.

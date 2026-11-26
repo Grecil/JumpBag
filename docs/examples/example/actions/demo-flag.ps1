@@ -10,7 +10,7 @@ function Apply {
         [Parameter(Mandatory)] [string] $Value
     )
 
-    $keyPath = 'HKCU:\Software\AgentPlaceholder\Demo'
+    $keyPath = 'HKCU:\Software\JumpBagPlaceholder\Demo'
     if (-not (Test-Path -Path $keyPath)) {
         New-Item -Path $keyPath -Force | Out-Null
     }
@@ -22,7 +22,7 @@ function Rollback {
         [Parameter(Mandatory)] [hashtable] $Captured
     )
 
-    $keyPath = 'HKCU:\Software\AgentPlaceholder\Demo'
+    $keyPath = 'HKCU:\Software\JumpBagPlaceholder\Demo'
     if ($Captured.ValueExists) {
         Set-ItemProperty -Path $keyPath -Name 'Flag' -Value $Captured.Value
         return

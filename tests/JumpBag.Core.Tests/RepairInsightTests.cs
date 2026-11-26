@@ -1,0 +1,208 @@
+using System.Buffers.Binary;
+using JumpBag.Core.Devices;
+using JumpBag.Core.Insight;
+
+namespace JumpBag.Core.Tests;
+
+public class DevicesTests
+{
+    private const string Xml = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <PnpUtil Version="10.0.26300" Command="/enum-devices /drivers /format xml /connected">
+          <Device InstanceId="PCI\VEN_8086&amp;DEV_06F0\3&amp;11583659&amp;0&amp;A3">
+            <DeviceDescription>Intel(R) Wi-Fi 6 AX201 160MHz</DeviceDescription>
+            <ClassName>Net</ClassName>
+            <Status>Started</Status>
+            <DriverName>oem114.inf</DriverName>
+            <MatchingDrivers>
+              <DriverName DriverName="oem114.inf"><ProviderName>Intel</ProviderName><DriverVersion>08/14/2022 22.160.0.4</DriverVersion><Rank>00FF0001</Rank><Status>BestRanked/Installed</Status></DriverName>
+              <DriverName DriverName="netwtw10.inf"><ProviderName>Microsoft</ProviderName><DriverVersion>05/12/2019 22.0.1.5</DriverVersion><Rank>00FF2001</Rank><Status>Outranked</Status></DriverName>
+              <DriverName DriverName="oem17.inf"><ProviderName>Intel</ProviderName><DriverVersion>08/19/2021 22.80.0.9</DriverVersion><Rank>00FF0001</Rank><Status>Outranked</Status></DriverName>
+            </MatchingDrivers>
+          </Device>
+          <Device InstanceId="HDAUDIO\FUNC_01\5&amp;1">
+            <DeviceDescription>NVIDIA Virtual Audio Device</DeviceDescription>
+            <ClassName>MEDIA</ClassName>
+            <Status>Started</Status>
+            <DriverName>oem46.inf</DriverName>
+            <MatchingDrivers>
+              <DriverName DriverName="oem142.inf"><ProviderName>NVIDIA</ProviderName><DriverVersion>05/13/2025 4.65.0.12</DriverVersion><Rank>00FF0000</Rank><Status>BestRanked</Status></DriverName>
+              <DriverName DriverName="oem46.inf"><ProviderName>NVIDIA</ProviderName><DriverVersion>02/28/2024 4.65.0.3</DriverVersion><Rank>00FF0000</Rank><Status>Outranked/Installed</Status></DriverName>
+              <DriverName DriverName="oem99.inf"><ProviderName>Dolby</ProviderName><DriverVersion>02/28/2024 1.0.0.0</DriverVersion><Rank>00FF0000</Rank><Status>BestRanked/Installed/Extension</Status></DriverName>
+            </MatchingDrivers>
+          </Device>
+        </PnpUtil>
+        """;
+
+    [Fact]
+    public void FindsOlderVersionsAndWhatWindowsWouldFallBackTo()
+    {
+        var wifi = DevicesCollector.Parse(Xml)[0];
+
+        Assert.Equal("oem114.inf", wifi.Installed!.Inf);
+        Assert.Equal(new DateOnly(2022, 8, 14), wifi.Installed.Date);
+        Assert.Equal(["22.80.0.9"], wifi.Older.Select(p => p.Version)); // Microsoft's generic 22.0.1.5 isn't a previous version
+        Assert.Equal("oem17.inf", wifi.FallbackIfRemoved!.Inf); // same rank as installed beats Microsoft's lower rank
+        Assert.Null(wifi.NewerInStore);
+    }
+
+    [Fact]
+    public void NoticesANewerDriverThatIsntInUseAndIgnoresExtensions()
+    {
+        var audio = DevicesCollector.Parse(Xml)[1];
+
+        Assert.Equal("4.65.0.12", audio.NewerInStore!.Version);
+        Assert.DoesNotContain(audio.Older, p => p.Provider == "Dolby");
+        var findings = DevicesCollector.Findings([], [audio], null, new DateOnly(2026, 11, 23));
+        Assert.Contains(findings, f => f.Contains("newer driver (4.65.0.12", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FlagsOldDriversWhateverTheClassNamesCase()
+    {
+        var wifi = DevicesCollector.Parse(Xml)[0] with { AgeYears = 4 };
+        var audio = DevicesCollector.Parse(Xml)[1] with { AgeYears = 4, NewerInStore = null };
+
+        var findings = DevicesCollector.Findings([], [wifi, audio], null, new DateOnly(2026, 11, 23));
+
+        Assert.Equal(2, findings.Count(f => f.Contains("uses a driver from", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("08/14/2022 22.160.0.4", 2022, "22.160.0.4")]
+    [InlineData("07/18/1968 10.1.31.2", null, "10.1.31.2")] // Intel's deliberate placeholder date
+    [InlineData("not a version", null, "not a version")]
+    public void SplitsPnpUtilVersions(string text, int? year, string version)
+    {
+        var (date, v) = DevicesCollector.SplitVersion(text);
+        Assert.Equal(year, date?.Year);
+        Assert.Equal(version, v);
+    }
+
+    [Fact]
+    public void ExplainsProblemCodes()
+    {
+        Assert.Contains("no driver installed", DevicesCollector.ProblemMeaning(28), StringComparison.Ordinal);
+        Assert.Contains("code 999", DevicesCollector.ProblemMeaning(999), StringComparison.Ordinal);
+    }
+}
+
+public class CrashTests
+{
+    private static byte[] DumpHeader(uint code, long fileTime)
+    {
+        var header = new byte[0x1000];
+        "PAGEDU64"u8.CopyTo(header);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0x38), code);
+        BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(0x40), 0x3);
+        BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(0x48), 0xFFFF9D0D0918F6D0);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0xF98), 4);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(0xFA8), fileTime);
+        return header;
+    }
+
+    [Fact]
+    public void ReadsTheBugCheckFromADumpHeader()
+    {
+        var when = new DateTimeOffset(2026, 8, 3, 15, 16, 9, TimeSpan.Zero);
+        var header = CrashCollector.Header(DumpHeader(0x9F, when.ToFileTime()))!;
+
+        Assert.Equal(0x9F, header.Code);
+        Assert.Equal(["0x3", "0xFFFF9D0D0918F6D0", "0x0", "0x0"], header.Parameters);
+        Assert.Equal("small (minidump)", header.Type);
+        Assert.Equal(when, header.Time);
+        Assert.Equal("DRIVER_POWER_STATE_FAILURE", CrashCollector.Name(0x9F));
+        Assert.Null(CrashCollector.Header(new byte[0x1000])); // no signature
+    }
+
+    [Fact]
+    public void ReadsTheDriverFromALiveReportName()
+    {
+        Assert.Equal("UcmUcsiCx.sys", CrashCollector.LiveReportDriver(@"C:\Windows\LiveKernelReports\UcmUcsiCx.sys-20260803-2046.dmp"));
+        Assert.Equal("WATCHDOG", CrashCollector.LiveReportDriver(@"C:\Windows\LiveKernelReports\WATCHDOG\WD-20260101-0101.dmp"));
+    }
+
+    [Fact]
+    public void TellsBlueScreensFromPowerLossAndHeldButtons()
+    {
+        var now = DateTimeOffset.Now;
+        var bsod = CrashCollector.FromKernelPower(now, new Dictionary<string, string> { ["BugcheckCode"] = "159" });
+        var asleep = CrashCollector.FromKernelPower(now, new Dictionary<string, string> { ["BugcheckCode"] = "0", ["SleepInProgress"] = "4" });
+        var held = CrashCollector.FromKernelPower(now, new Dictionary<string, string> { ["BugcheckCode"] = "0", ["LongPowerButtonPressDetected"] = "true" });
+
+        Assert.Equal(("blue screen", "0x9F"), (bsod.Kind, bsod.BugCheck));
+        Assert.StartsWith("it was asleep", asleep.Detail, StringComparison.Ordinal);
+        Assert.Contains("power button", held.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReadsWerBugCheckEvents()
+    {
+        var e = CrashCollector.FromBugCheckEvent(DateTimeOffset.Now, new Dictionary<string, string>
+        {
+            ["param1"] = "0x00000116 (0xffffe00000000000, 0xfffff80000000000, 0x0000000000000000, 0x000000000000000d)",
+            ["param2"] = @"C:\WINDOWS\Minidump\112326-1234-01.dmp",
+        });
+
+        Assert.Equal("0x116", e.BugCheck);
+        Assert.Equal("VIDEO_TDR_FAILURE", e.BugCheckName);
+        Assert.Contains("graphics driver", e.Meaning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SummarizesShutdownsReportsAndBigDumps()
+    {
+        var now = DateTimeOffset.Now;
+        List<CrashEvent> events = [new(now, "unexpected shutdown", null, null, null, "it was asleep or hibernating when power was lost or it stopped responding"), new(now, "unexpected shutdown", null, null, null, "it lost power or stopped responding (no blue screen)")];
+        List<DumpFile> dumps = [new(@"C:\Windows\LiveKernelReports\UcmUcsiCx.sys-1.dmp", "live kernel report", 1732, now, "0x1D4", "UCMUCSI_LIVEDUMP", CrashCollector.Meaning(0x1D4), [], "kernel memory", "UcmUcsiCx.sys", null)];
+
+        var findings = CrashCollector.Findings(events, dumps, debugger: null);
+
+        Assert.Contains(findings, f => f.StartsWith("2 unexpected shutdown", StringComparison.Ordinal) && f.Contains("1 happened while it was asleep", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.StartsWith("UcmUcsiCx.sys wrote 1 live kernel report", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.Contains("1.7 GB", StringComparison.Ordinal));
+    }
+}
+
+public class RepairStatusTests
+{
+    [Fact]
+    public void ReadsSystemFileCheckResultsFromTheCbsLog()
+    {
+        string[] log =
+        [
+            "2026-11-20 10:00:00, Info                  CSI    00000005 [SR] Verify complete",
+            "2026-11-20 10:05:00, Info                  CSI    00000007 [SR] Repairing corrupted file [l:12]'\\??\\C:\\Windows\\x.dll' from store",
+            "2026-11-21 09:00:00, Info                  CSI    00000009 [SR] Cannot repair member file [l:20]'shell32.dll' of Microsoft-Windows-Shell32",
+            "2026-11-21 09:00:01, Info                  CBS    Not an SR line: Cannot repair member file",
+        ];
+
+        var scan = RepairCollector.ParseCbs(log);
+
+        Assert.Equal((1, 1), (scan.RepairedFiles, scan.UnrepairableFiles));
+        Assert.Equal(new DateTime(2026, 11, 21, 9, 0, 0), scan.LastProblem!.Value.DateTime);
+        Assert.StartsWith("[l:20]'shell32.dll'", Assert.Single(scan.UnrepairableExamples), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0x80070002", "reset the Windows Update cache")]
+    [InlineData("0X800F081F", "DISM RestoreHealth")]
+    [InlineData("0x80072EE2", "couldn't reach")]
+    public void ExplainsUpdateErrors(string code, string text) =>
+        Assert.Contains(text, RepairCollector.UpdateErrorMeaning(code), StringComparison.Ordinal);
+
+    [Fact]
+    public void FindsWhatNeedsRepair()
+    {
+        var findings = RepairCollector.Findings("repairable", new SystemFileScan(0, 2, DateTimeOffset.Now, []), ["files are waiting to be replaced at the next restart"],
+            new Dictionary<string, string> { ["wuauserv"] = "Stopped, start Disabled" },
+            [new UpdateFailure(DateTimeOffset.Now, "2026-11 Cumulative Update", "0x80073712", RepairCollector.UpdateErrorMeaning("0x80073712"))], 7.5);
+
+        Assert.Contains(findings, f => f.Contains("repairable", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.Contains("couldn't repair", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.StartsWith("A restart is pending", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.Contains("wuauserv service is disabled", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.Contains("0x80073712", StringComparison.Ordinal) && f.Contains("component store", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.Contains("7.5 GB", StringComparison.Ordinal));
+    }
+}

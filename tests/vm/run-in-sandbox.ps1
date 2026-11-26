@@ -36,7 +36,7 @@ if (Test-Path $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $app, $results | Out-Null
 
 Write-Host 'Publishing a self-contained CLI'
-dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --runtime win-x64 --self-contained --output (Join-Path $app 'cli') --nologo | Out-Null
+dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --runtime win-x64 --self-contained --output (Join-Path $app 'cli') --nologo | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $app 'packs') -Recurse
 Copy-Item -Path (Join-Path $PSScriptRoot "$Test.ps1") -Destination $app
@@ -44,7 +44,7 @@ Copy-Item -Path (Join-Path $PSScriptRoot "$Test.ps1") -Destination $app
 $inside = 'C:\Users\WDAGUtilityAccount\Desktop'
 # Everything the start-up command prints, errors included, goes to launch.log in the results folder,
 # so a failure inside the sandbox is visible from here.
-$command = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\$Test.ps1 -Agent $inside\app\cli\agent.exe -Packs $inside\app\packs -Output $inside\results > $inside\results\launch.log 2>&amp;1"
+$command = "cmd.exe /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inside\app\$Test.ps1 -JumpBag $inside\app\cli\jumpbag.exe -Packs $inside\app\packs -Output $inside\results > $inside\results\launch.log 2>&amp;1"
 if (-not $KeepOpen) {
     # Shutting Windows down inside the sandbox closes it; the results are already in the mapped folder.
     $command += " &amp; shutdown.exe /s /t 5"

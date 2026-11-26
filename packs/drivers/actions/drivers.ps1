@@ -1,11 +1,11 @@
 # Drivers: backups and rollbacks through pnputil. Devices are found by the name get_devices shows,
 # using pnputil's device XML (the same in every display language), which the engine's
 # Get-DriverInventory provides on every Windows version. A rollback exports the installed
-# package to %ProgramData%\Agent\driver-backups\<device>\<version> before removing it, so undo can
+# package to %ProgramData%\JumpBag\driver-backups\<device>\<version> before removing it, so undo can
 # reinstall exactly that package.
 
 function Get-BackupRoot {
-    return Join-Path $env:ProgramData 'Agent\driver-backups'
+    return Join-Path $env:ProgramData 'JumpBag\driver-backups'
 }
 
 function ConvertTo-SafeName {
