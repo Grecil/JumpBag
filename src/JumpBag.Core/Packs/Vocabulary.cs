@@ -39,6 +39,9 @@ public static class Vocabulary
         "adapter_exists", "os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists",
         "wsl_distro_exists", "hibernation_supported", "script");
 
+    /// <summary>Built-in warnings: shown in the plan when they apply, never blocking. No script warnings.</summary>
+    public static IReadOnlySet<string> Warnings { get; } = Set("windows_update_managed", "component_repair_blocked");
+
     public static IReadOnlySet<string> CaptureProviders { get; } = Set(
         "audio_defaults", "display_mode", "dns_servers", "registry_value", "service_state",
         "windows_feature", "wsl_config", "wsl_distro", "script");

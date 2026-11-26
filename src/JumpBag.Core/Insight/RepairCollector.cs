@@ -61,7 +61,7 @@ public static class RepairCollector
             UpdateFailures = failures,
             UpdateCacheGb = cache,
             Recovery = recovery,
-            Findings = [.. Findings(store, files, reasons, services, failures, cache), .. BootPartitions.Findings(recovery)],
+            Findings = [.. Findings(store, files, reasons, services, failures, cache), .. BootPartitions.Findings(recovery), .. ManagedUpdateFindings(JumpBag.Core.Settings.UpdateManagement.Read())],
             Notes = notes,
         };
     }
@@ -259,6 +259,17 @@ public static class RepairCollector
         {
             return null;
         }
+    }
+
+    /// <summary>Before any Windows Update repair: say when an organisation's policy decides where updates come from.</summary>
+    internal static List<string> ManagedUpdateFindings(JumpBag.Core.Settings.UpdateManagement updates)
+    {
+        var findings = new List<string>();
+        if (updates.Describe() is { } how)
+            findings.Add($"Windows Update is managed by policy ({how}; get_policies shows the details). Repairs won't change that, and a missing update may be the policy working as intended: check with whoever manages this PC before resetting anything.");
+        if (updates.RepairLikelyBlocked)
+            findings.Add("DISM RestoreHealth probably can't download repair files here: the component repair policy doesn't allow Windows Update, so it would fail after a long wait (0x800f081f, 0x800f0906 or 0x800f0907). It needs a repair source from whoever manages this PC.");
+        return findings;
     }
 
     internal static List<string> Findings(string? store, SystemFileScan? files, List<string> restart, Dictionary<string, string> services, List<UpdateFailure> failures, double? cacheGb)

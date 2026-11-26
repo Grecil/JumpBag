@@ -404,4 +404,27 @@ public sealed class EngineTests : IDisposable
 
         Assert.Contains(plan.Problems, p => p.Contains("Unknown parameter 'extra'", StringComparison.Ordinal));
     }
+    // A warning that applies is shown with the plan and recorded in the journal, but never stops the action.
+    [Fact]
+    public void AWarningIsShownButDoesntBlock()
+    {
+        var before = PlanWarnings.ReadUpdateManagement;
+        PlanWarnings.ReadUpdateManagement = () => new JumpBag.Core.Settings.UpdateManagement { Wsus = true };
+        try
+        {
+            var (engine, _) = Setup(Manifest(extra: "warnings:\n  - windows_update_managed: {}"), Script());
+
+            var plan = engine.Plan("test.flag.set", On);
+            var run = engine.Run("test.flag.set", On, new RunRequest());
+
+            Assert.True(plan.CanRun);
+            Assert.Contains(plan.Warnings, w => w.Contains("WSUS", StringComparison.Ordinal));
+            Assert.Equal(Outcomes.Committed, run.Outcome);
+            Assert.Contains(run.Steps, s => s.Phase == "warning");
+        }
+        finally
+        {
+            PlanWarnings.ReadUpdateManagement = before;
+        }
+    }
 }

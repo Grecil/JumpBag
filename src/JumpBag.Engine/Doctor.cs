@@ -80,6 +80,8 @@ public sealed class Doctor(
             output.WriteLine($"{fix.Command}");
             foreach (var step in actionPlan.Steps)
                 output.WriteLine($"  {step}");
+            foreach (var warning in actionPlan.Warnings)
+                output.WriteLine($"  Warning: {warning}");
 
             if (!actionPlan.CanRun)
             {

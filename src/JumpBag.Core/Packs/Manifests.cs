@@ -58,6 +58,12 @@ public sealed class ActionManifest
     /// <summary>Each entry has one key: a built-in precondition name, or <c>script</c>.</summary>
     public List<Dictionary<string, object?>> Preconditions { get; set; } = [];
 
+    /// <summary>
+    /// Each entry has one key: a built-in warning name. A warning that applies is shown in the plan (and so in
+    /// the approval dialog) but never stops the action: for cases where it may well fail or not help here.
+    /// </summary>
+    public List<Dictionary<string, object?>> Warnings { get; set; } = [];
+
     /// <summary>Each entry has one key: a built-in capture provider name, or <c>script</c>.</summary>
     public List<Dictionary<string, object?>> Capture { get; set; } = [];
 
@@ -117,6 +123,7 @@ public sealed class ActionManifest
         Commands ??= [];
         Params ??= new();
         Preconditions ??= [];
+        Warnings ??= [];
         Capture ??= [];
         Verify ??= [];
     }

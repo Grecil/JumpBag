@@ -1,5 +1,5 @@
 id: repair.wu-cache.reset
-version: 1.0.0
+version: 1.1.0
 title: Reset the Windows Update download cache
 description: >-
   Fixes updates that keep failing to download or install (errors such as 0x80070002 or
@@ -18,6 +18,9 @@ commands: [Stop-Service, Start-Service, Rename-Item, Remove-Item, Test-Path, Joi
 
 preconditions:
   - script: repair.ps1#CanResetUpdateCache
+
+warnings:
+  - windows_update_managed: {}
 
 capture:
   - script: repair.ps1#GetUpdateCacheState

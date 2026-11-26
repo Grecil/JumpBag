@@ -77,7 +77,7 @@ public sealed class ActionDispatcher(
         if (shown.Exit != 0)
             return shown;
 
-        var answer = ask(caller.SessionId, "Windows agent: approve a change", DialogText(change.Title, shown.Output));
+        var answer = ask(caller.SessionId, "JumpBag: approve a change", DialogText(change.Title, shown.Output));
         if (answer != Approval.Yes)
             return Refused(answer switch
             {
@@ -121,7 +121,7 @@ public sealed class ActionDispatcher(
 
         var text = "jumpbag.exe, running as you, asks to make this Confirm-tier change:\n\n" + Clip(shown) +
             "\n\nThe assistant chose these values. Choose Yes only if you asked for this change. No, or no answer within 2 minutes, cancels it.";
-        return ask(caller.SessionId, "Windows agent: approve a change", text) == Approval.Yes
+        return ask(caller.SessionId, "JumpBag: approve a change", text) == Approval.Yes
             ? new ServiceResponse(0, "approved")
             : Refused("Not approved at the desktop. Nothing was changed.");
     }

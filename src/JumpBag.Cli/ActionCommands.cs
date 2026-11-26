@@ -183,6 +183,8 @@ internal static class ActionCommands
         stdout.WriteLine($"{plan.Action.Id}: {plan.Action.Manifest.Title}");
         foreach (var step in plan.Steps)
             stdout.WriteLine($"  {step}");
+        foreach (var warning in plan.Warnings)
+            stdout.WriteLine($"  Warning: {warning}");
 
         if (plan.CanRun)
         {

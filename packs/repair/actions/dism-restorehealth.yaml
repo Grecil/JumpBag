@@ -1,5 +1,5 @@
 id: repair.dism-restorehealth
-version: 1.0.0
+version: 1.1.0
 title: Repair the component store (DISM RestoreHealth)
 description: >-
   Repairs the component store, the copy of Windows that SFC and updates repair from, by
@@ -15,6 +15,9 @@ reboot: suggested
 applies: immediately
 touches: [updates]
 commands: [dism.exe, Where-Object, Select-Object]
+
+warnings:
+  - component_repair_blocked: {}
 
 apply: repair.ps1#RestoreHealth
 

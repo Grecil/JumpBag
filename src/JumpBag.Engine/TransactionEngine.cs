@@ -41,6 +41,9 @@ public sealed record ActionPlan(
     IReadOnlyList<string> Problems)
 {
     public bool CanRun => Problems.Count == 0;
+
+    /// <summary>Warnings that apply on this PC: shown with the plan, never blocking.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
 /// <summary>
@@ -96,7 +99,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             problems.Add(ex.Message);
         }
 
-        return new ActionPlan(action, parameters, steps, problems.Distinct().ToList());
+        return new ActionPlan(action, parameters, steps, problems.Distinct().ToList()) { Warnings = ApplicableWarnings(manifest) };
     }
 
     /// <summary>
@@ -110,6 +113,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var problems = new List<string>();
 
         RequireImplemented(manifest.Preconditions, StepRunner.Preconditions, "Precondition", problems);
+        RequireImplemented(manifest.Warnings, PlanWarnings.Implemented, "Warning", problems);
         RequireImplemented(manifest.Capture, StepRunner.Captures, "Capture provider", problems);
         RequireImplemented(manifest.Verify, StepRunner.Checks, "Check", problems);
         if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
@@ -178,6 +182,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             return Finish(entry, Outcomes.Refused,
                 $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). Undo each with 'jumpbag undo <id>', or keep it with 'jumpbag journal resolve <id>'.");
         }
+
+        foreach (var warning in plan.Warnings)
+            entry.Record("warning", "shown with the plan", true, warning);
 
         using var runner = new StepRunner(action, plan.Parameters);
 
@@ -719,6 +726,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
         return lines;
     }
+
+    private static List<string> ApplicableWarnings(ActionManifest manifest) =>
+        manifest.Warnings.Select(step => step.Keys.First()).Where(PlanWarnings.Implemented.Contains)
+            .Select(PlanWarnings.Evaluate).OfType<string>().Distinct().ToList();
 
     private static void RequireImplemented(List<Dictionary<string, object?>> steps, IReadOnlySet<string> implemented, string kind, List<string> problems)
     {

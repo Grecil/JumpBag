@@ -203,6 +203,7 @@ public static partial class PackValidator
 
         // Steps
         ValidateSteps(action.Preconditions, Vocabulary.Preconditions, "preconditions", actionsDir, file, issues);
+        ValidateSteps(action.Warnings, Vocabulary.Warnings, "warnings", actionsDir, file, issues);
         ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
         ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
 

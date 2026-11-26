@@ -51,13 +51,14 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `commands` | yes | The only commands the scripts may run. The engine enforces this list |
 | `params` | no | Map of name to `type` (`bool`, `int`, `int[]`, `ip`, `ip[]`, `path`, `string`, `string[]`), `required`, `max`, `max_length` |
 | `preconditions` | no | Checks that must pass before anything runs |
+| `warnings` | no | Built-in warnings shown with the plan (and in the approval dialog) when they apply on this PC; they never stop the action |
 | `capture` | if reversible | State saved before `apply`, passed to `rollback` |
 | `apply` | yes | `script.ps1#Function` |
 | `verify` | yes | Checks after `apply`. Any failure triggers rollback |
 | `rollback` | if reversible | `script.ps1#Function` |
 | `deadman` | for network, boot, display, input | `window_s` (15 to 600) and a `check`: `internet_reachable`, `gateway_reachable` or `dns_answers`. If the check still fails after the window, the engine rolls back on its own |
 
-`preconditions`, `capture` and `verify` are lists. Each entry has exactly one key: a built-in name, or `script` with a `script.ps1#Function` reference.
+`preconditions`, `warnings`, `capture` and `verify` are lists. `warnings` takes built-in names only: `windows_update_managed` (an organisation's policy decides where updates come from) and `component_repair_blocked` (DISM RestoreHealth probably can't download repair files under that policy). Each entry has exactly one key: a built-in name, or `script` with a `script.ps1#Function` reference.
 
 | List | Built-in names |
 | --- | --- |
