@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 
 // The MCP server runs as the normal user and speaks MCP over stdio.
-// In phase 1 every tool is read-only: nothing here changes the system.
+// Every tool is read-only: nothing here changes the system. Changes go through agent.exe (see Instructions).
 var builder = Host.CreateApplicationBuilder(args);
 
 // stdout carries the protocol, so logs go to stderr.
@@ -18,13 +18,8 @@ var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInforma
 builder.Services
     .AddMcpServer(options =>
     {
-        options.ServerInfo = new Implementation { Name = "agent", Title = "Windows insight (read-only)", Version = version };
-        options.ServerInstructions =
-            "Read-only tools that describe this Windows PC: hardware, disk usage, startup, boot, memory, apps, services, " +
-            "security, health and the network. None of them change anything; the network tools send test traffic only. " +
-            "Results are JSON; personal names and paths are masked as <user> and <computer>, and Wi-Fi network names and " +
-            "hardware addresses are never collected. Notes in each result say what was not available, often because " +
-            "administrator rights are needed.";
+        options.ServerInfo = new Implementation { Name = "agent", Title = "Windows diagnosis (read-only tools)", Version = version };
+        options.ServerInstructions = Instructions.Text;
     })
     .WithStdioServerTransport()
     .WithToolsFromAssembly();
