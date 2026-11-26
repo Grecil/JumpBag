@@ -1,10 +1,10 @@
-<!-- Use for: Fix display, sound and printer problems on Windows - a monitor stuck at 60 Hz or the wrong resolution, HDR on or off, scaling, no sound or the wrong speaker, a microphone that works in one app but not in calls, a camera apps can't use, stuck print jobs, an offline printer, and the default printer. Uses read-only tools to find the cause and reversible actions to fix it. Use when the user mentions their screen, monitor, refresh rate, HDR, speakers, headset, microphone, webcam or camera, Teams/Zoom/Discord audio or video, or a printer. -->
+<!-- Use for: Fix display, sound and printer problems on Windows - a monitor stuck at 60 Hz or the wrong resolution, HDR on or off, scaling, no sound or the wrong speaker, a microphone that works in one app but not in calls, a camera apps can't use, Bluetooth missing or not connecting, stuck print jobs, an offline printer, and the default printer. Uses read-only tools to find the cause and reversible actions to fix it. Use when the user mentions their screen, monitor, refresh rate, HDR, speakers, headset, microphone, webcam or camera, Bluetooth, Teams/Zoom/Discord audio or video, or a printer. -->
 
-# Displays, audio, cameras and printers
+# Displays, audio, cameras, Bluetooth and printers
 
 ## Rules
 
-- **Look first:** `get_displays`, `get_audio_devices`, `get_camera`, `get_printers`. They're read-only and flag the usual problems.
+- **Look first:** `get_displays`, `get_audio_devices`, `get_camera`, `get_bluetooth`, `get_printers`. They're read-only and flag the usual problems.
 - **Changes go through the packs**, with the previous setting saved for undo (`agent undo <id>`):
   - `display.refresh-rate.set display="<name>" hz=<rate>` and `display.hdr.set display="<name>" state=on|off`: Auto + undo. A "Keep these display settings?" prompt appears on screen; tell the user to choose **Yes** if the screen looks right. Without a Yes within 15 seconds (for example because the screen went black) the old setting comes back by itself. Only rates the display reports are accepted.
   - `audio.default.set device="<name>" direction=playback|recording role=all|apps|calls`: Auto + undo.
@@ -62,3 +62,16 @@ Apps can also choose their own device: Settings, System, Sound, Volume mixer. `g
 | No app can use it | Camera access off (`access`), or a policy ("turned off by a policy", from an employer or privacy tool) | Settings, Privacy & security, Camera; a policy needs whoever set it |
 | "Camera in use" or 0xA00F4243 | Another app holds it (`inUseBy`) | Close that app |
 | Device disabled or a driver problem | Device Manager state (`state`) | Enable it; drivers playbook for a driver error |
+
+## Bluetooth
+
+`get_bluetooth` shows the adapter, whether Bluetooth is on (as Quick Settings shows it), airplane mode, the support service, and paired devices with connection and battery. Personal names in device names are masked; addresses aren't collected.
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| No Bluetooth toggle at all | No adapter seen: BIOS, a laptop key, or a missing driver (`get_devices`) | BIOS or key; then the PC maker's Bluetooth driver |
+| Toggle missing after a "debloat" | Bluetooth Support Service disabled (`supportService`) | `services.start-type.set` back to Manual (Confirm) |
+| Toggle greyed out or won't turn on | Radio `disabled` (key, switch, BIOS) or airplane mode | That key or switch; Windows+A for airplane mode |
+| A paired device won't connect | A device problem, low battery, or a stale pairing | Charge it; remove and pair again in Settings, Bluetooth & devices |
+| Headphones sound mono or muffled | Hands-free mode (see Audio above) | `get_audio_devices` |
+| Drops out often | Low battery, distance, or 2.4 GHz Wi-Fi interference | Charge, move closer; a 5 GHz Wi-Fi network helps |

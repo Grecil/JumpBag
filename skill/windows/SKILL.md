@@ -23,7 +23,7 @@ The `agent` MCP server's tools describe this PC (read-only). Changes go through 
 | Explain the PC, slow PC, disk space, boot time, health, security, check-ups, what's busy now | [insight](playbooks/insight.md) |
 | Blue screens, stop codes, crash dumps | [bsod](playbooks/bsod.md) |
 | Problem devices, driver updates and rollback | [drivers](playbooks/drivers.md) |
-| Monitors, refresh rate, HDR, sound, microphones, Bluetooth audio, printers | [peripherals](playbooks/peripherals.md) |
+| Monitors, refresh rate, HDR, sound, microphones, cameras, Bluetooth, printers | [peripherals](playbooks/peripherals.md) |
 | Sleep, wake-ups, battery drain, power plans, throttling | [power](playbooks/power.md) |
 | No internet, Wi-Fi, DNS, proxy, VPN, firewall | [network](playbooks/network.md) |
 | Damaged Windows, failing updates, SFC, DISM, chkdsk | [repair](playbooks/repair.md) |
