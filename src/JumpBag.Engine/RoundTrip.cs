@@ -30,28 +30,36 @@ public static class RoundTrip
     /// something only an administrator can set: environment variables and a user name can be set by anyone (an
     /// agent included), and plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels).
     /// Windows Sandbox is recognized by its container execution service; any other VM by the HKLM marker, which
-    /// the registry pack can't write (it's a protected key).
+    /// the registry pack can't write (it's a protected key). Release builds accept only Windows Sandbox, where
+    /// Invoke-RoundTrips.ps1 -Release checks the release programs themselves before a tag.
     /// </summary>
-    public static string? WhyNotDisposable(string? userName = null, Func<bool>? isVirtual = null, Func<bool>? hasSandboxService = null, Func<bool>? isMarked = null)
+    public static string? WhyNotDisposable(string? userName = null, Func<bool>? isVirtual = null, Func<bool>? hasSandboxService = null, Func<bool>? isMarked = null, bool? release = null)
     {
-#if JUMPBAG_RELEASE
-        return "Round trips and scenarios aren't in release builds: they change Windows for real. Build JumpBag from source to run them in Windows Sandbox.";
-#else
         userName ??= Environment.UserName;
         isVirtual ??= IsVirtualMachine;
         hasSandboxService ??= HasSandboxService;
         isMarked ??= IsMarkedDisposable;
+        release ??= ReleaseBuild;
 
-        const string Why = "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, or in a virtual machine an administrator marked disposable (HKLM\\SOFTWARE\\JumpBag\\Testing, DisposableMachine = 1; CI's workflow sets it on its hosted runner). Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
+        var why = release.Value
+            ? "Round trips and scenarios change Windows for real (network, services, registry, power settings), so a release build runs them only in Windows Sandbox: use tests/sandbox/Invoke-RoundTrips.ps1 -Release <zip>."
+            : "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, or in a virtual machine an administrator marked disposable (HKLM\\SOFTWARE\\JumpBag\\Testing, DisposableMachine = 1; CI's workflow sets it on its hosted runner). Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
         if (!isVirtual())
-            return Why + " This PC isn't a virtual machine.";
+            return why + " This PC isn't a virtual machine.";
         if (userName.Equals("WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase) && hasSandboxService())
             return null; // Windows Sandbox: thrown away when its window closes
-        if (isMarked())
+        if (!release.Value && isMarked())
             return null;
-        return Why;
-#endif
+        return why;
     }
+
+    /// <summary>A release zip's build (build/Publish-Release.ps1): only the Windows Sandbox path is open.</summary>
+    public const bool ReleaseBuild =
+#if JUMPBAG_RELEASE
+        true;
+#else
+        false;
+#endif
 
     private static bool IsMarkedDisposable()
     {

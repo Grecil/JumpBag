@@ -28,6 +28,15 @@ public sealed class RoundTripTests
     public void NothingPassesOnAPhysicalPc() =>
         Assert.NotNull(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => false, () => true, () => true));
 
+    // A release build checks itself in Windows Sandbox before a tag, and nowhere else: the HKLM marker isn't enough.
+    [Fact]
+    public void AReleaseBuildRunsOnlyInWindowsSandbox()
+    {
+        Assert.Null(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => true, () => true, () => false, release: true));
+        Assert.NotNull(RoundTrip.WhyNotDisposable("runneradmin", () => true, () => false, () => true, release: true));
+        Assert.NotNull(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => false, () => true, () => true, release: true));
+    }
+
     [Fact]
     public void TheSandboxUserNameAloneIsNotEnough() =>
         Assert.NotNull(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => true, () => false, () => false));
