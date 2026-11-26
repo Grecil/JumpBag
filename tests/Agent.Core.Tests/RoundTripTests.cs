@@ -10,26 +10,40 @@ public sealed class RoundTripTests
         name => vars.FirstOrDefault(v => v.Name == name).Value;
 
     [Fact]
-    public void RunsInWindowsSandbox() => Assert.Null(RoundTrip.WhyNotDisposable(Env(), "WDAGUtilityAccount", () => false));
+    public void RunsInWindowsSandbox() => Assert.Null(RoundTrip.WhyNotDisposable(Env(), "WDAGUtilityAccount", () => true, () => true));
 
     [Fact]
     public void RunsOnAGitHubHostedRunner() =>
-        Assert.Null(RoundTrip.WhyNotDisposable(Env(("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "github-hosted")), "runneradmin", () => false));
+        Assert.Null(RoundTrip.WhyNotDisposable(Env(("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "github-hosted")), "runneradmin", () => true, () => false));
 
     [Fact]
     public void RunsInAVirtualMachineMarkedDisposable() =>
-        Assert.Null(RoundTrip.WhyNotDisposable(Env(("AGENT_DISPOSABLE_VM", "1")), "alex", () => true));
+        Assert.Null(RoundTrip.WhyNotDisposable(Env(("AGENT_DISPOSABLE_VM", "1")), "alex", () => true, () => false));
 
     [Theory]
     [InlineData("1", false)] // marked disposable, but it's a physical PC
     [InlineData(null, true)] // a VM nobody said is disposable
     public void RefusesEverywhereElse(string? marked, bool isVirtual)
     {
-        var why = RoundTrip.WhyNotDisposable(Env(("AGENT_DISPOSABLE_VM", marked!), ("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "self-hosted")), "alex", () => isVirtual);
+        var why = RoundTrip.WhyNotDisposable(Env(("AGENT_DISPOSABLE_VM", marked!), ("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "self-hosted")), "alex", () => isVirtual, () => false);
 
         Assert.NotNull(why);
         Assert.Contains("Windows Sandbox", why, StringComparison.Ordinal);
     }
+
+    // Anyone can set environment variables or name an account, including an agent that read the refusal and
+    // the source. On a physical PC none of that may unlock a run that changes Windows for real.
+    [Fact]
+    public void ForgedSignalsDontPassOnAPhysicalPc()
+    {
+        var env = Env(("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "github-hosted"), ("AGENT_DISPOSABLE_VM", "1"));
+
+        Assert.NotNull(RoundTrip.WhyNotDisposable(env, "WDAGUtilityAccount", () => false, () => true));
+    }
+
+    [Fact]
+    public void TheSandboxUserNameAloneIsNotEnough() =>
+        Assert.NotNull(RoundTrip.WhyNotDisposable(Env(), "WDAGUtilityAccount", () => true, () => false));
 
     [Fact]
     public void FillsInPlaceholders()

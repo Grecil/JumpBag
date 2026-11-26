@@ -21,26 +21,46 @@ public static class RoundTrip
     public const string NotApplicable = "not applicable";
     public const string Skipped = "skipped";
 
-    /// <summary>Null on a disposable machine; otherwise why it won't run here.</summary>
-    public static string? WhyNotDisposable(Func<string, string?>? env = null, string? userName = null, Func<bool>? isVirtual = null)
+    /// <summary>
+    /// Null on a disposable machine; otherwise why it won't run here. Every path needs a virtual machine:
+    /// environment variables and a user name can be set by anyone (an agent included), the hardware model can't.
+    /// Windows Sandbox also needs its container execution service, which a normal PC doesn't run.
+    /// </summary>
+    public static string? WhyNotDisposable(Func<string, string?>? env = null, string? userName = null, Func<bool>? isVirtual = null, Func<bool>? hasSandboxService = null)
     {
         env ??= Environment.GetEnvironmentVariable;
         userName ??= Environment.UserName;
-        if (userName.Equals("WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase))
+        isVirtual ??= IsVirtualMachine;
+        hasSandboxService ??= HasSandboxService;
+
+        const string Why = "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, on a GitHub-hosted runner, or in a virtual machine you mark disposable with AGENT_DISPOSABLE_VM=1. Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
+        if (!isVirtual())
+            return Why + " This PC isn't a virtual machine.";
+        if (userName.Equals("WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase) && hasSandboxService())
             return null; // Windows Sandbox: thrown away when its window closes
         if (env("GITHUB_ACTIONS") == "true" && env("RUNNER_ENVIRONMENT") == "github-hosted")
             return null; // a fresh VM per job
-        if (env("AGENT_DISPOSABLE_VM") == "1" && (isVirtual ?? IsVirtualMachine)())
+        if (env("AGENT_DISPOSABLE_VM") == "1")
             return null;
-        return "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, on a GitHub-hosted runner, or in a virtual machine you mark disposable with AGENT_DISPOSABLE_VM=1. Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
+        return Why;
     }
 
+    /// <summary>Windows Sandbox and hosted runners report "Virtual Machine" (Hyper-V); other hypervisors their own name.</summary>
     private static bool IsVirtualMachine()
     {
         var notes = new List<string>();
         var system = Wmi.Query(Wmi.Cimv2, "SELECT Manufacturer, Model FROM Win32_ComputerSystem", notes, "Computer").FirstOrDefault();
-        var text = $"{Wmi.Str(system!, "Manufacturer")} {Wmi.Str(system!, "Model")}";
+        if (system is null)
+            return false;
+        var text = $"{Wmi.Str(system, "Manufacturer")} {Wmi.Str(system, "Model")}";
         return new[] { "Virtual Machine", "VMware", "VirtualBox", "QEMU", "KVM", "Xen", "Parallels" }.Any(v => text.Contains(v, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The Container Execution Agent runs inside Windows Sandbox, not on the PC that hosts it.</summary>
+    private static bool HasSandboxService()
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\CExecSvc");
+        return key is not null;
     }
 
     public static List<RoundTripResult> Run(string packsRoot, string? pack, string? onlyAction, TextWriter progress)
