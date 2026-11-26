@@ -6,7 +6,8 @@ namespace JumpBag.Core.Insight;
 /// <summary>
 /// Masks personal details before anything leaves the machine or reaches the model:
 /// the user name and profile path, the computer name, and email addresses.
-/// Serial numbers, MAC addresses and Wi-Fi network names are never collected in the first place.
+/// Serial numbers, MAC addresses and Wi-Fi network names are never collected in the first place; as a last line,
+/// addresses inside longer strings (Bluetooth device IDs, this PC's adapters) are replaced here too.
 /// </summary>
 public sealed partial class Redactor
 {
@@ -48,7 +49,10 @@ public sealed partial class Redactor
     {
         foreach (var (pattern, replacement) in rules)
             text = pattern.Replace(text, replacement);
-        return text;
+
+        // Collectors leave hardware addresses out, but an address inside a longer string (a device ID, a GUID made
+        // from an adapter's address) can still reach a tool's output: this catches it for every tool.
+        return JumpBag.Core.Safety.NeverCollect.ScrubAddresses(text);
     }
 
     /// <summary>Replaces every string value in a JSON tree in place.</summary>

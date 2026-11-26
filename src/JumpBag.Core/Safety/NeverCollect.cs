@@ -117,10 +117,24 @@ public static partial class NeverCollect
     {
         text = LabelledLine().Replace(text, "${label}: (not shown)");
         text = InlineHardwareAddress().Replace(text, "(hardware address)");
-        if (OwnHardwareAddresses() is { } own)
-            text = own.Replace(text, "(hardware address)");
+        text = ScrubAddresses(text);
         return InlineToken().Replace(text, "(not shown)");
     }
+
+    /// <summary>
+    /// Hardware addresses inside longer text, which a whole-value check can't see: Bluetooth addresses in device IDs
+    /// (the radio's SWD\RADIO\BLUETOOTH_&lt;address&gt;, BTHLE\DEV_&lt;address&gt;, BTHENUM\...&amp;0&amp;&lt;address&gt;_C00000000,
+    /// BTHLEDEVICE\..._&lt;address&gt;\) and this PC's own adapter addresses in any form, also where a GUID ends in
+    /// one. The query tools apply it to every value, name and path, and the JSON layer to everything every tool returns.
+    /// </summary>
+    public static string ScrubAddresses(string text)
+    {
+        text = BluetoothDeviceAddress().Replace(text, "(hardware address)");
+        return OwnHardwareAddresses() is { } own ? own.Replace(text, "(hardware address)") : text;
+    }
+
+    [GeneratedRegex(@"(?<=(BLUETOOTH_|\bDEV_|&0&|_REV&[0-9A-F]{4}_|\}_))[0-9A-F]{12}(?![0-9A-F])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BluetoothDeviceAddress();
 
     private sealed record AddressCache(DateTime At, Regex? Pattern);
 
@@ -194,8 +208,9 @@ public static partial class NeverCollect
     }
 
     // MacAddr, Mac$, HWAddress, BtAddr: hardware addresses as event fields name them (MacAddr, LocalMac, PeerMac,
-    // SwitchMAC, HWAddress, BtAddress). ProfileName, NetworkName: a Wi-Fi network's name (WLAN, Group Policy).
-    [GeneratedRegex(@"(MACAddress|MacAddr|Mac$|HWAddress|HardwareAddress|BtAddr|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|ProfileName|NetworkName|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // SwitchMAC, HWAddress, BtAddress). LinkLayerAddress: a neighbor's (the router's) address in MSFT_NetNeighbor.
+    // ProfileName, NetworkName: a Wi-Fi network's name (WLAN, Group Policy).
+    [GeneratedRegex(@"(MACAddress|MacAddr|Mac$|HWAddress|HardwareAddress|BtAddr|LinkLayerAddress|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|ProfileName|NetworkName|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HiddenNames();
 
     /// <summary>A MAC address, written with or without separators (as an adapter's NetworkAddress override is).</summary>

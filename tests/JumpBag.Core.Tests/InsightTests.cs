@@ -47,6 +47,30 @@ public class RedactorTests
         Assert.Equal(@"C:\Users\<user>\y", node["list"]![0]!.GetValue<string>());
         Assert.Equal(3, node["list"]![1]!.GetValue<int>());
     }
+
+    // Device IDs carry Bluetooth addresses: the radio's own, and every paired device's.
+    [Theory]
+    [InlineData(@"SWD\RADIO\BLUETOOTH_0A1B2C3D4E5F", @"SWD\RADIO\BLUETOOTH_(hardware address)")]
+    [InlineData(@"BTHLE\DEV_0a1b2c3d4e5f\7&1F1E1D1C&0&BLUETOOTHLEDEVICE", @"BTHLE\DEV_(hardware address)\7&1F1E1D1C&0&BLUETOOTHLEDEVICE")]
+    [InlineData(@"BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&200E\7&2BD8FC6&0&0A1B2C3D4E5F_C00000000", @"BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&200E\7&2BD8FC6&0&(hardware address)_C00000000")]
+    [InlineData(@"BTHLEDEVICE\{00001800-0000-1000-8000-00805F9B34FB}_DEV_VID&02045E_PID&0B13_REV&0509_0A1B2C3D4E5F\8&3A2B1C0D&0&0001", @"BTHLEDEVICE\{00001800-0000-1000-8000-00805F9B34FB}_DEV_VID&02045E_PID&0B13_REV&0509_(hardware address)\8&3A2B1C0D&0&0001")]
+    [InlineData(@"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086&REV_20\3&11583659&0&A0", @"PCI\VEN_8086&DEV_A0F0&SUBSYS_00748086&REV_20\3&11583659&0&A0")]
+    [InlineData(@"USB\VID_046D&PID_C52B\5&2B8C1234&0&3", @"USB\VID_046D&PID_C52B\5&2B8C1234&0&3")]
+    public void MasksBluetoothAddressesInDeviceIds(string id, string expected) => Assert.Equal(expected, Redactor.Apply(id));
+
+    [Fact]
+    public void MasksThisPcsOwnAdapterAddressesAnywhere()
+    {
+        var own = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Select(n => n.GetPhysicalAddress().ToString())
+            .FirstOrDefault(a => a.Length == 12 && a.Trim('0').Length > 0 && a != "FFFFFFFFFFFF");
+        if (own is null)
+            return; // no adapter with an address here
+
+        var masked = Redactor.Apply($"{{1E2F3A4B-B422-11F1-9F00-{own}}} and 0x{own.ToLowerInvariant()}");
+
+        Assert.DoesNotContain(own, masked, StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public class InsightParsingTests

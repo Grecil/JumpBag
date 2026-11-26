@@ -106,7 +106,13 @@ public static class RegistryQuery
         var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         var names = valueName is null ? key.GetValueNames() : key.GetValueNames().Where(n => n.Equals(valueName, StringComparison.OrdinalIgnoreCase)).ToArray();
         foreach (var name in names.Take(MaxValuesPerKey))
-            values[name.Length == 0 ? "(Default)" : name] = JumpBag.Core.Safety.NeverCollect.IsHiddenName(name) ? JumpBag.Core.Safety.NeverCollect.HiddenValue : Describe(key, name);
+        {
+            // A value's name can hold an address too; names that only differed there are kept apart.
+            var shown = name.Length == 0 ? "(Default)" : JumpBag.Core.Safety.NeverCollect.ScrubAddresses(name);
+            for (var n = 2; values.ContainsKey(shown); n++)
+                shown = $"{JumpBag.Core.Safety.NeverCollect.ScrubAddresses(name)} ({n})";
+            values[shown] = JumpBag.Core.Safety.NeverCollect.IsHiddenName(name) ? JumpBag.Core.Safety.NeverCollect.HiddenValue : Describe(key, name);
+        }
         if (names.Length > MaxValuesPerKey)
             notes.Add($"{display}: only the first {MaxValuesPerKey} of {names.Length} values are shown.");
         if (valueName is not null && names.Length == 0)
@@ -183,14 +189,26 @@ public static class RegistryQuery
         };
     }
 
-    /// <summary>A string value, unless it is a hardware address or looks like a token.</summary>
-    internal static string Text(string s, int max = MaxText) =>
-        JumpBag.Core.Safety.NeverCollect.HardwareAddress().IsMatch(s.Trim()) ? "(hardware address, not shown)"
-        : JumpBag.Core.Safety.NeverCollect.IsHiddenText(s) ? JumpBag.Core.Safety.NeverCollect.HiddenValue
-        : s.Length <= max ? s : s[..max] + "…";
+    /// <summary>
+    /// A string value, unless it is a hardware address or looks like a token; addresses inside it (a device ID's
+    /// Bluetooth address, this PC's own adapters') are replaced before it's shortened.
+    /// </summary>
+    internal static string Text(string s, int max = MaxText)
+    {
+        if (JumpBag.Core.Safety.NeverCollect.HardwareAddress().IsMatch(s.Trim()))
+            return "(hardware address, not shown)";
+        if (JumpBag.Core.Safety.NeverCollect.IsHiddenText(s))
+            return JumpBag.Core.Safety.NeverCollect.HiddenValue;
+        s = JumpBag.Core.Safety.NeverCollect.ScrubAddresses(s);
+        return s.Length <= max ? s : s[..max] + "…";
+    }
 
-    /// <summary>Subkeys named after hardware addresses (Bluetooth and network devices) are listed without the address.</summary>
-    private static string SubkeyName(string name) => JumpBag.Core.Safety.NeverCollect.IsHiddenText(name) ? "(hardware address)" : name;
+    /// <summary>
+    /// Subkeys named after hardware addresses (Bluetooth and network devices) are listed without the address, and so
+    /// are those whose name holds one (SWD\RADIO\Bluetooth_&lt;address&gt;, a device container's GUID).
+    /// </summary>
+    private static string SubkeyName(string name) =>
+        JumpBag.Core.Safety.NeverCollect.IsHiddenText(name) ? "(hardware address)" : JumpBag.Core.Safety.NeverCollect.ScrubAddresses(name);
 
     private static string Clip(string text) => text.Length <= MaxText ? text : text[..MaxText] + "…";
 
@@ -204,6 +222,7 @@ public static class RegistryQuery
             RegistryHive.Users => "HKU",
             _ => "HKCC",
         };
-        return subPath.Length == 0 ? prefix : prefix + "\\" + subPath;
+        // A path is built from key names, which can hold an address.
+        return subPath.Length == 0 ? prefix : prefix + "\\" + JumpBag.Core.Safety.NeverCollect.ScrubAddresses(subPath);
     }
 }

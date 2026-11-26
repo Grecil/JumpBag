@@ -144,6 +144,7 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData("GITHUB_TOKEN", true)]
     [InlineData("OPENAI_API_KEY", true)]
     [InlineData("DhcpNetworkHint", true)]
+    [InlineData("LinkLayerAddress", true)]
     [InlineData("MachineName", false)]
     [InlineData("Caption", false)]
     public void HidesWhatIdentifiesHardwareOrPeople(string property, bool hidden) =>
@@ -229,5 +230,34 @@ public sealed class QueryToolsTests : IDisposable
         }
 
         Assert.NotNull(CimQuery.Run("SELECT * FROM MSFT_NetConnectionProfile WHERE Name = 'guess'", ns).Error);
+    }
+
+    // On this PC: the Bluetooth radio's device ID (SWD\RADIO\BLUETOOTH_<address>) and a device container's GUID carry
+    // an adapter's address, in device lists and in the registry. Without the JSON layer's masking, the query tools
+    // themselves must not return any of this PC's adapter addresses. Compared, never printed.
+    [Fact]
+    public void TheRealDeviceIdsNeverReturnThisPcsAddresses()
+    {
+        var addresses = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Select(n => n.GetPhysicalAddress().ToString())
+            .Where(a => a.Length == 12 && a.Trim('0').Length > 0 && a != "FFFFFFFFFFFF")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (addresses.Count == 0)
+            return;
+
+        var results = new (string What, object Result)[]
+        {
+            ("Win32_PnPEntity", CimQuery.Run(@"SELECT * FROM Win32_PnPEntity WHERE DeviceID LIKE 'SWD\\%' OR DeviceID LIKE 'BTH%'", max: 200)),
+            ("Win32_PnPSignedDriver", CimQuery.Run(@"SELECT DeviceID, DeviceName FROM Win32_PnPSignedDriver WHERE DeviceID LIKE 'SWD\\%' OR DeviceID LIKE 'BTH%'", max: 200)),
+            ("Win32_SystemDevices", CimQuery.Run("SELECT * FROM Win32_SystemDevices", max: 200)),
+            (@"Enum\SWD", RegistryQuery.Read(@"HKLM\SYSTEM\CurrentControlSet\Enum\SWD", depth: 2)),
+            ("DeviceContainers", RegistryQuery.Read(@"HKLM\SYSTEM\CurrentControlSet\Control\DeviceContainers", depth: 1)),
+        };
+
+        foreach (var (what, result) in results)
+        {
+            var flat = System.Text.Json.JsonSerializer.Serialize(result).Replace(":", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+            Assert.False(addresses.Any(a => flat.Contains(a, StringComparison.OrdinalIgnoreCase)), $"an adapter address came back from {what}");
+        }
     }
 }
