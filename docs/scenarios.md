@@ -41,7 +41,7 @@ The last one, **update-service-disabled**, needed a policy change: the finding n
 
 `--checkup` (`Invoke-RoundTrips.ps1 -Scenarios -Checkup`) checks each fault against `jumpbag checkup` instead of the area's own tool, and ranks the expected finding among the findings the clean machine didn't already have (a baseline checkup runs first).
 
-2026-11-26, Windows Sandbox: **20 of 20 found, with their fix.** Ranked among the new findings, the expected one came first in 15 of 18, and in the top 3 in all 18; the other 2 (a WSUS policy and UAC off) were already true of the clean Sandbox. Where it came second, the same planted fault had produced two findings. The first checkup run missed 4: the sound check timed out with 23 checks running at once (its limit went from 6 to 12 seconds), and the runner matched against escaped JSON.
+2026-11-26, Windows Sandbox: **20 of 20 found, with their fix.** Ranked among the new findings, the expected one came first in 15 of 18, and in the top 3 in all 18; the other 2 (a WSUS policy and UAC off) were already true of the clean Sandbox. In the 3 where it came second (dead PATH entries, a shadowed tool, a `.wslconfig` typo), another new finding ranked above it; which one wasn't recorded. The first checkup run missed 4: the two sound scenarios found nothing, probably because the sound check ran out of time with 23 checks running at once (they passed once its limit went from 6 to 12 seconds); one scenario's pattern was too literal; and the runner matched against escaped JSON.
 
 ## Level 2: with a model (not built yet)
 
