@@ -1,3 +1,4 @@
+using JumpBag.Core.Insight;
 using System.Runtime.InteropServices;
 
 namespace JumpBag.Core.Peripherals;
@@ -34,6 +35,9 @@ public sealed record AudioReport
 
     /// <summary>What Windows does to other sounds during a call: "mute", "reduce by 80%" (Windows' default), "reduce by 50%" or "do nothing".</summary>
     public string? CallDucking { get; init; }
+
+    /// <summary>The Windows Audio services' state and start type, such as "Stopped, start Disabled".</summary>
+    public Dictionary<string, string> Services { get; init; } = [];
 
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
@@ -79,6 +83,8 @@ public static class AudioCollector
                 3 => "do nothing",
                 _ => "reduce by 80%",
             },
+            Services = Wmi.Query(Wmi.Cimv2, "SELECT Name, State, StartMode FROM Win32_Service WHERE Name = 'Audiosrv' OR Name = 'AudioEndpointBuilder'", notes, "Audio services")
+                .ToDictionary(s => Wmi.Str(s, "Name") ?? "", s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}"),
             Notes = notes,
         };
         return report with { Findings = Findings(report) };
@@ -87,7 +93,11 @@ public static class AudioCollector
     /// <summary>The device-list findings, then format, Bluetooth, microphone and accessibility ones.</summary>
     internal static List<string> Findings(AudioReport r)
     {
-        var findings = Findings(r.Playback, r.Recording);
+        // With either audio service disabled there is no sound at all; that comes before anything about devices.
+        var findings = new List<string>();
+        foreach (var (name, state) in r.Services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
+            findings.Add($"The {(name == "Audiosrv" ? "Windows Audio" : "Windows Audio Endpoint Builder")} service is disabled ({state}), so there is no sound and no devices show in Sound settings. \"Debloat\" tools often do this: services.start-type.set name={name} start_type=Automatic.");
+        findings.AddRange(Findings(r.Playback, r.Recording));
         var playback = r.Playback.Where(d => d.State == "active").ToList();
 
         foreach (var device in playback.Where(d => (d.Default || d.CommunicationsDefault) && d.Connection == "Bluetooth hands-free"))

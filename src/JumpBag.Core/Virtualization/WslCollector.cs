@@ -518,7 +518,7 @@ public static class WslCollector
         if (w.Config is { } config)
         {
             foreach (var problem in config.Problems)
-                findings.Add($".wslconfig: {problem}");
+                findings.Add($".wslconfig: {problem.TrimEnd('.')}. Set what was meant with wsl.config.set key=<section.name> value=<value> (for example key=wsl2.memory value=8GB), which writes a valid line and keeps the old file for undo.");
             if (config.Settings.TryGetValue("wsl2.memory", out var memory) && WslConfigFile.Bytes(memory) is { } bytes && TotalMemoryBytes() is { } total && bytes > total)
                 findings.Add($".wslconfig sets memory={memory}, more than this PC has; WSL caps it, but a value under the PC's memory leaves room for Windows.");
         }

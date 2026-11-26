@@ -83,7 +83,9 @@ public static class PrinterCollector
     {
         var findings = new List<string>();
         if (spooler is not null && !spooler.StartsWith("Running", StringComparison.OrdinalIgnoreCase))
-            findings.Add($"The print spooler isn't running ({spooler}), so nothing can print.");
+            findings.Add(spooler.Contains("Disabled", StringComparison.OrdinalIgnoreCase)
+                ? $"The print spooler is disabled ({spooler}), so nothing can print and printers vanish from Settings. \"Debloat\" tools often do this: services.start-type.set name=Spooler start_type=Automatic."
+                : $"The print spooler isn't running ({spooler}), so nothing can print. A restart usually starts it again; if it keeps stopping, a printer driver is crashing it (get_devices).");
         foreach (var p in printers.Where(p => p.StuckJobs > 0))
             findings.Add($"{p.Name} has {p.StuckJobs} stuck job(s), which block everything behind them: printers.queue.clear printer=\"{p.Name}\".");
         foreach (var p in printers.Where(p => p.Offline && !p.Name.StartsWith("Microsoft", StringComparison.Ordinal)))

@@ -69,9 +69,20 @@ public sealed class PrintersPackTests : IDisposable
 
         var findings = PrinterCollector.Findings("Stopped, start Disabled", printers);
 
-        Assert.Contains(findings, f => f.StartsWith("The print spooler isn't running", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.StartsWith("The print spooler is disabled", StringComparison.Ordinal)
+            && f.Contains("services.start-type.set name=Spooler start_type=Automatic", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("1 stuck job(s)", StringComparison.Ordinal) && f.Contains("printers.queue.clear", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("work offline", StringComparison.Ordinal));
+    }
+
+    // Stopped but not disabled: a restart or a crashing driver, not something to reconfigure.
+    [Fact]
+    public void AStoppedSpoolerIsntReconfigured()
+    {
+        var finding = Assert.Single(PrinterCollector.Findings("Stopped, start Auto", []), f => f.Contains("spooler", StringComparison.Ordinal));
+
+        Assert.StartsWith("The print spooler isn't running", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("services.start-type.set", finding, StringComparison.Ordinal);
     }
 
     [Theory]
