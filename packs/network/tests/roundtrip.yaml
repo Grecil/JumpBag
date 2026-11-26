@@ -1,0 +1,13 @@
+cases:
+  - action: network.dns.servers.set
+    params: { adapter: '{adapter}', servers: '1.1.1.1,8.8.8.8' }
+  - action: network.dns.automatic
+    with:
+      - action: network.dns.servers.set
+        params: { adapter: '{adapter}', servers: '1.1.1.1,8.8.8.8' }
+    params: { adapter: '{adapter}' }
+  - action: network.ip.automatic
+    params: { adapter: '{adapter}' }
+skip:
+  - action: network.firewall.block-rule.disable
+    reason: needs an outbound block rule, and a fresh Windows has none the pack may touch

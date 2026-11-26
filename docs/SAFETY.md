@@ -110,7 +110,7 @@ Defined in [`src/Agent.Core/Safety/ProtectedServices.cs`](../src/Agent.Core/Safe
 - Every action has at least one `verify` check.
 - Actions touching network, boot, display or input have a `deadman` block, so the engine can revert them without pack code or the model. Its check is one of `internet_reachable`, `gateway_reachable` or `dns_answers`: built in, and taking no arguments, because the switch passes none (a check that needs arguments would always fail and revert every change).
 - Every script reference (`name.ps1#Function`) points at a script and function that exist.
-- Packs with actions have Pester tests that run apply, verify and rollback in the CI VM.
+- Every reversible action is run for real, then undone, on a disposable machine (`agent pack roundtrip`, in CI on a GitHub-hosted runner, or locally in Windows Sandbox): it must commit, and its undo must restore exactly the captured state. Actions that need parameters have a case in `tests/roundtrip.yaml`, or a skip with the reason. Packs with scripts also have Pester tests for their helpers.
 - No script uses an operation on the Never list.
 
 ## Review rules

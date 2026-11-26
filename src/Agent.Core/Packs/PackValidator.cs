@@ -63,6 +63,7 @@ public static partial class PackValidator
 
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var usesScripts = false;
+        var loaded = new List<ActionManifest>();
         foreach (var file in actionFiles)
         {
             var action = YamlLoader.Load<ActionManifest>(file, issues);
@@ -72,7 +73,11 @@ public static partial class PackValidator
             action.Normalize();
             usesScripts |= !action.IsDeclarative;
             ValidateAction(action, pack.Name, actionsDir, file, seenIds, issues);
+            loaded.Add(action);
         }
+
+        if (loaded.Count > 0)
+            ValidateRoundTrips(dir, loaded, issues);
 
         // Watcher rules: the same checks the watcher applies when it loads them.
         var rulesDir = Path.Combine(dir, "rules");
@@ -444,6 +449,49 @@ public static partial class PackValidator
         var definition = new Regex($@"(?im)^\s*function\s+{Regex.Escape(function)}(?=[\s{{(]|$)");
         if (!definition.IsMatch(File.ReadAllText(scriptPath)))
             issues.Add(Error("action.script-function", file, $"{field}: function '{function}' is not defined in {scriptName}."));
+    }
+
+    /// <summary>
+    /// Every reversible action is run for real, then undone, on a disposable machine ('agent pack roundtrip').
+    /// Ones without required parameters run as they are; the rest need a case in tests/roundtrip.yaml, or a
+    /// skip saying why they can't run there.
+    /// </summary>
+    private static void ValidateRoundTrips(string dir, List<ActionManifest> actions, List<ValidationIssue> issues)
+    {
+        var path = Path.Combine(dir, "tests", "roundtrip.yaml");
+        var file = RoundTripFile.Load(dir, issues) ?? new RoundTripFile();
+        var byId = actions.ToDictionary(a => a.Id, StringComparer.Ordinal);
+
+        foreach (var c in file.Cases)
+        {
+            if (!byId.TryGetValue(c.Action, out var action))
+            {
+                issues.Add(Error("roundtrip.unknown", path, $"Case for '{c.Action}', which isn't an action in this pack."));
+                continue;
+            }
+
+            foreach (var name in c.Params.Keys.Where(k => !action.Params.ContainsKey(k)))
+                issues.Add(Error("roundtrip.param", path, $"{c.Action} has no parameter '{name}'."));
+            foreach (var name in action.Params.Where(p => p.Value.Required && !c.Params.ContainsKey(p.Key)).Select(p => p.Key))
+                issues.Add(Error("roundtrip.param", path, $"The case for {c.Action} leaves out its required parameter '{name}'."));
+        }
+
+        foreach (var s in file.Skip)
+        {
+            if (!byId.ContainsKey(s.Action))
+                issues.Add(Error("roundtrip.unknown", path, $"Skip for '{s.Action}', which isn't an action in this pack."));
+            if (string.IsNullOrWhiteSpace(s.Reason))
+                issues.Add(Error("roundtrip.reason", path, $"Say why {s.Action} can't be run on a disposable machine."));
+        }
+
+        foreach (var action in actions.Where(a => !a.Irreversible && a.Params.Values.Any(p => p.Required)))
+        {
+            if (!file.Cases.Any(c => c.Action == action.Id) && !file.Skip.Any(s => s.Action == action.Id))
+            {
+                issues.Add(Error("roundtrip.missing", path,
+                    $"{action.Id} needs parameters, so it isn't run for real automatically. Add a case with its parameters to tests/roundtrip.yaml, or a skip with the reason it can't run on a disposable machine."));
+            }
+        }
     }
 
     private static void ValidateTestsExist(string dir, List<ValidationIssue> issues)

@@ -15,6 +15,7 @@ packs/<name>/
   rules/                    watcher rules (phase 8)
   playbooks/                markdown guidance the model reads (phase 1)
   tests/
+    roundtrip.yaml          parameters for running actions for real on a disposable machine
     <script>.Tests.ps1      Pester 5 tests
 ```
 
@@ -179,17 +180,32 @@ Any action that writes a registry path taken from a parameter must start with a 
 
 ## Tests
 
-Every pack with actions needs Pester 5 tests in `tests/`. Test at least:
+**Round trips (required).** Every reversible action is run for real, then undone, on a disposable machine: `agent pack roundtrip packs` must see it commit (its own `verify` checks pass) and its undo must put back exactly the state captured before. Actions without required parameters run as they are. For the others, `tests/roundtrip.yaml` gives parameters, or says why the action can't run on a disposable machine:
 
-1. `Apply` makes the change that `verify` expects.
-2. `Rollback` restores the previous state when there was one.
-3. `Rollback` restores the absence of state when there was none.
+```yaml
+cases:
+  - action: registry.user-value.delete
+    with:                       # run first, undone afterwards: something to delete
+      - action: registry.user-value.set
+        params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe, type: String, value: kept }
+    params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe }
+  - action: network.dns.servers.set
+    params: { adapter: '{adapter}', servers: '1.1.1.1,8.8.8.8' }   # {adapter}, {scratch}, {profile}
+skip:
+  - action: drivers.rollback
+    reason: needs a device with an earlier driver in the driver store
+```
 
-CI runs these on a fresh Windows VM, so tests may change system state. Clean up anyway.
+`agent pack validate` fails a pack whose reversible action needs parameters and has neither a case nor a skip. Each round trip ends passed, failed, or not applicable (the plan or a precondition says it can't run there, such as no GPU for GPU scheduling); only failures fail the run. Irreversible actions aren't round-tripped.
+
+`agent pack roundtrip` refuses to run on a real PC. It runs in Windows Sandbox, on a GitHub-hosted runner (CI runs it on every push), or in a virtual machine marked with `AGENT_DISPOSABLE_VM=1`. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself.
+
+**Pester (for script packs).** Packs with scripts also keep Pester 5 tests in `tests/` for their helper functions: parsing, validation, the pieces that are hard to reach through a whole action.
 
 ## Check your pack
 
 ```powershell
 dotnet run --project src/Agent.Cli -- pack validate packs/<name>
 Invoke-Pester -Path packs/<name>
+./tests/sandbox/Invoke-RoundTrips.ps1 -Pack <name>   # runs its actions for real in Windows Sandbox
 ```

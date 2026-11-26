@@ -1,0 +1,8 @@
+cases:
+  - action: keyboard.layout.add
+    params: { language: fr-FR }
+  - action: keyboard.layout.remove
+    with:
+      - action: keyboard.layout.add
+        params: { language: en-US, layout: '0409:00020409' }
+    params: { layout: '0409:00020409' }

@@ -1,0 +1,10 @@
+cases:
+  - action: dev.path.add
+    params: { entry: '{scratch}\bin' }
+  - action: dev.path.remove
+    with:
+      - action: dev.path.add
+        params: { entry: '{scratch}\tools' }
+    params: { entry: '{scratch}\tools' }
+  - action: dev.path.remove-machine
+    params: { entry: 'C:\Windows\System32\OpenSSH\' }

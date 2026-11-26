@@ -1,0 +1,3 @@
+skip:
+  - action: debloat.app.remove
+    reason: Windows Sandbox has almost no Store apps, and reinstalling one there needs the Store

@@ -1,0 +1,6 @@
+# Run for real, then undone, on a disposable machine: agent pack roundtrip (see docs/pack-authoring.md).
+skip:
+  - action: accounts.admin.grant
+    reason: needs a second local account, and creating accounts isn't something the packs do
+  - action: accounts.admin.revoke
+    reason: needs a second local account that is an administrator

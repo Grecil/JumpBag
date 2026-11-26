@@ -1,0 +1,3 @@
+cases:
+  - action: time.zone.set
+    params: { id: Pacific Standard Time }

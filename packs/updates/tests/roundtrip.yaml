@@ -1,0 +1,5 @@
+cases:
+  - action: updates.active-hours.set
+    params: { start: '8', end: '20' }
+  - action: updates.pause
+    params: { weeks: '1' }

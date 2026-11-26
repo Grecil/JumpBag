@@ -1,0 +1,3 @@
+skip:
+  - action: audio.default.set
+    reason: needs two real audio devices; Windows Sandbox has none

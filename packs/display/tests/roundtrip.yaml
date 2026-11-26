@@ -1,0 +1,5 @@
+skip:
+  - action: display.hdr.set
+    reason: needs an HDR display; Windows Sandbox's virtual display has none
+  - action: display.refresh-rate.set
+    reason: needs a display with more than one refresh rate; Windows Sandbox's virtual display has one

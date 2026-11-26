@@ -1,0 +1,15 @@
+cases:
+  - action: wsl.config.set
+    params: { key: memory, value: 4GB }
+  - action: wsl.config.reset
+    with:
+      - action: wsl.config.set
+        params: { key: memory, value: 4GB }
+    params: { key: memory }
+skip:
+  - action: wsl.default.set
+    reason: needs two installed WSL distributions
+  - action: wsl.distro.move
+    reason: needs an installed WSL distribution
+  - action: wsl.feature.set
+    reason: turning a Windows feature on or off needs a restart, which Windows Sandbox doesn't survive

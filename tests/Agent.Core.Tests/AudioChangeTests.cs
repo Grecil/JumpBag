@@ -27,7 +27,7 @@ public sealed class AudioChangeTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tests]\nmin_windows_build: 19045\n");
         File.WriteAllText(Path.Combine(dir, "actions", "audio.set.yaml"),
             $"id: test.audio.set\nversion: 1.0.0\ntitle: Test\ntier: auto-undo\nelevation: none\nreboot: none\ntouches: {touches}\nparams:\n  device: {{ type: string, required: true }}\nset_audio_default:\n{change}");
-        return PackValidator.Validate(dir).Issues.Where(i => i.Severity == Severity.Error).Select(i => i.Code).ToList();
+        return PackValidator.Validate(dir).Issues.Where(i => i.Severity == Severity.Error && !i.Code.StartsWith("roundtrip.", StringComparison.Ordinal)).Select(i => i.Code).ToList(); // coverage is tested elsewhere
     }
 
     [Fact]

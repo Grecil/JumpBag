@@ -1,0 +1,7 @@
+skip:
+  - action: drivers.rollback
+    reason: needs a device with an earlier driver in the driver store
+  - action: drivers.rollback-display
+    reason: needs a graphics adapter with an earlier driver in the driver store
+  - action: drivers.rollback-network
+    reason: needs a network adapter with an earlier driver in the driver store

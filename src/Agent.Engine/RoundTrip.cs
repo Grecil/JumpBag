@@ -1,0 +1,169 @@
+using System.Diagnostics;
+using System.Net.NetworkInformation;
+using Agent.Core.Insight;
+using Agent.Core.Packs;
+
+namespace Agent.Engine;
+
+/// <summary>One action's round trip: passed, failed, not applicable here, or skipped (and why).</summary>
+public sealed record RoundTripResult(string Action, string Result, string Detail, double Seconds);
+
+/// <summary>
+/// Runs pack actions for real, then undoes them, on a disposable machine: each must commit (its own checks
+/// pass) and its undo must put back exactly the state saved before (the engine's undo check). This changes
+/// Windows, so it refuses to run anywhere but Windows Sandbox, a GitHub-hosted runner, or a virtual machine
+/// explicitly marked disposable (AGENT_DISPOSABLE_VM=1).
+/// </summary>
+public static class RoundTrip
+{
+    public const string Passed = "passed";
+    public const string Failed = "failed";
+    public const string NotApplicable = "not applicable";
+    public const string Skipped = "skipped";
+
+    /// <summary>Null on a disposable machine; otherwise why it won't run here.</summary>
+    public static string? WhyNotDisposable(Func<string, string?>? env = null, string? userName = null, Func<bool>? isVirtual = null)
+    {
+        env ??= Environment.GetEnvironmentVariable;
+        userName ??= Environment.UserName;
+        if (userName.Equals("WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase))
+            return null; // Windows Sandbox: thrown away when its window closes
+        if (env("GITHUB_ACTIONS") == "true" && env("RUNNER_ENVIRONMENT") == "github-hosted")
+            return null; // a fresh VM per job
+        if (env("AGENT_DISPOSABLE_VM") == "1" && (isVirtual ?? IsVirtualMachine)())
+            return null;
+        return "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, on a GitHub-hosted runner, or in a virtual machine you mark disposable with AGENT_DISPOSABLE_VM=1. Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
+    }
+
+    private static bool IsVirtualMachine()
+    {
+        var notes = new List<string>();
+        var system = Wmi.Query(Wmi.Cimv2, "SELECT Manufacturer, Model FROM Win32_ComputerSystem", notes, "Computer").FirstOrDefault();
+        var text = $"{Wmi.Str(system!, "Manufacturer")} {Wmi.Str(system!, "Model")}";
+        return new[] { "Virtual Machine", "VMware", "VirtualBox", "QEMU", "KVM", "Xen", "Parallels" }.Any(v => text.Contains(v, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static List<RoundTripResult> Run(string packsRoot, string? pack, string? onlyAction, TextWriter progress)
+    {
+        var catalog = ActionCatalog.Load(packsRoot);
+        foreach (var problem in catalog.Problems)
+            progress.WriteLine($"pack problem: {problem}");
+
+        var scratch = Path.Combine(Path.GetTempPath(), "agent-roundtrip-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Path.Combine(scratch, "data"));
+        var engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), new EngineOptions
+        {
+            // A restore point per Confirm-tier action would take minutes each, and the machine is thrown away.
+            CreateRestorePoint = _ => new CheckResult(false, "skipped: round trip on a disposable machine"),
+        });
+        var placeholders = new Dictionary<string, string>
+        {
+            ["{scratch}"] = Path.Combine(scratch, "data"),
+            ["{profile}"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ["{adapter}"] = PrimaryAdapter() ?? "Ethernet",
+        };
+
+        var results = new List<RoundTripResult>();
+        foreach (var group in catalog.Actions.Where(a => pack is null || a.PackName == pack).GroupBy(a => a.PackName).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var file = RoundTripFile.Load(Path.GetDirectoryName(group.First().ActionsDirectory)!) ?? new RoundTripFile();
+            foreach (var action in group.OrderBy(a => a.Id, StringComparer.Ordinal).Where(a => onlyAction is null || a.Id == onlyAction))
+            {
+                var manifest = action.Manifest;
+                var cases = file.Cases.Where(c => c.Action == action.Id).ToList();
+                RoundTripResult[] outcome;
+                if (manifest.Irreversible)
+                    outcome = [new(action.Id, Skipped, "irreversible: there's nothing to undo", 0)];
+                else if (file.Skip.FirstOrDefault(s => s.Action == action.Id) is { } skip)
+                    outcome = [new(action.Id, Skipped, skip.Reason, 0)];
+                else if (cases.Count > 0)
+                    outcome = [.. cases.Select(c => Case(engine, c, placeholders))];
+                else if (manifest.Params.Values.Any(p => p.Required))
+                    outcome = [new(action.Id, Skipped, "needs parameters and has no case in tests/roundtrip.yaml", 0)];
+                else
+                    outcome = [Case(engine, new RoundTripCase { Action = action.Id }, placeholders)];
+
+                foreach (var r in outcome)
+                {
+                    progress.WriteLine($"{r.Result,-15} {r.Action,-42} {r.Seconds,5:0.0}s  {r.Detail}");
+                    results.Add(r);
+                }
+            }
+        }
+
+        try
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The machine is disposable; leftovers don't matter.
+        }
+
+        return results;
+    }
+
+    private static RoundTripResult Case(TransactionEngine engine, RoundTripCase c, Dictionary<string, string> placeholders)
+    {
+        var timer = Stopwatch.StartNew();
+        var setUp = new List<JournalEntry>();
+        try
+        {
+            foreach (var step in c.With)
+            {
+                var prepared = engine.Run(step.Action, Resolve(step.Params, placeholders), Approved());
+                if (prepared.Outcome != Outcomes.Committed)
+                    return new(c.Action, NotApplicable, $"setting up with {step.Action} didn't work ({prepared.Outcome}): {prepared.Error}", timer.Elapsed.TotalSeconds);
+                setUp.Add(prepared);
+            }
+
+            var parameters = Resolve(c.Params, placeholders);
+            var plan = engine.Plan(c.Action, parameters);
+            if (!plan.CanRun)
+                return new(c.Action, NotApplicable, string.Join(" ", plan.Problems), timer.Elapsed.TotalSeconds);
+
+            var entry = engine.Run(c.Action, parameters, Approved());
+            switch (entry.Outcome)
+            {
+                case Outcomes.PreconditionFailed or Outcomes.Refused:
+                    return new(c.Action, NotApplicable, entry.Error ?? entry.Outcome, timer.Elapsed.TotalSeconds);
+                case Outcomes.Committed:
+                    var undo = engine.Undo(entry.Id, Approved());
+                    return undo.Outcome == Outcomes.Undone
+                        ? new(c.Action, Passed, "applied, verified, undone, and the saved state matched", timer.Elapsed.TotalSeconds)
+                        : new(c.Action, Failed, $"applied, but undo ended {undo.Outcome}: {undo.Error}", timer.Elapsed.TotalSeconds);
+                default:
+                    return new(c.Action, Failed, $"{entry.Outcome}: {entry.Error}", timer.Elapsed.TotalSeconds);
+            }
+        }
+        catch (Exception ex) when (ex is EngineException or InvalidOperationException)
+        {
+            return new(c.Action, Failed, ex.Message, timer.Elapsed.TotalSeconds);
+        }
+        finally
+        {
+            for (var i = setUp.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    engine.Undo(setUp[i].Id, Approved());
+                }
+                catch (EngineException)
+                {
+                    // Disposable machine: a set-up step left behind doesn't matter.
+                }
+            }
+        }
+    }
+
+    private static RunRequest Approved() => new(Approved: true, RequestedBy: "roundtrip", Reason: "round trip on a disposable machine");
+
+    internal static Dictionary<string, string> Resolve(Dictionary<string, string> parameters, Dictionary<string, string> placeholders) =>
+        parameters.ToDictionary(p => p.Key, p => placeholders.Aggregate(p.Value, (value, ph) => value.Replace(ph.Key, ph.Value, StringComparison.Ordinal)), StringComparer.Ordinal);
+
+    /// <summary>The adapter carrying the default route: up, with a gateway, not a tunnel or loopback.</summary>
+    private static string? PrimaryAdapter() =>
+        NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel))
+            .FirstOrDefault(n => n.GetIPProperties().GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))?.Name;
+}

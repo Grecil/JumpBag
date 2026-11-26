@@ -1,0 +1,3 @@
+cases:
+  - action: services.start-type.set
+    params: { name: Spooler, start_type: Manual }

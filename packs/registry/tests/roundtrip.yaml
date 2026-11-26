@@ -1,0 +1,15 @@
+cases:
+  - action: registry.user-value.set
+    params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe, type: DWord, value: '1' }
+  - action: registry.user-value.delete
+    with:
+      - action: registry.user-value.set
+        params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe, type: String, value: kept }
+    params: { path: 'HKCU:\Software\AgentRoundTrip', name: Probe }
+  - action: registry.machine-value.set
+    params: { path: 'HKLM:\SOFTWARE\AgentRoundTrip', name: Probe, type: QWord, value: '42' }
+  - action: registry.machine-value.delete
+    with:
+      - action: registry.machine-value.set
+        params: { path: 'HKLM:\SOFTWARE\AgentRoundTrip', name: Probe, type: MultiString, value: 'a,b' }
+    params: { path: 'HKLM:\SOFTWARE\AgentRoundTrip', name: Probe }

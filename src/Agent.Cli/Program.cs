@@ -28,6 +28,9 @@ internal static class Cli
             case ["pack", "validate", .. var paths] when paths.Length > 0:
                 return ValidatePacks(paths, stdout, stderr);
 
+            case ["pack", "roundtrip", var packsRoot, .. var rest]:
+                return RoundTrips(packsRoot, rest, stdout, stderr);
+
             case ["snapshot", .. var options]:
                 return TakeSnapshot(options, stdout, stderr);
 
@@ -219,6 +222,47 @@ internal static class Cli
                 PrintHelp(stderr);
                 return 2;
         }
+    }
+
+    /// <summary>
+    /// 'agent pack roundtrip &lt;packs&gt; [--pack p] [--action id] [--out results.json]': runs actions for real and
+    /// undoes them, on a disposable machine only. Exit 1 if any failed.
+    /// </summary>
+    private static int RoundTrips(string packsRoot, string[] options, TextWriter stdout, TextWriter stderr)
+    {
+        if (Agent.Engine.RoundTrip.WhyNotDisposable() is { } why)
+        {
+            stderr.WriteLine(why);
+            return 2;
+        }
+
+        string? pack = null, action = null, outFile = null;
+        for (var i = 0; i < options.Length; i++)
+        {
+            switch (options[i])
+            {
+                case "--pack" when i + 1 < options.Length:
+                    pack = options[++i];
+                    break;
+                case "--action" when i + 1 < options.Length:
+                    action = options[++i];
+                    break;
+                case "--out" when i + 1 < options.Length:
+                    outFile = options[++i];
+                    break;
+                default:
+                    stderr.WriteLine($"Unknown option: {options[i]}");
+                    return 2;
+            }
+        }
+
+        var results = Agent.Engine.RoundTrip.Run(packsRoot, pack, action, stdout);
+        var counts = results.GroupBy(r => r.Result).ToDictionary(g => g.Key, g => g.Count());
+        stdout.WriteLine();
+        stdout.WriteLine(string.Join(", ", new[] { "passed", "failed", "not applicable", "skipped" }.Select(k => $"{counts.GetValueOrDefault(k)} {k}")));
+        if (outFile is not null)
+            File.WriteAllText(outFile, InsightJson.Serialize(results, redact: false));
+        return counts.GetValueOrDefault(Agent.Engine.RoundTrip.Failed) > 0 ? 1 : 0;
     }
 
     private static int ValidatePacks(string[] paths, TextWriter stdout, TextWriter stderr)

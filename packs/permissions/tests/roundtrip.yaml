@@ -1,0 +1,3 @@
+skip:
+  - action: permissions.ownership.take
+    reason: needs a folder owned by another PC's account, as on a disk moved from an old PC

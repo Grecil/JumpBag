@@ -1,0 +1,134 @@
+<#
+.SYNOPSIS
+    Runs every pack action for real, then undoes it, inside Windows Sandbox: agent pack roundtrip.
+
+.DESCRIPTION
+    Windows Sandbox is a throwaway Windows: whatever the actions change there is gone when it closes, and
+    this PC is untouched. The script publishes agent.dll, stages it
+    with the packs, starts a Sandbox that runs the round trips and shuts itself down, waits for the results
+    and prints them.
+
+    Needs Windows Sandbox (Windows Pro, Enterprise or Education: Settings, System, Optional features, More
+    Windows features, Windows Sandbox) and the .NET 10 SDK. Only one Sandbox can run at a time.
+
+.PARAMETER Pack
+    Only this pack.
+
+.PARAMETER Action
+    Only this action.
+
+.PARAMETER TimeoutMinutes
+    How long to wait for the Sandbox before giving up. Default 40.
+#>
+param(
+    [string] $Pack,
+    [string] $Action,
+    [int] $TimeoutMinutes = 40
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$sandbox = Join-Path $env:SystemRoot 'System32\WindowsSandbox.exe'
+if (-not (Test-Path $sandbox)) {
+    throw 'Windows Sandbox is not installed. Turn it on in Settings, System, Optional features, More Windows features.'
+}
+if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) {
+    throw 'A Windows Sandbox is already running; close it first (only one can run at a time).'
+}
+
+$stage = Join-Path ([IO.Path]::GetTempPath()) ('agent-roundtrip-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$results = Join-Path $stage 'results'
+New-Item -ItemType Directory -Force -Path $results | Out-Null
+
+# Windows Sandbox enforces an application control policy that blocks unsigned programs such as agent.exe's
+# launcher, and it has no .NET. So the Sandbox gets this PC's .NET (read-only) and runs agent.dll through
+# Microsoft's signed dotnet.exe.
+$dotnet = Split-Path (Get-Command dotnet -ErrorAction Stop).Source -Parent
+Write-Host "Publishing agent.dll to $stage\cli (run in the Sandbox with the .NET in $dotnet)"
+& dotnet publish (Join-Path $repo 'src\Agent.Cli') --configuration Release --output (Join-Path $stage 'cli') --nologo -v quiet
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $stage 'packs') -Recurse
+
+# Inside the Sandbox the staging folder is C:\agent. The run writes its results there, then shuts the Sandbox down.
+$filter = ''
+if ($Pack) { $filter += ",'--pack','$Pack'" }
+if ($Action) { $filter += ",'--action','$Action'" }
+$run = @"
+`$ErrorActionPreference = 'Continue'
+`$results = 'C:\agent\results'
+"started" | Out-File "`$results\started.txt" -Encoding ascii
+Start-Sleep -Seconds 10  # let networking settle after sign-in
+`$code = 99
+try {
+    `$exe = 'C:\dotnet\dotnet.exe'
+    "user: `$env:USERNAME; dotnet present: `$(Test-Path `$exe)" | Out-File "`$results\diagnostics.txt" -Encoding ascii
+    `$arguments = @('C:\agent\cli\agent.dll','pack','roundtrip','C:\agent\packs','--out',"`$results\roundtrip.json"$filter)
+    `$process = Start-Process -FilePath `$exe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
+        -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"
+    `$code = `$process.ExitCode
+}
+catch {
+    `$_ | Out-String | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
+}
+"exit `$code" | Out-File "`$results\done.txt" -Encoding ascii
+shutdown.exe /s /t 5
+"@
+
+$wsb = @"
+<Configuration>
+  <VGpu>Disable</VGpu>
+  <Networking>Enable</Networking>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>$stage</HostFolder>
+      <SandboxFolder>C:\agent</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>$dotnet</HostFolder>
+      <SandboxFolder>C:\dotnet</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\agent\run.ps1</Command>
+  </LogonCommand>
+</Configuration>
+"@
+
+# Windows PowerShell's UTF-8 adds a byte-order mark, and Windows Sandbox then ignores the configuration
+# (its start-up command never runs). Write both files without one.
+$noBom = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText((Join-Path $stage 'run.ps1'), $run, $noBom)
+[IO.File]::WriteAllText((Join-Path $stage 'roundtrip.wsb'), $wsb, $noBom)
+
+Write-Host 'Starting Windows Sandbox. It closes by itself when the round trips are done.'
+Start-Process -FilePath $sandbox -ArgumentList "`"$(Join-Path $stage 'roundtrip.wsb')`""
+
+$started = Join-Path $results 'started.txt'
+$done = Join-Path $results 'done.txt'
+$startBy = (Get-Date).AddMinutes(5)
+$deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) {
+    if (-not (Test-Path $started) -and (Get-Date) -gt $startBy) {
+        Write-Warning "The Sandbox opened but didn't run its start-up command within 5 minutes. Close it; the files are in $stage."
+        exit 1
+    }
+    Start-Sleep -Seconds 10
+}
+
+foreach ($name in 'roundtrip.log', 'roundtrip.err', 'diagnostics.txt') {
+    $file = Join-Path $results $name
+    if ((Test-Path $file) -and (Get-Item $file).Length -gt 0) { Get-Content $file }
+}
+if (-not (Test-Path $done)) {
+    Write-Warning "The Sandbox didn't finish within $TimeoutMinutes minutes. Results so far: $results"
+    exit 1
+}
+
+# A run that never reported an exit code failed, whatever else it says.
+$digits = (Get-Content $done) -replace '[^\d-]', ''
+$exit = if ($digits) { [int]$digits } else { 1 }
+Write-Host "Results: $results\roundtrip.json"
+exit $exit

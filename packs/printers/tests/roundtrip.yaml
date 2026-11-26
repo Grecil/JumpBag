@@ -1,0 +1,3 @@
+cases:
+  - action: printers.default.set
+    params: { printer: Microsoft Print to PDF }

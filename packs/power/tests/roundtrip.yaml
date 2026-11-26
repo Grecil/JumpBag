@@ -1,0 +1,3 @@
+cases:
+  - action: power.plan.set
+    params: { plan: high-performance }

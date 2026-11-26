@@ -1,0 +1,3 @@
+cases:
+  - action: sharing.network-profile.set
+    params: { adapter: '{adapter}', category: Private }
