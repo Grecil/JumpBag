@@ -11,10 +11,12 @@
 
 ## 0. Start with `get_crash_history`
 
-It lists blue screens and unexpected shutdowns from the event log, telling a real blue screen from power loss, a shutdown while asleep or hibernating, and a held power button. It also lists the dump files with the bug check read from each header (code, name, usual cause, parameters), and the live kernel reports Windows writes when a driver misbehaves without crashing, named after that driver. Often that's enough to explain the pattern; open a dump in WinDbg only when you need the exact driver behind a blue screen.
+It lists blue screens and unexpected shutdowns from the event log, telling a real blue screen from power loss, a shutdown while asleep or hibernating, and a held power button. It also lists the dump files with the bug check read from each header (code, name, usual cause, parameters), and the live kernel reports Windows writes when a driver misbehaves without crashing, named after that driver. Often that's enough to explain the pattern; open a dump in WinDbg only when the probable cause is missing or you need the exact function.
 
 - **Unexpected shutdowns with no bug check** aren't blue screens: power loss, a hard freeze, overheating, or a failing power supply. When they happen while asleep or hibernating, look at Fast Startup and hibernation (power playbook) and the drivers that fail to wake (often Wi-Fi, graphics or USB).
 - **Live kernel reports** (for example `UcmUcsiCx.sys`, the USB-C connector manager) mean Windows recovered; repeated ones point at that driver's or the firmware's update.
+- **Blue screens with a minidump:** each finding names the drivers on the crashing stack and the **probable cause**: a stop code parameter pointing into a driver, or the first driver on the stack not made by Microsoft (its maker shown). Update, roll back (drivers playbook) or remove what installed that driver; graphics, network, storage and antivirus drivers are the usual ones. When only Windows' own drivers are on the stack, the finding names the area (graphics, storage, network, USB, firmware): the vendor driver for that hardware is the next suspect. This reads the dump directly, without symbols; WinDbg (below) is for the exact function, or when no driver stands out.
+- **Live kernel events** (`kind: "live kernel event"`): small dumps Windows keeps with its own reports when it caught a hang and recovered, analysed the same way. A few are normal; repeats with the same code and drivers point at that driver or firmware.
 
 ## 1. Find the dumps
 

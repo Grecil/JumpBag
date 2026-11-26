@@ -18,7 +18,11 @@ public sealed record DumpFile(
     List<string> Parameters,
     string? DumpType,
     string? Driver,
-    string? Note);
+    string? Note)
+{
+    /// <summary>For small dumps: the drivers on the crashing stack and the probable cause.</summary>
+    public DumpAnalysis? Analysis { get; init; }
+}
 
 /// <summary>A blue screen or an unexpected shutdown from the System event log.</summary>
 public sealed record CrashEvent(DateTimeOffset Time, string Kind, string? BugCheck, string? BugCheckName, string? Meaning, string? Detail);
@@ -150,6 +154,25 @@ public static partial class CrashCollector
             files.Add((Path.Combine(windows, "MEMORY.DMP"), "full memory dump"));
         Add(Path.Combine(windows, "LiveKernelReports"), "*.dmp", SearchOption.AllDirectories, "live kernel report");
 
+        // Windows Error Reporting keeps a small dump with each kernel report it hasn't sent (or has sent):
+        // live kernel events, where Windows recovered without a blue screen.
+        var wer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft", "Windows", "WER");
+        foreach (var queue in new[] { "ReportQueue", "ReportArchive" })
+        {
+            try
+            {
+                var folder = Path.Combine(wer, queue);
+                if (!Directory.Exists(folder))
+                    continue;
+                foreach (var report in Directory.EnumerateDirectories(folder, "Kernel_*"))
+                    files.AddRange(Directory.EnumerateFiles(report, "*.dmp").Select(f => (f, "live kernel event")));
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                notes.Add("Windows Error Reporting's kernel reports can only be read with administrator rights.");
+            }
+        }
+
         return files.Select(f => ReadDump(f.Path, f.Kind)).OrderByDescending(d => d.Written).Take(30).ToList();
     }
 
@@ -162,8 +185,12 @@ public static partial class CrashCollector
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var header = new byte[0x1000];
             var read = stream.Read(header, 0, header.Length);
+            stream.Dispose();
             return Header(header.AsSpan(0, read)) is { } h
                 ? new DumpFile(path, kind, info.Length / 1_000_000, h.Time ?? info.LastWriteTime, Hex(h.Code), Name(h.Code), Meaning(h.Code), h.Parameters, h.Type, driver, null)
+                {
+                    Analysis = h.Type == "small (minidump)" ? TriageDump.Analyse(path) : null,
+                }
                 : new DumpFile(path, kind, info.Length / 1_000_000, info.LastWriteTime, null, null, null, [], null, driver, "not a 64-bit Windows kernel dump");
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
@@ -322,18 +349,43 @@ public static partial class CrashCollector
             findings.Add(line);
         }
 
+        // What each blue screen's minidump says: the drivers on the crashing stack, and the likely culprit.
+        foreach (var dump in dumps.Where(d => d.Kind == "minidump" && d.Analysis is not null))
+            findings.Add($"The blue screen on {dump.Written:yyyy-MM-dd} ({dump.BugCheck}{(dump.BugCheckName is null ? "" : $" {dump.BugCheckName}")}): {Explain(dump.Analysis!)}");
+
         foreach (var group in dumps.Where(d => d.Kind == "live kernel report").GroupBy(d => d.Driver ?? d.BugCheckName ?? "unknown"))
         {
             var latest = group.First();
             findings.Add($"{group.Key} wrote {group.Count()} live kernel report(s), last on {latest.Written:yyyy-MM-dd}{(latest.Meaning is null ? "" : $": {latest.Meaning}")}.");
         }
 
+        // Live kernel events: Windows caught a hang or failure and recovered without a blue screen.
+        foreach (var group in dumps.Where(d => d.Kind == "live kernel event").GroupBy(d => d.BugCheck ?? "unknown"))
+        {
+            var latest = group.First();
+            var analysed = group.FirstOrDefault(d => d.Analysis is not null)?.Analysis;
+            var name = latest.BugCheckName is null ? "" : $" ({latest.BugCheckName})";
+            findings.Add($"Windows recovered from {group.Count()} live kernel event(s) with code {group.Key}{name}, last on {latest.Written:yyyy-MM-dd}, without a blue screen. {(analysed is null ? latest.Meaning ?? "" : Explain(analysed))}".TrimEnd());
+        }
+
         var big = dumps.Where(d => d.SizeMb >= 500).ToList();
         if (big.Count > 0)
             findings.Add($"{big.Count} large dump file(s) use {big.Sum(d => d.SizeMb) / 1000.0:0.#} GB. Once they've been analysed, they can be deleted to free space.");
 
-        if (screens.Count > 0 && debugger is null)
-            findings.Add("To name the driver behind a blue screen, install WinDbg (winget install Microsoft.WinDbg) and open the dump; the windows-bsod skill walks through it.");
+        var unexplained = dumps.Any(d => d.Kind == "minidump" && d.Analysis?.ProbableCause is null);
+        if (screens.Count > 0 && debugger is null && (unexplained || !dumps.Any(d => d.Kind == "minidump")))
+            findings.Add("For a fuller analysis of a blue screen (the exact function and a debugger's verdict), install WinDbg (winget install Microsoft.WinDbg) and open the dump with !analyze -v; the bsod playbook walks through it.");
         return findings;
+    }
+
+    internal static string Explain(DumpAnalysis analysis)
+    {
+        // The kernel is on every stack; Microsoft's name on every Windows driver is noise. Other makers are shown.
+        var drivers = analysis.StackDrivers.Where(d => !TriageDump.IsKernel(d.Name)).Take(6)
+            .Select(d => d.Company is null || d.Company.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) ? d.Name : $"{d.Name} ({d.Company})").ToList();
+        var stack = drivers.Count == 0 ? "" : $" Drivers on the crashing stack: {string.Join(", ", drivers)}.";
+        return analysis.ProbableCause is { } cause
+            ? $"the probable cause is {cause}, because {analysis.Why}. Update, roll back or remove what installed it.{stack}"
+            : analysis.Why is { } why ? $"{char.ToUpperInvariant(why[0])}{why[1..]}." : $"No driver stands out.{stack}";
     }
 }
