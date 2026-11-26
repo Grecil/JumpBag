@@ -99,15 +99,8 @@ public static class AccountsCollector
             "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null }; Admin = $admins -contains \"$($_.SID)\" } }) | ConvertTo-Json -Compress";
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", Script])
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            })!;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(15000);
+            var result = ProcessRunner.Run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", Script], TimeSpan.FromSeconds(15), notes);
+            var output = result is { TimedOut: false } ? result.Output : "";
             var json = output.Trim();
             if (json.Length == 0)
                 throw new InvalidOperationException("no output");

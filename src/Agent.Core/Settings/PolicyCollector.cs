@@ -163,24 +163,11 @@ public static class PolicyCollector
     /// <summary>"AzureAdJoined : YES" from dsregcmd /status; its field names aren't translated.</summary>
     private static bool? EntraJoined()
     {
-        try
-        {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "dsregcmd.exe"), "/status")
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            using var process = Process.Start(start);
-            if (process is null)
-                return null;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(10_000);
-            var line = output.Split('\n').FirstOrDefault(l => l.Trim().StartsWith("AzureAdJoined", StringComparison.OrdinalIgnoreCase));
-            return line is null ? null : line.Contains("YES", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
+        var result = ProcessRunner.RunSystem("dsregcmd.exe", ["/status"], TimeSpan.FromSeconds(10));
+        if (result is null || result.TimedOut)
             return null;
-        }
+        var line = result.Output.Split('\n').FirstOrDefault(l => l.Trim().StartsWith("AzureAdJoined", StringComparison.OrdinalIgnoreCase));
+        return line is null ? null : line.Contains("YES", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Windows' own enrollment authorities aren't MDM services; Intune shows as "MS DM Server".</summary>

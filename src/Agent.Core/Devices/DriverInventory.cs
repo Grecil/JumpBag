@@ -38,26 +38,9 @@ public static class DriverInventory
 
     private static string? PnpUtilXml(List<string> notes)
     {
-        try
-        {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), "/enum-devices /drivers /format xml /connected")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-            };
-            using var process = Process.Start(start)!;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-            return process.ExitCode == 0 && output.TrimStart().StartsWith("<?xml", StringComparison.Ordinal) ? output : null;
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            notes.Add("pnputil could not be run.");
-            return null;
-        }
+        // Listing every connected device's drivers takes a few seconds; a minute means pnputil is stuck.
+        var result = ProcessRunner.RunSystem("pnputil.exe", ["/enum-devices", "/drivers", "/format", "xml", "/connected"], TimeSpan.FromMinutes(1), notes, System.Text.Encoding.UTF8);
+        return result is { Succeeded: true } && result.Output.TrimStart().StartsWith("<?xml", StringComparison.Ordinal) ? result.Output : null;
     }
 
     private static string InfFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF");

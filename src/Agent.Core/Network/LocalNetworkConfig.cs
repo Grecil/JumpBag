@@ -88,23 +88,8 @@ public static partial class LocalNetworkConfig
 
     private static string? Netsh(string arguments)
     {
-        try
-        {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"), arguments)
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            using var process = Process.Start(start);
-            if (process is null)
-                return null;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(10_000);
-            return process.ExitCode == 0 ? output : null;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return null;
-        }
+        var result = ProcessRunner.RunSystem("netsh.exe", arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), TimeSpan.FromSeconds(10));
+        return result is { Succeeded: true } ? result.Output : null;
     }
 
     // ----- DNS over HTTPS -----

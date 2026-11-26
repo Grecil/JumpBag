@@ -62,30 +62,17 @@ public sealed partial class WslManagementCommand : PSCmdlet
 
     protected override void ProcessRecord()
     {
-        var start = new ProcessStartInfo(WslPath())
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in Arguments(Operation, Distro, Location))
-            start.ArgumentList.Add(argument);
-        start.Environment["WSL_UTF8"] = "1"; // otherwise wsl.exe writes UTF-16
+        var arguments = Arguments(Operation, Distro, Location).ToList();
+        var command = $"wsl {string.Join(' ', arguments)}";
+        // Moving a large distro or updating WSL can take minutes. WSL_UTF8 stops wsl.exe writing UTF-16.
+        var result = Agent.Core.ProcessRunner.Run(WslPath(), arguments, TimeSpan.FromMinutes(30), environment: new Dictionary<string, string> { ["WSL_UTF8"] = "1" })
+            ?? throw new InvalidOperationException("wsl.exe didn't start.");
+        if (result.TimedOut)
+            throw new TimeoutException($"{command} took more than 30 minutes and was stopped.");
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("wsl.exe didn't start.");
-        var stderr = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEnd();
-        // Moving a large distro or updating WSL can take minutes.
-        if (!process.WaitForExit(TimeSpan.FromMinutes(30)))
-        {
-            process.Kill();
-            throw new TimeoutException($"wsl {string.Join(' ', start.ArgumentList)} took more than 30 minutes and was stopped.");
-        }
-
-        var text = (output + stderr.Result).Trim();
-        if (process.ExitCode != 0 && !AllowFailure)
-            throw new InvalidOperationException($"wsl {string.Join(' ', start.ArgumentList)} failed: {text}");
+        var text = (result.Output + result.Error).Trim();
+        if (result.ExitCode != 0 && !AllowFailure)
+            throw new InvalidOperationException($"{command} failed: {text}");
         WriteObject(text);
     }
 }

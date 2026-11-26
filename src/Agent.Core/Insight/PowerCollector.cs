@@ -287,31 +287,16 @@ public static class PowerCollector
 
     private static List<SleepBlocker> Blockers(List<string> notes)
     {
-        string output;
-        try
+        var result = ProcessRunner.RunSystem("powercfg.exe", ["/requests"], TimeSpan.FromSeconds(30), notes);
+        if (result is null || result.TimedOut)
+            return [];
+        if (result.ExitCode != 0)
         {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"), "/requests")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using var process = Process.Start(start)!;
-            output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-            {
-                notes.Add("What keeps the PC awake (powercfg /requests) needs administrator rights.");
-                return [];
-            }
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            notes.Add("powercfg could not be run.");
+            notes.Add("What keeps the PC awake (powercfg /requests) needs administrator rights.");
             return [];
         }
 
+        var output = result.Output;
         return ParseRequests(output);
     }
 

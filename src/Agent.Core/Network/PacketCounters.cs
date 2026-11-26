@@ -57,17 +57,11 @@ public static class PacketCounters
 
     private static (int ExitCode, string Output) Run(string file, string arguments)
     {
-        var start = new ProcessStartInfo(file, arguments)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("pktmon did not start.");
-        var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output);
+        var result = ProcessRunner.Run(file, arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), TimeSpan.FromSeconds(60))
+            ?? throw new InvalidOperationException("pktmon did not start.");
+        if (result.TimedOut)
+            throw new TimeoutException($"pktmon {arguments} didn't finish within a minute and was stopped.");
+        return (result.ExitCode, result.Output + result.Error);
     }
 
     /// <summary>Reads pktmon's JSON: groups (one per adapter), their components, and each component's counters.</summary>

@@ -85,21 +85,7 @@ public static class DeadmanBackstop
         public void Dispose() => Remove(entryId);
     }
 
-    private static int Schtasks(params string[] arguments)
-    {
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
-        process.StandardOutput.ReadToEnd();
-        process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return process.ExitCode;
-    }
+    /// <summary>schtasks' exit code; -1 when it couldn't run or was stopped after 30 seconds, which callers treat as failure.</summary>
+    private static int Schtasks(params string[] arguments) =>
+        Agent.Core.ProcessRunner.RunSystem("schtasks.exe", arguments, TimeSpan.FromSeconds(30))?.ExitCode ?? -1;
 }

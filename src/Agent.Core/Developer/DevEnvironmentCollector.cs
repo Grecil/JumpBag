@@ -254,30 +254,8 @@ public static class DevEnvironmentCollector
 
     private static string? Run(string file, string arguments, List<string> notes)
     {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo(file, arguments)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            })!;
-            var output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(10000))
-            {
-                process.Kill();
-                notes.Add($"{Path.GetFileName(file)} didn't answer within 10 seconds.");
-                return null;
-            }
-
-            return output;
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            notes.Add($"Couldn't run {Path.GetFileName(file)}.");
-            return null;
-        }
+        var result = ProcessRunner.Run(file, arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), TimeSpan.FromSeconds(10), notes);
+        return result is { TimedOut: false } ? result.Output : null;
     }
 
     /// <summary>Folders installers add before they exist; they fill up when a tool is first installed there.</summary>

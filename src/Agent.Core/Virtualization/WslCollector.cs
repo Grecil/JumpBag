@@ -201,26 +201,16 @@ public static class WslCollector
     {
         if (!Elevation.IsElevated())
             return null;
-        try
-        {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "bcdedit.exe"), "/enum {current}")
-            {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using var process = Process.Start(start)!;
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(5000);
-            var line = output.Split('\n').FirstOrDefault(l => l.TrimStart().StartsWith("hypervisorlaunchtype", StringComparison.OrdinalIgnoreCase));
-            // Not listed means the default, which is Auto.
-            return line is null ? "Auto" : line.Trim()["hypervisorlaunchtype".Length..].Trim();
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        var result = ProcessRunner.RunSystem("bcdedit.exe", ["/enum", "{current}"], TimeSpan.FromSeconds(10), notes);
+        if (result is not { Succeeded: true })
         {
             notes.Add("Couldn't read the boot configuration's hypervisor setting.");
             return null;
         }
+
+        var line = result.Output.Split('\n').FirstOrDefault(l => l.TrimStart().StartsWith("hypervisorlaunchtype", StringComparison.OrdinalIgnoreCase));
+        // Not listed means the default, which is Auto.
+        return line is null ? "Auto" : line.Trim()["hypervisorlaunchtype".Length..].Trim();
     }
 
     // ----- WSL -----
