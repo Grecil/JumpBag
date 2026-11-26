@@ -1,8 +1,10 @@
 namespace JumpBag.Core.Safety;
 
 /// <summary>
-/// Services no action may reconfigure: changing them breaks booting, sign-in, updates, networking,
-/// elevation or security. Changing this list needs a maintainer vote (see docs/SAFETY.md).
+/// Services no action may turn off or reconfigure: changing them breaks booting, sign-in, updates,
+/// networking, elevation or security. The one change allowed is turning one back on (a start type other
+/// than Disabled), which only restores what Windows needs. Changing this list needs a maintainer vote
+/// (see docs/SAFETY.md).
 /// </summary>
 public static class ProtectedServices
 {
@@ -60,9 +62,18 @@ public static class ProtectedServices
         ["WlanSvc"] = "Wi-Fi",
     };
 
-    /// <summary>Returns why a service may not be reconfigured, or null when it may.</summary>
-    public static string? Check(string serviceName) =>
-        Reasons.TryGetValue(serviceName.Trim(), out var reason)
-            ? $"Service '{serviceName}' is protected: {reason}."
-            : null;
+    /// <summary>
+    /// Why a service may not be set to this start type, or null when it may. A protected service may only be
+    /// turned back on: Automatic, AutomaticDelayed or Manual. With no start type, any change to it is refused.
+    /// </summary>
+    public static string? Check(string serviceName, string? startType = null)
+    {
+        if (!Reasons.TryGetValue(serviceName.Trim(), out var reason))
+            return null;
+        if (startType is not null && !startType.Trim().Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+            return null; // turning a protected service back on only restores what Windows needs
+        return $"Service '{serviceName}' is protected: {reason}. It can only be turned back on (Automatic, AutomaticDelayed or Manual), never off.";
+    }
+
+    public static bool IsProtected(string serviceName) => Reasons.ContainsKey(serviceName.Trim());
 }

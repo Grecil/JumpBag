@@ -72,7 +72,7 @@ Each line names the read-only tool that finds the cause and the actions that fix
 
 Details: [SAFETY.md](docs/SAFETY.md).
 
-**The diagnosis is tested too.** 20 broken-PC scenarios plant a real fault in Windows Sandbox (a stale proxy, dead DNS servers, a firewall rule blocking the web, a reserved dev port, PATH shadowing a tool, a `.wslconfig` typo, a camera policy, disabled audio or print services, and more) and check that the tool a person's question leads to names the cause and the fix: 19 of 20 pass (2026-11-26). The one left is a disabled Windows Update service, which no action can turn back on today ([scenarios](docs/scenarios.md)).
+**The diagnosis is tested too.** 20 broken-PC scenarios plant a real fault in Windows Sandbox (a stale proxy, dead DNS servers, a firewall rule blocking the web, a reserved dev port, PATH shadowing a tool, a `.wslconfig` typo, a camera policy, disabled audio or print services, and more) and check that the tool a person's question leads to names the cause and the fix: 20 of 20 pass (2026-11-26; the first run passed 14, and the gaps it found are fixed). See [scenarios](docs/scenarios.md).
 
 ## Also included
 

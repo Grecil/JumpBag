@@ -87,6 +87,27 @@ public sealed class PackActionTests : IDisposable
         Assert.Empty(run.Captured);
     }
 
+    // A protected service may be turned back on (a "debloat" tool disabled Windows Update), never off.
+    // These test the rule itself: running the action would change a real service on the test machine.
+    [Theory]
+    [InlineData("wuauserv", "Manual", true)]
+    [InlineData("UsoSvc", "AutomaticDelayed", true)]
+    [InlineData("WinDefend", "Automatic", true)]
+    [InlineData("wuauserv", "Disabled", false)]
+    [InlineData("WinDefend", "disabled", false)]
+    [InlineData("wuauserv", null, false)] // no start type: any change is refused
+    [InlineData("Fax", "Disabled", true)] // not protected
+    public void ProtectedServicesCanOnlyBeTurnedBackOn(string service, string? startType, bool allowed) =>
+        Assert.Equal(allowed, JumpBag.Core.Safety.ProtectedServices.Check(service, startType) is null);
+
+    [Fact]
+    public void TheDisabledUpdateServiceFindingNamesTheFix()
+    {
+        var findings = JumpBag.Core.Insight.RepairCollector.Findings(null, null, [], new() { ["UsoSvc"] = "Stopped, start Disabled" }, [], null);
+
+        Assert.Contains(findings, f => f.Contains("services.start-type.set name=UsoSvc start_type=AutomaticDelayed", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ServicesPackPlansForOrdinaryServices()
     {

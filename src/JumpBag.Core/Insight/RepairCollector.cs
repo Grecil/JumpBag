@@ -36,6 +36,16 @@ public static class RepairCollector
 {
     private static readonly string[] UpdateServiceNames = ["wuauserv", "BITS", "CryptSvc", "TrustedInstaller", "UsoSvc"];
 
+    /// <summary>Windows' own start type for each update service, which turning it back on restores.</summary>
+    internal static readonly Dictionary<string, string> UpdateServiceDefaults = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["wuauserv"] = "Manual",
+        ["BITS"] = "Manual",
+        ["CryptSvc"] = "Automatic",
+        ["TrustedInstaller"] = "Manual",
+        ["UsoSvc"] = "AutomaticDelayed",
+    };
+
     public static RepairReport Collect(int days = 60)
     {
         var notes = new List<string>();
@@ -289,7 +299,7 @@ public static class RepairCollector
             findings.Add($"A restart is pending: {string.Join("; ", restart)}. Restart before repairing or updating anything else.");
 
         foreach (var (name, state) in services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
-            findings.Add($"The {name} service is disabled, so Windows Update can't work. \"Debloat\" or \"privacy\" tools often do this.");
+            findings.Add($"The {name} service is disabled, so Windows Update can't work. \"Debloat\" or \"privacy\" tools often do this. Turn it back on with services.start-type.set name={name} start_type={UpdateServiceDefaults.GetValueOrDefault(name, "Manual")} (Windows' own setting; undo puts back the current one).");
 
         foreach (var group in failures.GroupBy(f => f.Code).OrderByDescending(g => g.Count()))
         {
