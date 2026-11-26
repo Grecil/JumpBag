@@ -26,9 +26,9 @@
     folders a normal account can change. -Service includes it, and an elevated install keeps an
     existing machine install current. -RemoveMachine removes it (the journal is kept for undo).
 
-    Run from a packaged app's terminal (the Claude desktop app's), whose writes to new AppData folders and
-    to HKCU Run stay private to that app, it creates the install folder and sets the Run value from a
-    process started outside the app, and moves anything an earlier install left in the private copy.
+    This script is for development builds. Releases install with "jumpbag setup" from the unzipped release.
+    Run it from a normal terminal: in a packaged app's terminal (the Claude desktop app's), new AppData
+    folders and the HKCU Run value would stay private to that app, so it stops there.
 
     -Tray also installs the watcher's tray icon for the current user (<InstallDir>\tray) and starts it
     at sign-in (HKCU Run). It only reads the service's findings. -RemoveTray removes both.
@@ -66,12 +66,10 @@ function Invoke-Native([scriptblock] $Command) {
     }
 }
 
-# ----- Running inside a packaged app (the Claude desktop app) -----
+# ----- Not from inside a packaged app (the Claude desktop app) -----
 # Programs a packaged app starts see a private copy of AppData: a folder they create there, and the HKCU
-# Run value, exist only for that app. Installed from Claude Code's terminal, the CLI, the journal and the
-# tray's start at sign-in would be invisible to a normal terminal and to Windows. Writes into a folder
-# that already exists outside go to the real one, so the install folder is created (and anything already
-# in the private copy moved there) by a process started outside the app: Win32_Process.Create via WMI.
+# Run value, exist only for that app. Installed from there, the CLI, the journal and the tray's start at
+# sign-in would be invisible to a normal terminal and to Windows, so the install stops and says why.
 
 function Get-PrivateAppData {
     # The private copy of %LOCALAPPDATA% this process writes to, or $null when writes are real.
@@ -89,41 +87,12 @@ function Get-PrivateAppData {
     }
 }
 
-function Invoke-Outside([string] $CommandLine, [switch] $NoWait) {
-    # Starts a process outside the packaged app, as this user, and waits for it unless -NoWait.
-    $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $CommandLine }
-    if ($result.ReturnValue -ne 0) { throw "Couldn't start '$CommandLine' outside the app (WMI returned $($result.ReturnValue))." }
-    if ($NoWait) { return }
-    while (Get-Process -Id $result.ProcessId -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }
-}
-
 function New-RealFolder([string] $Path) {
-    # A folder this process creates while a private copy of its parent exists (a file in use kept it)
-    # would be private too, so folders the install writes into are created from outside first.
-    if ($privateAppData -and $Path.StartsWith($env:LOCALAPPDATA + '\', 'OrdinalIgnoreCase')) {
-        # Not skipped when the folder seems to exist: this process may be seeing only the private copy.
-        Invoke-Outside "cmd.exe /d /c if not exist `"$Path\`" mkdir `"$Path`""
-    }
-    else {
-        New-Item -ItemType Directory -Force -Path $Path | Out-Null
-    }
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
 }
 
-$privateAppData = Get-PrivateAppData
-if ($privateAppData -and $InstallDir.StartsWith($env:LOCALAPPDATA + '\', 'OrdinalIgnoreCase')) {
-    Write-Host 'Running inside an app that keeps its own copy of AppData; installing to the real folder instead.'
-    New-RealFolder $InstallDir
-    $privateCopy = Join-Path $privateAppData $InstallDir.Substring($env:LOCALAPPDATA.Length + 1)
-    if (Test-Path -LiteralPath $privateCopy) {
-        # Earlier installs (and the journal, which undo needs) move to the real folder. A file in use,
-        # such as a running MCP server, stays behind until the next install.
-        Write-Host "Moving the earlier install from $privateCopy"
-        Get-Process -Name 'jumpbag-tray' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir\*" } | Stop-Process -Force
-        Invoke-Outside "robocopy.exe `"$privateCopy`" `"$InstallDir`" /E /MOVE /R:1 /W:1 /NP /NFL /NDL /NJH /NJS"
-        if (Test-Path -LiteralPath $privateCopy) {
-            Write-Host "Some files were in use and stay in $privateCopy until the next install."
-        }
-    }
+if ($privateCopy = Get-PrivateAppData) {
+    throw "This terminal runs inside an app that keeps its own copy of AppData ($privateCopy), so what the install writes there would be visible only to that app. Run it from a normal terminal (Windows Terminal or PowerShell from the Start menu). Nothing was changed."
 }
 
 function Find-Claude {
@@ -311,18 +280,9 @@ function Stop-Tray {
     Get-Process -Name 'jumpbag-tray' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$trayDir*" } | Stop-Process -Force
 }
 
-# Inside a packaged app the Run value would be the app's private copy, so reg.exe sets it from outside.
 function Set-TrayAutostart([string] $TrayExe) {
     Remove-ItemProperty -Path $runKey -Name $trayValue -ErrorAction SilentlyContinue
-    if ($privateAppData) {
-        if ($TrayExe) {
-            Invoke-Outside "reg.exe add `"HKCU\Software\Microsoft\Windows\CurrentVersion\Run`" /v $trayValue /t REG_SZ /d `"\`"$TrayExe\`"`" /f"
-        }
-        else {
-            Invoke-Outside "reg.exe delete `"HKCU\Software\Microsoft\Windows\CurrentVersion\Run`" /v $trayValue /f"
-        }
-    }
-    elseif ($TrayExe) {
+    if ($TrayExe) {
         Set-ItemProperty -Path $runKey -Name $trayValue -Value ('"' + $TrayExe + '"')
     }
 }
@@ -341,7 +301,7 @@ elseif ($Tray) {
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the tray app failed.' }
     $trayExe = Join-Path $trayDir 'jumpbag-tray.exe'
     Set-TrayAutostart $trayExe
-    if ($privateAppData) { Invoke-Outside "`"$trayExe`"" -NoWait } else { Start-Process -FilePath $trayExe }
+    Start-Process -FilePath $trayExe
     Write-Host 'The tray icon is running and starts at sign-in. Windows may tuck it under the ^ next to the clock.'
 }
 
