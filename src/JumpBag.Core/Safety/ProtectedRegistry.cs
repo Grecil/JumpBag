@@ -38,6 +38,7 @@ public static class ProtectedRegistry
             Names("AppInit_DLLs", "LoadAppInit_DLLs", "RequireSignedAppInit_DLLs")),
         new("software-restriction", "software restriction and AppLocker policies", new Regex(@"^HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\(Safer|SrpV2)(\\|$)", Options)),
         new("uac-bypass", "per-user handlers for these file types and settings are used to bypass UAC", new Regex(@"^HKCU\\Software\\Classes\\(exefile|comfile|batfile|cmdfile|scrfile|piffile|ms-settings|Folder)\\shell(\\|$)", Options)),
+        new("jumpbag", "JumpBag's own machine settings, such as the disposable-machine marker that lets round trips run", new Regex(@"^HKLM\\SOFTWARE\\(WOW6432Node\\)?JumpBag(\\|$)", Options)),
         new("environment-hijack", "redirecting the Windows folder variables can hijack system programs", new Regex(@"^HK(CU|LM)\\(Environment|SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Control\\Session Manager\\Environment)$", Options),
             Names("windir", "SystemRoot", "ComSpec", "PATHEXT")),
     ];

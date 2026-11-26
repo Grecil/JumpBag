@@ -11,4 +11,8 @@
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- Release zips (build/Publish-Release.ps1) leave out the commands that change Windows for testing. -->
+  <PropertyGroup Condition="'$(JumpBagRelease)' == 'true'">
+    <DefineConstants>$(DefineConstants);JUMPBAG_RELEASE</DefineConstants>
+  </PropertyGroup>
 </Project>

@@ -60,7 +60,7 @@ foreach ($rid in $Runtime) {
         foreach ($project in $projects) {
             & dotnet publish (Join-Path $repo "src\$project") --configuration Release --runtime $rid --self-contained `
                 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
-                -p:DebugType=none -p:Version=$Version --output $stage --nologo -v quiet
+                -p:DebugType=none -p:Version=$Version -p:JumpBagRelease=true --output $stage --nologo -v quiet
             if ($LASTEXITCODE -ne 0) { throw "dotnet publish of $project for $rid failed." }
         }
 

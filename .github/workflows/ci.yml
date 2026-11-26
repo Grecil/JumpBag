@@ -41,8 +41,13 @@ jobs:
           Invoke-Pester -Path packs -CI
 
       - name: Pack round trips (run each action for real, then undo it)
-        # jumpbag pack roundtrip refuses to run anywhere but a disposable machine; a GitHub-hosted runner is one.
-        run: dotnet run --project src/JumpBag.Cli --no-build --configuration Release -- pack roundtrip packs --out roundtrip.json
+        # jumpbag pack roundtrip refuses to run anywhere but a disposable machine. A GitHub-hosted runner is a
+        # fresh VM per job, so the workflow marks it, with administrator rights, the way any disposable VM is marked.
+        shell: pwsh
+        run: |
+          New-Item -Path 'HKLM:\SOFTWARE\JumpBag\Testing' -Force | Out-Null
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\JumpBag\Testing' -Name DisposableMachine -PropertyType DWord -Value 1 -Force | Out-Null
+          dotnet run --project src/JumpBag.Cli --no-build --configuration Release -- pack roundtrip packs --out roundtrip.json
 
       - name: Keep the round-trip results
         if: always()

@@ -57,6 +57,7 @@ Defined in [`src/JumpBag.Core/Safety/ProtectedRegistry.cs`](../src/JumpBag.Core/
 | `winlogon`, `ifeo`, `appinit` | Winlogon shell, Image File Execution Options, AppInit_DLLs |
 | `software-restriction` | Software restriction and AppLocker policies |
 | `uac-bypass`, `environment-hijack` | Per-user file handlers used for UAC bypasses, and the Windows folder variables |
+| `jumpbag` | JumpBag's own machine settings under `HKLM\SOFTWARE\JumpBag`, such as the disposable-machine marker that lets round trips run |
 
 Only HKCU and HKLM can be written; other hives are refused. Changing this list needs a maintainer vote.
 

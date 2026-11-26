@@ -6,44 +6,35 @@ namespace JumpBag.Core.Tests;
 /// <summary>Round trips: only on a disposable machine, and every reversible action covered or skipped with a reason.</summary>
 public sealed class RoundTripTests
 {
-    private static Func<string, string?> Env(params (string Name, string Value)[] vars) =>
-        name => vars.FirstOrDefault(v => v.Name == name).Value;
+    [Fact]
+    public void RunsInWindowsSandbox() => Assert.Null(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => true, () => true, () => false));
 
     [Fact]
-    public void RunsInWindowsSandbox() => Assert.Null(RoundTrip.WhyNotDisposable(Env(), "WDAGUtilityAccount", () => true, () => true));
+    public void RunsInAVirtualMachineAnAdministratorMarkedDisposable() =>
+        Assert.Null(RoundTrip.WhyNotDisposable("runneradmin", () => true, () => false, () => true));
 
     [Fact]
-    public void RunsOnAGitHubHostedRunner() =>
-        Assert.Null(RoundTrip.WhyNotDisposable(Env(("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "github-hosted")), "runneradmin", () => true, () => false));
-
-    [Fact]
-    public void RunsInAVirtualMachineMarkedDisposable() =>
-        Assert.Null(RoundTrip.WhyNotDisposable(Env(("JUMPBAG_DISPOSABLE_VM", "1")), "alex", () => true, () => false));
-
-    [Theory]
-    [InlineData("1", false)] // marked disposable, but it's a physical PC
-    [InlineData(null, true)] // a VM nobody said is disposable
-    public void RefusesEverywhereElse(string? marked, bool isVirtual)
+    public void RefusesAVirtualMachineNobodyMarked()
     {
-        var why = RoundTrip.WhyNotDisposable(Env(("JUMPBAG_DISPOSABLE_VM", marked!), ("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "self-hosted")), "alex", () => isVirtual, () => false);
+        var why = RoundTrip.WhyNotDisposable("alex", () => true, () => false, () => false);
 
         Assert.NotNull(why);
         Assert.Contains("Windows Sandbox", why, StringComparison.Ordinal);
     }
 
-    // Anyone can set environment variables or name an account, including an agent that read the refusal and
-    // the source. On a physical PC none of that may unlock a run that changes Windows for real.
+    // An agent can set environment variables and read the source; on a physical PC nothing it sets may unlock a
+    // run that changes Windows for real, and in an everyday VM (Windows 365, Dev Box) only an administrator can.
     [Fact]
-    public void ForgedSignalsDontPassOnAPhysicalPc()
-    {
-        var env = Env(("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "github-hosted"), ("JUMPBAG_DISPOSABLE_VM", "1"));
-
-        Assert.NotNull(RoundTrip.WhyNotDisposable(env, "WDAGUtilityAccount", () => false, () => true));
-    }
+    public void NothingPassesOnAPhysicalPc() =>
+        Assert.NotNull(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => false, () => true, () => true));
 
     [Fact]
     public void TheSandboxUserNameAloneIsNotEnough() =>
-        Assert.NotNull(RoundTrip.WhyNotDisposable(Env(), "WDAGUtilityAccount", () => true, () => false));
+        Assert.NotNull(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => true, () => false, () => false));
+
+    [Fact]
+    public void TheMarkerIsAProtectedKey() =>
+        Assert.NotNull(JumpBag.Core.Safety.ProtectedRegistry.Check($@"HKLM\{RoundTrip.MarkerKey}", RoundTrip.MarkerValue));
 
     [Fact]
     public void FillsInPlaceholders()

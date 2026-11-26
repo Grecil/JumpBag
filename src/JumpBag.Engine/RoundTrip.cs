@@ -11,8 +11,8 @@ public sealed record RoundTripResult(string Action, string Result, string Detail
 /// <summary>
 /// Runs pack actions for real, then undoes them, on a disposable machine: each must commit (its own checks
 /// pass) and its undo must put back exactly the state saved before (the engine's undo check). This changes
-/// Windows, so it refuses to run anywhere but Windows Sandbox, a GitHub-hosted runner, or a virtual machine
-/// explicitly marked disposable (JUMPBAG_DISPOSABLE_VM=1).
+/// Windows, so it refuses to run anywhere but Windows Sandbox or a virtual machine an administrator marked
+/// disposable in HKLM (a GitHub-hosted runner's workflow marks itself). Release builds leave it out.
 /// </summary>
 public static class RoundTrip
 {
@@ -21,28 +21,42 @@ public static class RoundTrip
     public const string NotApplicable = "not applicable";
     public const string Skipped = "skipped";
 
+    /// <summary>The marker a disposable VM's administrator sets: HKLM\SOFTWARE\JumpBag\Testing, DisposableMachine = 1.</summary>
+    public const string MarkerKey = @"SOFTWARE\JumpBag\Testing";
+    public const string MarkerValue = "DisposableMachine";
+
     /// <summary>
-    /// Null on a disposable machine; otherwise why it won't run here. Every path needs a virtual machine:
-    /// environment variables and a user name can be set by anyone (an agent included), the hardware model can't.
-    /// Windows Sandbox also needs its container execution service, which a normal PC doesn't run.
+    /// Null on a disposable machine; otherwise why it won't run here. Every path needs a virtual machine and
+    /// something only an administrator can set: environment variables and a user name can be set by anyone (an
+    /// agent included), and plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels).
+    /// Windows Sandbox is recognized by its container execution service; any other VM by the HKLM marker, which
+    /// the registry pack can't write (it's a protected key).
     /// </summary>
-    public static string? WhyNotDisposable(Func<string, string?>? env = null, string? userName = null, Func<bool>? isVirtual = null, Func<bool>? hasSandboxService = null)
+    public static string? WhyNotDisposable(string? userName = null, Func<bool>? isVirtual = null, Func<bool>? hasSandboxService = null, Func<bool>? isMarked = null)
     {
-        env ??= Environment.GetEnvironmentVariable;
+#if JUMPBAG_RELEASE
+        return "Round trips and scenarios aren't in release builds: they change Windows for real. Build JumpBag from source to run them in Windows Sandbox.";
+#else
         userName ??= Environment.UserName;
         isVirtual ??= IsVirtualMachine;
         hasSandboxService ??= HasSandboxService;
+        isMarked ??= IsMarkedDisposable;
 
-        const string Why = "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, on a GitHub-hosted runner, or in a virtual machine you mark disposable with JUMPBAG_DISPOSABLE_VM=1. Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
+        const string Why = "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, or in a virtual machine an administrator marked disposable (HKLM\\SOFTWARE\\JumpBag\\Testing, DisposableMachine = 1; CI's workflow sets it on its hosted runner). Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
         if (!isVirtual())
             return Why + " This PC isn't a virtual machine.";
         if (userName.Equals("WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase) && hasSandboxService())
             return null; // Windows Sandbox: thrown away when its window closes
-        if (env("GITHUB_ACTIONS") == "true" && env("RUNNER_ENVIRONMENT") == "github-hosted")
-            return null; // a fresh VM per job
-        if (env("JUMPBAG_DISPOSABLE_VM") == "1")
+        if (isMarked())
             return null;
         return Why;
+#endif
+    }
+
+    private static bool IsMarkedDisposable()
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(MarkerKey);
+        return key?.GetValue(MarkerValue) is int marked && marked == 1;
     }
 
     /// <summary>Windows Sandbox and hosted runners report "Virtual Machine" (Hyper-V); other hypervisors their own name.</summary>
