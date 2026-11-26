@@ -45,4 +45,30 @@ public sealed class StartupMissingProgramTests
         Assert.All(report.Items.Where(i => i.ProgramMissing), i => Assert.False(File.Exists(StartupCollector.ProgramPath(i.Command))));
         Assert.Equal(report.Items.Count(i => i.ProgramMissing && i.Enabled) + report.ScheduledTasks.Count(t => t.ProgramMissing && t.Enabled), report.Findings.Count);
     }
+
+    // The finding suggests turning a working entry off, so "missing" must mean Windows said not found.
+    [Fact]
+    public void AccessDeniedIsNotMissing() =>
+        Assert.False(StartupCollector.IsMissing(@"C:\Locked\app.exe", _ => null));
+
+    [Fact]
+    public void NotFoundIsMissing() =>
+        Assert.True(StartupCollector.IsMissing(@"C:\Gone\app.exe", _ => false));
+
+    [Fact]
+    public void A32BitEntryForSystem32IsFoundInSysWow64()
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var wow = Path.Combine(windows, "SysWOW64", "legacy.exe");
+
+        Assert.False(StartupCollector.IsMissing(Path.Combine(windows, "System32", "legacy.exe"), p => p.Equals(wow, StringComparison.OrdinalIgnoreCase)));
+        Assert.True(StartupCollector.IsMissing(Path.Combine(windows, "System32", "legacy.exe"), _ => false));
+    }
+
+    [Fact]
+    public void ARealMissingFileIsMissingAndARealFileIsNot()
+    {
+        Assert.True(StartupCollector.IsMissing(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "app.exe")));
+        Assert.False(StartupCollector.IsMissing(Environment.ProcessPath));
+    }
 }

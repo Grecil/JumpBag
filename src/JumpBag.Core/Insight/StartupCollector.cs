@@ -117,8 +117,52 @@ public static class StartupCollector
         return findings;
     }
 
-    private static bool IsMissing(string? command) =>
-        ProgramPath(command) is { } path && Path.IsPathFullyQualified(path) && !File.Exists(path);
+    /// <summary>
+    /// True only when the program is genuinely not there: "access denied" or any other doubt counts as present,
+    /// because the finding suggests turning the entry off. A 32-bit program's System32 is SysWOW64 (and Sysnative
+    /// the real System32), so a path there counts as missing only when it's in none of them.
+    /// </summary>
+    internal static bool IsMissing(string? command, Func<string, bool?>? exists = null)
+    {
+        exists ??= Exists;
+        if (ProgramPath(command) is not { } path || !Path.IsPathFullyQualified(path))
+            return false;
+        return Candidates(path).All(candidate => exists(candidate) == false);
+    }
+
+    private static IEnumerable<string> Candidates(string path)
+    {
+        yield return path;
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        foreach (var folder in new[] { "System32", "Sysnative" })
+        {
+            var prefix = Path.Combine(windows, folder) + Path.DirectorySeparatorChar;
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = path[prefix.Length..];
+                yield return Path.Combine(windows, "SysWOW64", rest);
+                yield return Path.Combine(windows, "System32", rest);
+            }
+        }
+    }
+
+    /// <summary>True when found, false when Windows says it isn't there, null when it can't tell (access denied, a network path).</summary>
+    private static bool? Exists(string path)
+    {
+        try
+        {
+            File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The program a startup command runs: the quoted part, or an unquoted path up to ".exe" (paths with spaces
