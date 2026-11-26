@@ -90,4 +90,31 @@ public sealed class CheckupTests
         Assert.Contains(report.NotChecked, n => n.Contains("needs administrator rights", StringComparison.Ordinal));
         Assert.Contains(report.NotChecked, n => n.Contains("benchmark_network", StringComparison.Ordinal)); // what it leaves out on purpose
     }
+
+    // Many checks at once, each blocking its thread for a while (as WMI calls do): with a thread of their own,
+    // none starts late, so all finish within one check's time, not the pool's slow ramp-up.
+    [Fact]
+    public void ChecksDontWaitForThreads()
+    {
+        var sources = Enumerable.Range(0, 30)
+            .Select(i => new Checkup.Checkup.Source($"blocking{i}", "get_x", TimeSpan.FromSeconds(3), () => { Thread.Sleep(1000); return new { findings = Array.Empty<string>() }; }))
+            .ToList();
+
+        var report = Checkup.Checkup.Run(sources, TimeSpan.FromSeconds(5));
+
+        Assert.DoesNotContain(report.NotChecked, n => n.StartsWith("Blocking", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACheckStillRunningFromAnEarlierCheckupIsntStartedAgain()
+    {
+        var started = 0;
+        var source = new Checkup.Checkup.Source("stuck", "get_stuck", TimeSpan.FromMilliseconds(100), () => { Interlocked.Increment(ref started); Thread.Sleep(2000); return new object(); });
+
+        Checkup.Checkup.Run([source], TimeSpan.FromSeconds(1));
+        var second = Checkup.Checkup.Run([source], TimeSpan.FromSeconds(1));
+
+        Assert.Equal(1, started);
+        Assert.Contains(second.NotChecked, n => n.StartsWith("Stuck: an earlier check is still running", StringComparison.Ordinal));
+    }
 }

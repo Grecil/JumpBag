@@ -19,6 +19,7 @@ Nothing has been released yet. This is how the project was built, phase by phase
 - Group undo: the rest of the service's approval is cleared when the group finishes or fails; a standard account whose group includes administrator changes is refused before anything is undone; an elevated terminal refuses a group that includes the person's own changes (they're in a journal it doesn't use) instead of skipping them.
 - Startup findings report a program as missing only when Windows says it isn't there: access denied, or a 32-bit entry's System32 that is really SysWOW64, no longer count.
 - Managed Windows Update is also detected from MDM: Intune writes its update rings under `HKLM\SOFTWARE\Microsoft\PolicyManager\current\device\Update`, not the Group Policy key. Written from the Update CSP's value names; not yet checked on an Intune-enrolled PC.
+- Checkup gives each check a thread of its own instead of the shared pool, which on a 2-4 core laptop would start some checks seconds late; a check still running from an earlier checkup is reported, not started again. On the maintainer's PC all checks now finish in about 6 seconds. Not yet run in a 2-CPU Sandbox.
 
 ### Renamed to JumpBag
 

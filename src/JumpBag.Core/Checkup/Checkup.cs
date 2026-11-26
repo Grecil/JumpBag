@@ -96,14 +96,33 @@ public static partial class Checkup
 
     public static CheckupReport Run() => Run(Sources(), Overall);
 
+    /// <summary>Checks that outlived their limit and are still running, by area: a later checkup doesn't start another.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<JsonNode>> Running = new(StringComparer.Ordinal);
+
     internal static CheckupReport Run(IReadOnlyList<Source> sources, TimeSpan overall)
     {
         var clock = Stopwatch.StartNew();
-        var tasks = sources.Select(s => (Source: s, Task: Task.Run(() => Serialize(s.Collect())))).ToList();
-        var deadline = DateTime.UtcNow + overall;
-
-        var results = new List<(Source Source, JsonNode Json)>();
         var notChecked = new List<string>();
+
+        // Each check gets a thread of its own: on a 2-4 core laptop, the shared thread pool would start some of them
+        // seconds late, and they'd be reported as not finishing. A check that times out can't be stopped, so it keeps
+        // its thread until it ends; until then, a later checkup reports it instead of starting it again.
+        var tasks = new List<(Source Source, Task<JsonNode> Task)>();
+        foreach (var source in sources)
+        {
+            if (Running.TryGetValue(source.Area, out var earlier) && !earlier.IsCompleted)
+            {
+                notChecked.Add($"{Capitalize(source.Area)}: an earlier check is still running ({source.Tool} checks it on its own).");
+                continue;
+            }
+
+            var task = Task.Factory.StartNew(() => Serialize(source.Collect()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Running[source.Area] = task;
+            tasks.Add((source, task));
+        }
+
+        var deadline = DateTime.UtcNow + overall;
+        var results = new List<(Source Source, JsonNode Json)>();
         foreach (var (source, task) in tasks)
         {
             // All checks started together, so each limit counts from the start, under the overall one.
