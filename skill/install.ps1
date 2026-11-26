@@ -70,6 +70,17 @@ function Invoke-Native([scriptblock] $Command) {
     }
 }
 
+# ----- Before anything else: changes from an earlier install still waiting to be settled -----
+# A dead-man's switch task settles its change with the program that made it. Moving that install away first
+# would leave the change unsettled for good, so the installer stops here and changes nothing.
+$pendingOld = @(Get-ScheduledTask -TaskPath '\Agent\' -ErrorAction SilentlyContinue)
+if ($pendingOld.Count -gt 0) {
+    throw ("$($pendingOld.Count) change(s) made by the earlier install are still waiting for their dead-man's switch " +
+        "(Task Scheduler, folder \Agent\). Nothing was changed. Let them settle first: each finishes on its own a minute " +
+        "after its window, or run the earlier CLI's journal from an elevated prompt (`"$env:ProgramFiles\Agent\cli\agent.exe`" journal). " +
+        'Then run this installer again.')
+}
+
 # ----- Running inside a packaged app (the Claude desktop app) -----
 # Programs a packaged app starts see a private copy of AppData: a folder they create there, and the HKCU
 # Run value, exist only for that app. Installed from Claude Code's terminal, the CLI, the journal and the
@@ -339,10 +350,6 @@ function Move-OldMachineInstall {
     if (Test-Path -LiteralPath $oldProgram) {
         Write-Host "Removing $oldProgram"
         Remove-Item -LiteralPath $oldProgram -Recurse -Force
-    }
-    $pending = @(Get-ScheduledTask -TaskPath '\Agent\' -ErrorAction SilentlyContinue)
-    if ($pending.Count -gt 0) {
-        Write-Host "$($pending.Count) dead-man's switch task(s) from the earlier install are pending under \Agent\ in Task Scheduler. Run 'jumpbag journal' to settle those changes, then delete the tasks."
     }
 }
 
