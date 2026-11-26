@@ -1,6 +1,7 @@
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.Text;
+using JumpBag.Core.Safety;
 
 namespace JumpBag.Core.Insight;
 
@@ -56,6 +57,7 @@ public static class EventLogCollector
         var xpath = XPath(levels ?? ["critical", "error"], provider, ids, days);
 
         var read = new List<EventEntry>();
+        var kinds = new Dictionary<(string?, int, byte?), bool>();
         var matched = 0;
         var scanned = 0;
         try
@@ -72,7 +74,7 @@ public static class EventLogCollector
                         break;
                     }
 
-                    var message = Message(record);
+                    var message = Message(record, kinds);
                     if (contains is not null && (message is null || !message.Contains(contains, StringComparison.OrdinalIgnoreCase)))
                         continue;
                     matched++;
@@ -159,11 +161,12 @@ public static class EventLogCollector
         _ => "unknown",
     };
 
-    private static string? Message(EventRecord record)
+    private static string? Message(EventRecord record, Dictionary<(string?, int, byte?), bool> kinds)
     {
-        // Wi-Fi events name networks: their text is never formatted, only rebuilt from the fields that don't.
-        if (JumpBag.Core.Safety.NeverCollect.IsWifiEventProvider(record.ProviderName))
-            return Describe(record.ProviderName, null, EventData(record));
+        // Wi-Fi and network sign-in events name networks and accounts: their text is never formatted, only rebuilt
+        // from the fields that don't.
+        if (NeverCollect.IsNetworkEventProvider(record.ProviderName))
+            return Describe(record.ProviderName, null, EventData(record) ?? []);
 
         string? text;
         try
@@ -175,11 +178,22 @@ public static class EventLogCollector
             text = null;
         }
 
-        return Describe(record.ProviderName, text, string.IsNullOrWhiteSpace(text) ? EventData(record) : []);
+        // The event's own data says which parts of its text are a Wi-Fi name, an address or a secret (DHCP writes
+        // the network's name, its hex and the adapter's address into the sentence). Every event of a kind (provider,
+        // ID, version) has the same fields, so a kind without such fields is parsed once, not for every record.
+        var kind = (record.ProviderName, record.Id, record.Version);
+        if (!string.IsNullOrWhiteSpace(text) && kinds.TryGetValue(kind, out var hides) && !hides)
+            return Describe(record.ProviderName, text, []);
+
+        var data = EventData(record);
+        if (data is null)
+            return null; // what to hide can't be known, so nothing is shown
+        kinds[kind] = data.Any(d => NeverCollect.IsHiddenEventValue(d.Name));
+        return Describe(record.ProviderName, text, data);
     }
 
-    /// <summary>The event's named data fields (unnamed ones get their position).</summary>
-    private static List<(string Name, string Value)> EventData(EventRecord record)
+    /// <summary>The event's named data fields (unnamed ones get their position); null when they can't be read.</summary>
+    private static List<(string Name, string Value)>? EventData(EventRecord record)
     {
         try
         {
@@ -189,36 +203,38 @@ public static class EventLogCollector
         }
         catch (Exception ex) when (ex is EventLogException or System.Xml.XmlException)
         {
-            return [];
+            return null;
         }
     }
 
     /// <summary>
-    /// What an event says, through the never-collect policy (see NeverCollect): a Wi-Fi provider's event is
-    /// rebuilt from its data without the fields that name a network or a device; any message has labelled Wi-Fi
-    /// names, hardware addresses and tokens removed. The 'contains' filter sees only this text, so it can't be
-    /// used to guess a hidden value.
+    /// What an event says, through the never-collect policy (see NeverCollect): a Wi-Fi or network sign-in
+    /// provider's event is rebuilt from its data without the fields that name a network, a device or an account;
+    /// any other message loses the values of its fields named like a Wi-Fi name, an address or a secret, wherever
+    /// they appear, and then labelled Wi-Fi names, hardware addresses and tokens. The 'contains' filter sees only
+    /// this text, so it can't be used to guess a hidden value.
     /// </summary>
     internal static string? Describe(string? provider, string? formatted, IReadOnlyList<(string Name, string Value)> data)
     {
         string? text;
-        if (JumpBag.Core.Safety.NeverCollect.IsWifiEventProvider(provider))
+        if (NeverCollect.IsNetworkEventProvider(provider))
         {
-            var fields = data.Where(d => !string.IsNullOrWhiteSpace(d.Value) && !JumpBag.Core.Safety.NeverCollect.IsHiddenEventField(d.Name)).Select(d => $"{d.Name}={d.Value.Trim()}").ToList();
-            text = "(Wi-Fi network names and device addresses not shown) " + string.Join("; ", fields);
+            var fields = data.Where(d => !string.IsNullOrWhiteSpace(d.Value) && !NeverCollect.IsHiddenEventField(d.Name)).Select(d => $"{d.Name}={d.Value.Trim()}").ToList();
+            text = "(Wi-Fi network names, device addresses and sign-in accounts not shown) " + string.Join("; ", fields);
+            text = NeverCollect.RemoveValues(text, data.Where(d => NeverCollect.IsHiddenEventField(d.Name)).Select(d => d.Value));
         }
         else if (!string.IsNullOrWhiteSpace(formatted))
         {
-            text = formatted;
+            text = NeverCollect.RemoveValues(formatted, data.Where(d => NeverCollect.IsHiddenEventValue(d.Name)).Select(d => d.Value));
         }
         else
         {
             // Without the provider's message file, show the raw values instead of nothing.
-            var values = data.Select(d => d.Value).Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+            var values = data.Where(d => !string.IsNullOrWhiteSpace(d.Value) && !NeverCollect.IsHiddenEventValue(d.Name)).Select(d => d.Value).ToList();
             text = values.Count == 0 ? null : "(no message text) " + string.Join(" | ", values);
         }
 
-        return text is null ? null : Shorten(JumpBag.Core.Safety.NeverCollect.RedactMessage(text), 400);
+        return text is null ? null : Shorten(NeverCollect.RedactMessage(text), 400);
     }
 
     internal static string Shorten(string text, int length)

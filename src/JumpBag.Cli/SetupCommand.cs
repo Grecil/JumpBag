@@ -288,8 +288,7 @@ internal static class SetupCommand
             }
 
             Claude(claude, ["mcp", "remove", McpClients.ServerName, "--scope", "user"]);
-            foreach (var name in new[] { SkillName, OldSkillName })
-                RemoveOurSkill(Path.Combine(SkillsFolder, name));
+            RemoveOurSkill(Path.Combine(SkillsFolder, SkillName));
             stdout.WriteLine("Claude Code: unregistered, and the jumpbag skill removed.");
             return true;
         }
@@ -343,13 +342,11 @@ internal static class SetupCommand
         }
 
         ReplaceFolder(Path.Combine(source, "skill", SkillName), target);
-        RemoveOurSkill(Path.Combine(SkillsFolder, OldSkillName)); // its name before 0.1
         stdout.WriteLine($"Claude Code: registered, and the jumpbag skill installed in {SkillsFolder}.");
         return true;
     }
 
     private const string SkillName = "jumpbag";
-    private const string OldSkillName = "windows";
 
     private static string SkillsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "skills");
 

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -69,31 +71,108 @@ public static partial class NeverCollect
     }
 
     /// <summary>
-    /// Event providers whose events name Wi-Fi networks (SSID, profile name, network name). Their messages are
-    /// rebuilt from the event's data without those fields, wherever the event is read.
+    /// Event providers whose events name Wi-Fi networks (SSID, profile name, network name) or the account a network
+    /// sign-in (802.1X) used. Their messages are rebuilt from the event's data without those fields, wherever the
+    /// event is read.
     /// </summary>
-    public static bool IsWifiEventProvider(string? provider) =>
+    public static bool IsNetworkEventProvider(string? provider) =>
         provider is not null && (provider.Contains("WLAN-AutoConfig", StringComparison.OrdinalIgnoreCase)
+            || provider.Contains("Wired-AutoConfig", StringComparison.OrdinalIgnoreCase)
+            || provider.Contains("OneX", StringComparison.OrdinalIgnoreCase)
             || provider.Contains("NetworkProfile", StringComparison.OrdinalIgnoreCase)
             || provider.Contains("WiFiNetworkManager", StringComparison.OrdinalIgnoreCase)
             || provider.Contains("NlaSvc", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>An event data field that names a network or identifies a device: left out of a rebuilt message.</summary>
+    /// <summary>
+    /// An event data field that names a network, identifies a device or names a network sign-in's account: left out
+    /// of a rebuilt message.
+    /// </summary>
     public static bool IsHiddenEventField(string name) => IsHiddenName(name) || HiddenEventFields().IsMatch(name);
 
     /// <summary>
+    /// An event data field, from any provider, whose value is removed from the event's message wherever it appears:
+    /// named like a secret, a Wi-Fi name or a hardware address (DHCP's NetworkHintString, NetworkHint and HWAddress,
+    /// Bluetooth's BtAddress, Group Policy's NetworkName). A field that only gives such a value's length, count or
+    /// type isn't one: its number would be removed from everywhere in the text.
+    /// </summary>
+    public static bool IsHiddenEventValue(string name) => IsHiddenName(name) && !SizeOrKind().IsMatch(name);
+
+    /// <summary>
+    /// The text with each value removed wherever it appears, in any letter case, longest first. Values shorter than
+    /// three characters are left alone: they'd match inside ordinary words and numbers.
+    /// </summary>
+    public static string RemoveValues(string text, IEnumerable<string> values)
+    {
+        foreach (var value in values.Select(v => v.Trim()).Where(v => v.Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(v => v.Length))
+            text = text.Replace(value, "(not shown)", StringComparison.OrdinalIgnoreCase);
+        return text;
+    }
+
+    /// <summary>
     /// Any event message, from any provider: lines that label a Wi-Fi name or a hardware address keep their label
-    /// without the value, and hardware addresses and token-like strings anywhere are replaced.
+    /// without the value, hardware addresses written with separators and this PC's own adapter addresses in any form
+    /// are replaced, and so are token-like strings.
     /// </summary>
     public static string RedactMessage(string text)
     {
         text = LabelledLine().Replace(text, "${label}: (not shown)");
         text = InlineHardwareAddress().Replace(text, "(hardware address)");
+        if (OwnHardwareAddresses() is { } own)
+            text = own.Replace(text, "(hardware address)");
         return InlineToken().Replace(text, "(not shown)");
     }
 
-    [GeneratedRegex(@"(Profile|Mac$|Mac[A-Z]|Name$|Description$|Peer)", RegexOptions.CultureInvariant)]
+    private sealed record AddressCache(DateTime At, Regex? Pattern);
+
+    private static AddressCache? addressCache;
+
+    /// <summary>
+    /// This PC's adapter addresses in any form: AA-BB-.., AA:BB:.., AABB.., 0xAABB.., and as the last part of a GUID
+    /// or device ID, where some events carry them. Read again every few minutes, since adapters come and go.
+    /// </summary>
+    internal static Regex? OwnHardwareAddresses()
+    {
+        var cache = Volatile.Read(ref addressCache);
+        if (cache is null || DateTime.UtcNow - cache.At > TimeSpan.FromMinutes(5))
+        {
+            cache = new AddressCache(DateTime.UtcNow, AddressPattern(AdapterAddresses()));
+            Volatile.Write(ref addressCache, cache);
+        }
+
+        return cache.Pattern;
+    }
+
+    /// <summary>A pattern for these 6-byte addresses, with or without separators, never part of a longer hex run.</summary>
+    internal static Regex? AddressPattern(IEnumerable<byte[]> addresses)
+    {
+        var alternatives = addresses
+            .Where(a => a.Length == 6 && a.Any(b => b != 0) && a.Any(b => b != 0xFF))
+            .Select(a => string.Join("[:-]?", a.Select(b => b.ToString("X2", CultureInfo.InvariantCulture))))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return alternatives.Count == 0
+            ? null
+            : new Regex($"(?<![0-9A-Fa-f])({string.Join('|', alternatives)})(?![0-9A-Fa-f])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    private static List<byte[]> AdapterAddresses()
+    {
+        try
+        {
+            return [.. NetworkInterface.GetAllNetworkInterfaces().Select(n => n.GetPhysicalAddress().GetAddressBytes())];
+        }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
+    }
+
+    // Identity, User and Domain: the account an 802.1X (enterprise Wi-Fi or wired) sign-in used.
+    [GeneratedRegex(@"(Profile|Mac$|Mac[A-Z]|Name$|Description$|Peer|Identity|^User$|^Domain$)", RegexOptions.CultureInvariant)]
     private static partial Regex HiddenEventFields();
+
+    [GeneratedRegex(@"(Len|Length|Count|Size|Type)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SizeOrKind();
 
     [GeneratedRegex(@"(?im)^[ \t]*(?<label>SSID|BSSID|Profile ?Name|Network ?Name|Network|Description|(Peer|Local) ?MAC ?Address|MAC ?Address)[ \t]*:[ \t]*[^\r\n]*", RegexOptions.CultureInvariant)]
     private static partial Regex LabelledLine();
@@ -114,7 +193,9 @@ public static partial class NeverCollect
         return HardwareAddress().IsMatch(t) || TokenLike().IsMatch(t);
     }
 
-    [GeneratedRegex(@"(MACAddress|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // MacAddr, Mac$, HWAddress, BtAddr: hardware addresses as event fields name them (MacAddr, LocalMac, PeerMac,
+    // SwitchMAC, HWAddress, BtAddress). ProfileName, NetworkName: a Wi-Fi network's name (WLAN, Group Policy).
+    [GeneratedRegex(@"(MACAddress|MacAddr|Mac$|HWAddress|HardwareAddress|BtAddr|PermanentAddress|NetworkAddress|BSSID|SSID|NetworkHint|ProfileName|NetworkName|Serial|UUID|IdentifyingNumber|ProcessorId|ProductKey|RecoveryKey|Passw(or)?d|Pwd|Secret|Token|Credential|Api[_-]?Key|Access[_-]?Key|Private[_-]?Key|ConnectionString|CommandLine|VariableValue|SID$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HiddenNames();
 
     /// <summary>A MAC address, written with or without separators (as an adapter's NetworkAddress override is).</summary>

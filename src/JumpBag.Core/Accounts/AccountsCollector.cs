@@ -172,7 +172,7 @@ public static class AccountsCollector
             findings.Add("User Account Control is off: every program runs with full admin rights, and Store apps may not start. The agent never changes UAC; turn it back on in Control Panel > User Accounts > Change User Account Control settings.");
 
         foreach (var profile in r.Profiles.Where(p => p.Problem == "temporary"))
-            findings.Add($"{profile.Account} is signed in with a temporary profile ({profile.Path}): files saved there disappear at sign-out. Usually a damaged profile in the registry (ProfileList) or a disk error; sign out and in once, then follow the windows-accounts skill's temporary profile steps.");
+            findings.Add($"{profile.Account} is signed in with a temporary profile ({profile.Path}): files saved there disappear at sign-out. Usually a damaged profile in the registry (ProfileList) or a disk error; sign out and in once, then follow the temporary profile steps in the jumpbag skill's accounts playbook.");
 
         var orphans = r.Profiles.Where(p => p.Account == "(no account)" && !p.Loaded).ToList();
         if (orphans.Count > 0)
