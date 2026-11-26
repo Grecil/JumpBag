@@ -5,7 +5,7 @@ description: Diagnose, explain and fix this Windows PC with JumpBag's read-only 
 
 # Windows
 
-The `agent` MCP server's tools describe this PC (read-only). Changes go through typed actions in action packs, run with `jumpbag.exe`, each saved first so `jumpbag undo <entry>` puts it back. Read the playbook for the topic before acting; each has the tools, actions and steps for it.
+The `jumpbag` MCP server's tools describe this PC (read-only). Changes go through typed actions in action packs, run with `jumpbag.exe`, each saved first so `jumpbag undo <entry>` puts it back, and `jumpbag undo --since <entry>` puts back that change and every later one, after one approval. Read the playbook for the topic before acting; each has the tools, actions and steps for it.
 
 ## Rules for every topic
 

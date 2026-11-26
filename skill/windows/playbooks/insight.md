@@ -2,7 +2,7 @@
 
 # Windows insight (read-only)
 
-The read-only tools from the `agent` MCP server describe this PC and change nothing. The rules in [SKILL.md](../SKILL.md) apply; these add to them.
+The read-only tools from the `jumpbag` MCP server describe this PC and change nothing. The rules in [SKILL.md](../SKILL.md) apply; these add to them.
 
 ## Rules
 

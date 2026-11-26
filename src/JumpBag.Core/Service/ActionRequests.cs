@@ -33,8 +33,19 @@ public enum Approval
 /// </summary>
 public sealed class ActionDispatcher(
     Func<int, string, string, Approval> ask,
-    Func<IReadOnlyList<string>, ServiceResponse> runCli)
+    Func<IReadOnlyList<string>, ServiceResponse> runCli,
+    Func<DateTimeOffset>? clock = null)
 {
+    /// <summary>How long a group undo's approval lasts for the undos it lists.</summary>
+    public static readonly TimeSpan BatchLifetime = TimeSpan.FromMinutes(15);
+
+    /// <summary>Changes from this service's journal a person approved undoing as one group, for one session, for a while.</summary>
+    private sealed record Batch(int Session, HashSet<string> Ids, DateTimeOffset Expires);
+
+    private readonly List<Batch> batches = [];
+    private readonly Lock gate = new();
+    private readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.UtcNow);
+
     public const string PipeName = "JumpBagActions";
     public const int MaxRequestBytes = 64 * 1024;
     public const int MaxDialogChars = 2500;
@@ -59,6 +70,9 @@ public sealed class ActionDispatcher(
         if (request.Verb is "approve" or "approve-undo")
             return Approve(request, caller);
 
+        if (request.Verb == "approve-undo-batch")
+            return ApproveUndoBatch(request, caller);
+
         if (!caller.IsAdministrator)
             return Refused("Your account isn't an administrator on this PC, so the JumpBag service won't make changes for it.");
 
@@ -71,6 +85,10 @@ public sealed class ActionDispatcher(
         {
             return Refused(ex.Message);
         }
+
+        // An undo the person already approved as part of a group runs without asking again, once.
+        if (request.Verb == "undo" && request.Parameters?.GetValueOrDefault("batch") == "1" && TakeFromBatch(caller.SessionId, request.Target!))
+            return runCli(change.Apply);
 
         // What the change will do, worked out by jumpbag.exe itself; a run that can't go ahead stops here, unasked.
         var shown = runCli(change.Show);
@@ -124,6 +142,70 @@ public sealed class ActionDispatcher(
         return ask(caller.SessionId, "JumpBag: approve a change", text) == Approval.Yes
             ? new ServiceResponse(0, "approved")
             : Refused("Not approved at the desktop. Nothing was changed.");
+    }
+
+    /// <summary>
+    /// jumpbag undo --since: one approval for undoing a group of changes. The dialog lists this service's own
+    /// changes as its jumpbag.exe reads them from its journal; the caller's own changes appear only as checked ids
+    /// and action ids, never as text the caller wrote. On Yes, this service's changes in that list may be undone,
+    /// each once, by this session, for 15 minutes.
+    /// </summary>
+    private ServiceResponse ApproveUndoBatch(ServiceRequest request, ServiceCaller caller)
+    {
+        string since;
+        var mine = new List<string>();
+        try
+        {
+            since = request.Target is { } t && DateTimeOffset.TryParseExact(t, "o", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out _)
+                ? t
+                : Require(request.Target, EntryId, "journal entry");
+            foreach (var (key, value) in (request.Parameters ?? []).OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (!Regex.IsMatch(key, "^u[0-9]{1,3}$") || mine.Count >= 100)
+                    throw new ArgumentException($"'{key}' isn't expected here.");
+                var parts = value.Split(' ', 2);
+                mine.Add($"{Require(parts[0], EntryId, "journal entry")}  {Require(parts.ElementAtOrDefault(1), ActionId, "action")}");
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            return Refused(ex.Message);
+        }
+
+        var shown = runCli(["undo", "--since", since, "--list"]);
+        var ids = runCli(["undo", "--since", since, "--list", "--ids"]);
+        if (shown.Exit != 0 || ids.Exit != 0)
+            return shown.Exit != 0 ? shown : ids;
+        var machineIds = ids.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => EntryId.IsMatch(line)).ToHashSet(StringComparer.Ordinal);
+        if (machineIds.Count == 0 && mine.Count == 0)
+            return Refused("Nothing to undo in that range. Nothing was changed.");
+
+        var text = "The assistant asks to undo these changes, newest first, putting back the state saved before each:\n\n" +
+            (machineIds.Count > 0 ? $"Made with administrator rights (from the JumpBag service's journal):\n{Clip(shown.Output)}\n\n" : "") +
+            (mine.Count > 0 ? $"Made by your account:\n{string.Join("\n", mine.Select(m => "  " + m))}\n\n" : "") +
+            "Changes that can't be undone stay as they are. Choose Yes only if you asked to undo these. No, or no answer within 2 minutes, cancels all of them.";
+        if (ask(caller.SessionId, "JumpBag: approve undoing changes", text) != Approval.Yes)
+            return Refused("Not approved at the desktop. Nothing was changed.");
+
+        lock (gate)
+        {
+            batches.RemoveAll(b => b.Expires <= now() || b.Session == caller.SessionId);
+            if (machineIds.Count > 0)
+                batches.Add(new Batch(caller.SessionId, machineIds, now() + BatchLifetime));
+        }
+
+        return new ServiceResponse(0, "approved");
+    }
+
+    /// <summary>True, once, when this session's approved group lists this change and hasn't expired.</summary>
+    private bool TakeFromBatch(int session, string id)
+    {
+        lock (gate)
+        {
+            batches.RemoveAll(b => b.Expires <= now());
+            return batches.FirstOrDefault(b => b.Session == session) is { } batch && batch.Ids.Remove(id);
+        }
     }
 
     /// <summary>Maps a request to jumpbag.exe arguments. Every value is checked, so none can become an option.</summary>

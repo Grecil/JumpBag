@@ -103,7 +103,7 @@ Needs the .NET 10 SDK and Claude Code: either the `claude` CLI on PATH, or the C
 ./skill/install.ps1
 ```
 
-The script publishes `jumpbag-mcp.exe` to its own versioned folder, `%LOCALAPPDATA%\JumpBag\mcp\<date-time>`, registers it as the user-scoped MCP server `jumpbag`, publishes the CLI to `%LOCALAPPDATA%\JumpBag\cli`, copies the packs, and copies every skill to `~\.claude\skills`. Running it again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `agent`.
+The script publishes `jumpbag-mcp.exe` to its own versioned folder, `%LOCALAPPDATA%\JumpBag\mcp\<date-time>`, registers it as the user-scoped MCP server `jumpbag`, publishes the CLI to `%LOCALAPPDATA%\JumpBag\cli`, copies the packs, and copies every skill to `~\.claude\skills`. Running it again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `jumpbag`.
 
 Then start a new Claude Code session and ask "explain my PC", "where did my disk space go" or "what slows my boot".
 

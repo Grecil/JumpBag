@@ -9,6 +9,11 @@ Nothing has been released yet. This is how the project was built, phase by phase
 - The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.
 - `skill/install.ps1` briefly moved installs from before the rename over (the journal, driver backups and findings, with the journal's permissions kept). The repository was never published, so the only such install was the maintainer's PC; once it was migrated, that code was removed before the first release. An install from before the rename has to be moved by hand.
 
+### Group undo
+
+- `jumpbag undo --since <entry>`: that change and every later one, across this account's journal and the service's, newest first, after one approval; it lists them first (with the irreversible ones it leaves) and stops at the first failure, saying what was undone and what's left. With the service, one dialog covers the group: the service lists its own changes from its journal, the caller's appear as checked ids, and the approval holds only for those of its changes, once each, for that session, for 15 minutes.
+- The fixers (`jumpbag network|repair|drivers fix`) offer to put back the changes a run made when the problem is still there.
+
 ### Long-tail query tools
 
 - `query_registry` (and `jumpbag registry`): any key's values and subkeys, down to 3 levels, read-only. Refuses the SAM and SECURITY hives and the keys holding Wi-Fi names (also through WOW6432Node); binary values by size only; strings that look like hardware addresses hidden; capped at 150 keys and 100 values per key.

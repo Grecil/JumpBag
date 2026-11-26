@@ -42,12 +42,13 @@ internal static class DoctorCommands
 
         ActionPlan Plan(SuggestedFix fix) => planner.Plan(fix.Action, fix.Parameters);
         FixOutcome Fix(SuggestedFix fix) => RunFix(fix, $"offline {area} fix", passThrough);
+        FixOutcome UndoSince(string id) => PutBack(id, $"offline {area} fix didn't help", passThrough);
 
         var doctor = area switch
         {
-            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout).Run,
-            "repair" => new Doctor(Doctors.RepairIntro, Doctors.RepairWorking, () => Doctors.Repair(JumpBag.Core.Insight.RepairCollector.Collect()), Plan, Fix, Console.In, stdout).Run,
-            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout).Run,
+            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout, UndoSince).Run,
+            "repair" => new Doctor(Doctors.RepairIntro, Doctors.RepairWorking, () => Doctors.Repair(JumpBag.Core.Insight.RepairCollector.Collect()), Plan, Fix, Console.In, stdout) { UndoSince = UndoSince }.Run,
+            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout) { UndoSince = UndoSince }.Run,
             _ => throw new ArgumentOutOfRangeException(nameof(area)),
         };
 
@@ -75,6 +76,18 @@ internal static class DoctorCommands
 
         using var output = new StringWriter();
         var exit = ActionCommands.Run("run", [.. args], output, output);
+        var text = output.ToString().TrimEnd();
+
+        // A reversible change says how to undo it; that id lets the run offer to put its fixes back.
+        var undo = System.Text.RegularExpressions.Regex.Match(text, @"jumpbag undo (\S+)");
+        return new FixOutcome(exit == 0, text) { EntryId = exit == 0 && undo.Success ? undo.Groups[1].Value : null };
+    }
+
+    /// <summary>jumpbag undo --since: the typed "y" stands for the approval; with the service, its dialog asks too.</summary>
+    private static FixOutcome PutBack(string id, string reason, List<string> passThrough)
+    {
+        using var output = new StringWriter();
+        var exit = ActionCommands.Run("undo", ["--since", id, "--yes", "--reason", reason, .. passThrough], output, output);
         return new FixOutcome(exit == 0, output.ToString().TrimEnd());
     }
 }

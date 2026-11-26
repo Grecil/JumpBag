@@ -520,6 +520,7 @@ internal static class Cli
         writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). With the JumpBag service, a dialog at");
         writer.WriteLine("                                    the desktop approves; without it, --yes approves Confirm tier.");
         writer.WriteLine("  jumpbag undo <entry> [--yes]        Restore the state saved before a change.");
+        writer.WriteLine("  jumpbag undo --since <entry> [--yes]  Undo that change and every later one, newest first, after one approval.");
         writer.WriteLine("  jumpbag journal [entry] [--last N]  List changes, or show one in detail.");
         writer.WriteLine("  jumpbag journal resolve <entry>     Keep the state an interrupted change left.");
         writer.WriteLine("  jumpbag safety-stop [clear]         Show or clear the stop set after a failed rollback.");

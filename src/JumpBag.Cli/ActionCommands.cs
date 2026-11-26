@@ -233,6 +233,9 @@ internal static class ActionCommands
 
     private static int Undo(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
     {
+        if (options.Since is not null)
+            return UndoSince(catalog, journal, options, stdout);
+
         var id = options.Target();
         var original = journal.Load(id);
 
@@ -255,6 +258,110 @@ internal static class ActionCommands
         var entry = Engine(catalog, journal, options, stdout).Undo(id, new RunRequest(approved, RequestedBy, options.Reason));
         PrintEntry(entry, stdout, detailed: true);
         return entry.Outcome == Outcomes.Undone ? 0 : 1;
+    }
+
+    /// <summary>
+    /// jumpbag undo --since &lt;entry&gt;: that change and every later one, in this account's journal and the
+    /// service's, newest first, after one approval. Lists them (and the irreversible ones it leaves) first, and
+    /// stops at the first that fails. --list only lists (the service uses it to build its dialog); --ids lists ids.
+    /// </summary>
+    private static int UndoSince(ActionCatalog catalog, Journal journal, Options options, TextWriter stdout)
+    {
+        var since = options.Since!;
+        var machine = MachineJournal();
+
+        // The range starts at the named change's start time, wherever it is; a time (from the service's own
+        // listing of a range that starts with the user's change) works the same way.
+        DateTimeOffset from;
+        var startEntry = since.Contains('T', StringComparison.Ordinal) ? null : journal.Load(since) ?? machine?.Load(since);
+        if (startEntry is not null)
+            from = startEntry.Started;
+        else if (since.Contains('T', StringComparison.Ordinal) && DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var time))
+            from = time;
+        else
+            return Fail(stdout, $"No change {since} in the journal. 'jumpbag journal' lists them.");
+
+        var window = from.AddSeconds(-1);
+        var plan = GroupUndo.Plan(since, journal.Since(window), machine?.Since(window));
+        if (options.List)
+        {
+            // Nothing on this side of the range is an empty list, not a failure.
+            foreach (var item in plan.ToUndo)
+                stdout.WriteLine(options.Ids ? item.Entry.Id : "  " + GroupUndo.Line(item));
+            return 0;
+        }
+
+        if (plan.Error is { } error)
+            return Fail(stdout, error);
+
+        stdout.WriteLine($"Undo {plan.ToUndo.Count} change(s), newest first:");
+        foreach (var item in plan.ToUndo)
+            stdout.WriteLine("  " + GroupUndo.Line(item));
+        if (plan.Irreversible.Count > 0)
+        {
+            stdout.WriteLine("These can't be undone and stay as they are:");
+            foreach (var item in plan.Irreversible)
+                stdout.WriteLine("  " + GroupUndo.Line(item));
+        }
+
+        if (plan.ToUndo.Count == 0)
+            return Fail(stdout, "Nothing in that range can be undone.");
+
+        var hasMachine = plan.ToUndo.Any(i => i.Side == JournalSide.Machine);
+        bool approved;
+        if (JumpBag.Core.Service.ActionServiceClient.IsInstalled() && !InService)
+        {
+            // One dialog for the whole group: the service lists its own changes from its journal; ours go as ids.
+            var mine = plan.ToUndo.Where(i => i.Side == JournalSide.User)
+                .Select((i, n) => (Key: $"u{n}", Value: $"{i.Entry.Id} {i.Entry.ActionId}"))
+                .ToDictionary(p => p.Key, p => p.Value);
+            var target = startEntry is not null && machine?.Load(since) is not null
+                ? since
+                : from.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+            stdout.WriteLine("Asking for approval in a Windows dialog on the desktop...");
+            stdout.Flush();
+            var response = JumpBag.Core.Service.ActionServiceClient.Send(new JumpBag.Core.Service.ServiceRequest("approve-undo-batch", target, mine)) ?? NoAnswer;
+            if (response.Exit != 0)
+                return Fail(stdout, response.Output);
+            approved = true;
+        }
+        else if (hasMachine)
+        {
+            return Fail(stdout, "Some of these were made with administrator rights: undoing them needs the JumpBag service, or an elevated terminal with the machine install. Nothing was changed.");
+        }
+        else
+        {
+            approved = options.Yes;
+            if (!approved && plan.ToUndo.Any(i => i.Entry.Tier == "confirm"))
+                return Fail(stdout, "Some of these are Confirm-tier changes: undoing them needs approval (--yes, after the person agreed). Nothing was changed.");
+        }
+
+        var engine = Engine(catalog, journal, options, stdout);
+        var result = GroupUndo.Run(plan, item =>
+        {
+            if (item.Side == JournalSide.Machine)
+            {
+                var response = JumpBag.Core.Service.ActionServiceClient.Send(
+                    new JumpBag.Core.Service.ServiceRequest("undo", item.Entry.Id, new Dictionary<string, string> { ["batch"] = "1" })) ?? NoAnswer;
+                return (response.Exit == 0, response.Output.Trim());
+            }
+
+            var undo = engine.Undo(item.Entry.Id, new RunRequest(approved, RequestedBy, options.Reason ?? $"undo --since {since}"));
+            return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
+        });
+
+        foreach (var item in result.Undone)
+            stdout.WriteLine($"undone  {GroupUndo.Line(item)}");
+        if (result.FailedAt is { } failed)
+        {
+            stdout.WriteLine($"FAILED  {GroupUndo.Line(failed)}: {result.Failure}");
+            var left = result.Left.Count == 0 ? "none" : string.Join(", ", result.Left.Select(i => i.Entry.Id));
+            stdout.WriteLine($"Stopped there. {result.Undone.Count} undone; not undone: {left}. 'jumpbag journal' and 'jumpbag safety-stop' show the state.");
+            return 1;
+        }
+
+        stdout.WriteLine($"All {result.Undone.Count} change(s) undone.");
+        return 0;
     }
 
     /// <summary>The machine journal, read-only, for a terminal without administrator rights.</summary>
@@ -403,6 +510,9 @@ internal static class ActionCommands
         public string? Packs { get; set; }
         public string? Journal { get; private set; }
         public int Last { get; private set; } = 20;
+        public string? Since { get; private set; }
+        public bool List { get; private set; }
+        public bool Ids { get; private set; }
         public string? Error { get; private set; }
 
         public string Target() => Positional.Count > 0 ? Positional[0] : throw new EngineException("Name the action or journal entry.");
@@ -429,6 +539,15 @@ internal static class ActionCommands
                         break;
                     case "--journal" when i + 1 < args.Length:
                         options.Journal = args[++i];
+                        break;
+                    case "--since" when i + 1 < args.Length:
+                        options.Since = args[++i];
+                        break;
+                    case "--list":
+                        options.List = true;
+                        break;
+                    case "--ids":
+                        options.Ids = true;
                         break;
                     case "--last" when i + 1 < args.Length && int.TryParse(args[i + 1], out var last):
                         options.Last = last;

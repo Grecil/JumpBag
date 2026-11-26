@@ -66,7 +66,7 @@ For the long tail, `query_event_log` reads any event log (not Security), `query_
 
 - **No admin shell.** The model never gets one. Changes are typed actions from action packs; their scripts are checked against the commands they declare and run in PowerShell's ConstrainedLanguage mode. A Never list of operations no pack may perform is checked in CI.
 - **Transactions.** Each action checks its preconditions, saves what it will change, applies, verifies, and either commits or rolls back, with the rollback itself verified. A failed rollback stops all further changes until you clear it.
-- **A journal entry before every change**, so `jumpbag undo` works later, and a **dead-man's switch** that reverts network and display changes if the PC stops answering, even if the agent dies.
+- **A journal entry before every change**, so `jumpbag undo` works later (or `jumpbag undo --since <entry>` for a change and everything after it, with one approval), and a **dead-man's switch** that reverts network and display changes if the PC stops answering, even if the agent dies.
 - **Approval the model can't give itself.** With the service installed, admin and Confirm-tier changes wait for a Yes in a Windows dialog on your desktop. Standard accounts can't approve admin changes, as with UAC.
 - **Proved by round trips.** Every reversible action with a test case is applied for real and undone in Windows Sandbox, and the undo must put back exactly what was saved. Last run on 2026-11-26, on the current code: 66 passed, 0 failed, 3 correctly refused where they don't apply, and 31 skipped with a stated reason (irreversible, or needing real hardware, a second account or WSL). The run found 4 bugs that unit tests missed.
 
@@ -92,7 +92,6 @@ Tweak packs for settings people change all the time, with the same undo:
 ## Roadmap
 
 1. The first release: the build, `jumpbag setup` and the release workflow are done; code signing, publishing and the winget submission are next ([releasing](docs/releasing.md)).
-2. Undoing a group of changes at once (`jumpbag undo --since`).
 
 **Ideas, not plans:** desired-state specs and drift detection, a community pack registry, and managing many PCs.
 

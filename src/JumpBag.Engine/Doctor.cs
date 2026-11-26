@@ -12,7 +12,11 @@ public sealed record DoctorCheck(string Name, string Status, List<string> Findin
 public sealed record DoctorReport(List<DoctorCheck> Checks, string Summary, bool Broken, List<SuggestedFix> Fixes, string? Advice = null);
 
 /// <summary>How a fix went: kept, or not (refused, rolled back, failed), with what to tell the person.</summary>
-public sealed record FixOutcome(bool Kept, string Message);
+public sealed record FixOutcome(bool Kept, string Message)
+{
+    /// <summary>The journal entry of a kept fix that can be undone, so the run can offer to put its fixes back.</summary>
+    public string? EntryId { get; init; }
+}
 
 /// <summary>
 /// The offline fixers' conversation ('jumpbag network fix', 'jumpbag repair fix', 'jumpbag drivers fix'):
@@ -31,12 +35,50 @@ public sealed class Doctor(
 {
     public const int MaxFixes = 3;
 
+    /// <summary>
+    /// Undoes a change and every later one (jumpbag undo --since). When the problem is still there after this run's
+    /// fixes, the run offers to put them all back; null leaves that out.
+    /// </summary>
+    public Func<string, FixOutcome>? UndoSince { get; init; }
+
+    private string? firstFix;
+    private int fixesKept;
+
     /// <summary>0 when nothing is broken at the end, 1 otherwise.</summary>
     public int Run()
     {
         output.WriteLine(intro);
         var fixesRun = 0;
         while (true)
+        {
+            var result = Step(ref fixesRun);
+            if (result is not { } exit)
+                continue;
+            if (exit != 0)
+                OfferToPutBack();
+            return exit;
+        }
+    }
+
+    /// <summary>When this run's fixes didn't solve it, offer to undo them all, newest first.</summary>
+    private void OfferToPutBack()
+    {
+        if (firstFix is null || UndoSince is null)
+            return;
+        output.WriteLine();
+        var answer = Ask($"The problem is still there. Put back the {fixesKept} change(s) this run made? [y/N] ");
+        if (answer is not ("y" or "yes"))
+        {
+            output.WriteLine($"Kept them. To put them back later: jumpbag undo --since {firstFix}");
+            return;
+        }
+
+        output.WriteLine(UndoSince(firstFix).Message);
+    }
+
+    /// <summary>One round: check, and if something is broken, offer and run a fix. Null to go round again.</summary>
+    private int? Step(ref int fixesRun)
+    {
         {
             var report = diagnose();
             output.WriteLine();
@@ -105,6 +147,13 @@ public sealed class Doctor(
             output.WriteLine(outcome.Message);
             if (!outcome.Kept)
                 return 1;
+            if (outcome.EntryId is { } id)
+            {
+                firstFix ??= id;
+                fixesKept++;
+            }
+
+            return null;
         }
     }
 
@@ -141,7 +190,7 @@ public sealed class Doctor(
     }
 
     /// <summary>A journal entry as the person should hear it.</summary>
-    public static FixOutcome FromEntry(JournalEntry entry) => new(
+    public static FixOutcome FromEntry(JournalEntry entry) => new FixOutcome(
         entry.Outcome == Outcomes.Committed,
         entry.Outcome switch
         {
@@ -149,5 +198,8 @@ public sealed class Doctor(
             Outcomes.Committed => "Done.",
             Outcomes.RolledBack => $"That didn't help, so it was put back as it was. {entry.Error}",
             _ => $"The fix did not finish ({entry.Outcome}). {entry.Error}",
-        });
+        })
+    {
+        EntryId = entry.Outcome == Outcomes.Committed && !entry.Irreversible ? entry.Id : null,
+    };
 }
