@@ -6,7 +6,14 @@ Nothing has been released yet. This is how the project was built, phase by phase
 
 ### Renamed to JumpBag
 
-- The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name. `skill/install.ps1` moves an earlier install over: the journal, driver backups and findings move, and the old service, program folders, tray start and MCP registration are removed.
+- The project, the command (`jumpbag.exe`), the MCP server (`jumpbag`), the service (`JumpBag`, formerly `AgentWatcher`) and the folders (`%LOCALAPPDATA%\JumpBag`, `%ProgramFiles%\JumpBag`, `%ProgramData%\JumpBag`) take the new name.
+- `skill/install.ps1` briefly moved installs from before the rename over (the journal, driver backups and findings, with the journal's permissions kept). The repository was never published, so the only such install was the maintainer's PC; once it was migrated, that code was removed before the first release. An install from before the rename has to be moved by hand.
+
+### Smaller additions
+
+- Manifests can list warn-only checks (`warnings:`), shown with the plan and in the approval dialog. Windows Update repairs warn on a PC whose updates are managed by policy, and DISM RestoreHealth says up front when the component repair policy will stop it.
+- `get_startup_items` flags entries whose program no longer exists.
+- The blue-screen and slow-boot playbooks hand deep analysis to Microsoft's WinDbg MCP and ETW MCP when they're connected.
 
 ### Hardening and diagnostics gaps (after phase 8)
 

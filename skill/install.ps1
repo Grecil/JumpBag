@@ -30,10 +30,6 @@
     to HKCU Run stay private to that app, it creates the install folder and sets the Run value from a
     process started outside the app, and moves anything an earlier install left in the private copy.
 
-    Installs from before the rename to JumpBag (the "Agent" folders, the AgentWatcher service and the MCP
-    server "agent") are moved over: the journal, driver backups and findings keep working for undo, and
-    the old program folders, service, tray start and MCP registration are removed.
-
     -Tray also installs the watcher's tray icon for the current user (<InstallDir>\tray) and starts it
     at sign-in (HKCU Run). It only reads the service's findings. -RemoveTray removes both.
 #>
@@ -68,17 +64,6 @@ function Invoke-Native([scriptblock] $Command) {
     finally {
         $ErrorActionPreference = $previous
     }
-}
-
-# ----- Before anything else: changes from an earlier install still waiting to be settled -----
-# A dead-man's switch task settles its change with the program that made it. Moving that install away first
-# would leave the change unsettled for good, so the installer stops here and changes nothing.
-$pendingOld = @(Get-ScheduledTask -TaskPath '\Agent\' -ErrorAction SilentlyContinue)
-if ($pendingOld.Count -gt 0) {
-    throw ("$($pendingOld.Count) change(s) made by the earlier install are still waiting for their dead-man's switch " +
-        "(Task Scheduler, folder \Agent\). Nothing was changed. Let them settle first: each finishes on its own a minute " +
-        "after its window, or run the earlier CLI's journal from an elevated prompt (`"$env:ProgramFiles\Agent\cli\agent.exe`" journal). " +
-        'Then run this installer again.')
 }
 
 # ----- Running inside a packaged app (the Claude desktop app) -----
@@ -141,52 +126,6 @@ if ($privateAppData -and $InstallDir.StartsWith($env:LOCALAPPDATA + '\', 'Ordina
     }
 }
 
-# ----- Installs from before the rename to JumpBag -----
-# The journal is what undo needs, so it moves to the new folder; the old CLI, packs and tray go. Server
-# folders a running session still uses stay until a later install.
-$oldUserDir = Join-Path $env:LOCALAPPDATA 'Agent'
-function Move-Folder([string] $From, [string] $To) {
-    $command = "robocopy.exe `"$From`" `"$To`" /E /MOVE /R:1 /W:1 /NP /NFL /NDL /NJH /NJS"
-    if ($privateAppData) { Invoke-Outside $command } else { Invoke-Native { cmd.exe /d /c $command } | Out-Null }
-}
-if ($InstallDir -eq (Join-Path $env:LOCALAPPDATA 'JumpBag')) {
-    $oldCopies = @($oldUserDir)
-    if ($privateAppData) { $oldCopies += Join-Path $privateAppData 'Agent' }
-    foreach ($old in $oldCopies | Where-Object { Test-Path -LiteralPath $_ }) {
-        Write-Host "Moving the journal and saved data from the earlier install in $old"
-        Get-Process -Name 'agent-tray' -ErrorAction SilentlyContinue | Stop-Process -Force
-        New-RealFolder $InstallDir
-        # Data (the journal, saved benchmarks, kernel memory samples) moves; the program folders go.
-        $programFolders = 'cli', 'packs', 'tray', 'bin', 'mcp'
-        foreach ($item in Get-ChildItem -LiteralPath $old -Force | Where-Object { $programFolders -notcontains $_.Name }) {
-            if ($item.PSIsContainer) { Move-Folder $item.FullName (Join-Path $InstallDir $item.Name) }
-            elseif ($privateAppData) { Invoke-Outside "cmd.exe /d /c move /y `"$($item.FullName)`" `"$InstallDir\`"" }
-            else { Move-Item -LiteralPath $item.FullName -Destination $InstallDir -Force }
-        }
-        foreach ($name in 'cli', 'packs', 'tray', 'bin') {
-            $folder = Join-Path $old $name
-            if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
-        }
-        $running = @(Get-Process agent-mcp -ErrorAction SilentlyContinue | ForEach-Object { $_.Path } | Where-Object { $_ })
-        foreach ($folder in Get-ChildItem -LiteralPath (Join-Path $old 'mcp') -Directory -ErrorAction SilentlyContinue) {
-            if (-not ($running | Where-Object { $_.StartsWith($folder.FullName + '\', [StringComparison]::OrdinalIgnoreCase) })) {
-                Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction SilentlyContinue
-            }
-        }
-        # Only empty folders go here; without -Recurse a non-empty one would prompt.
-        foreach ($folder in (Join-Path $old 'mcp'), $old) {
-            if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder -Force }
-        }
-        if (Test-Path -LiteralPath $old) { Write-Host "Some files in $old are in use (a running session's MCP server); the next install removes them." }
-    }
-    if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'AgentWatcherTray' -ErrorAction SilentlyContinue) -or $privateAppData) {
-        if ($privateAppData) {
-            Invoke-Outside 'reg.exe delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v AgentWatcherTray /f'
-        }
-        Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'AgentWatcherTray' -ErrorAction SilentlyContinue
-    }
-}
-
 function Find-Claude {
     $onPath = Get-Command claude -ErrorAction SilentlyContinue
     if ($onPath) { return $onPath.Source }
@@ -205,13 +144,6 @@ if (-not $SkipMcp) {
         throw 'Claude Code was not found. Install it, or pass its path with -Claude.'
     }
     Write-Host "Using Claude Code at $Claude"
-
-    # The server was called "agent" before the rename; that registration goes if it's ours.
-    $before = Invoke-Native { & $Claude mcp get agent } | Out-String
-    if ($LASTEXITCODE -eq 0 -and $before -like "*$oldUserDir\*agent-mcp.exe*") {
-        Write-Host "Removing the earlier MCP server registration 'agent'"
-        Invoke-Native { & $Claude mcp remove agent --scope user } | Out-Null
-    }
 
     # Refuse to replace an unrelated server that happens to be called "jumpbag"; ours lives under $InstallDir.
     $existing = Invoke-Native { & $Claude mcp get jumpbag } | Out-String
@@ -328,32 +260,6 @@ function Stop-Watcher {
     }
     return $existing
 }
-
-# Before the rename the service was AgentWatcher, in %ProgramFiles%\Agent, with its journal, driver backups
-# and findings in %ProgramData%\Agent. The service and program folder go; the data moves, so undo keeps
-# working. Runs on every elevated install.
-function Move-OldMachineInstall {
-    $old = Get-Service -Name 'AgentWatcher' -ErrorAction SilentlyContinue
-    if ($old) {
-        Write-Host 'Removing the earlier AgentWatcher service'
-        if ($old.Status -ne 'Stopped') { Stop-Service -Name 'AgentWatcher' -Force; $old.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
-        Invoke-Native { sc.exe delete AgentWatcher } | Out-Null
-    }
-    $oldData = Join-Path $env:ProgramData 'Agent'
-    if (Test-Path -LiteralPath $oldData) {
-        Write-Host "Moving $oldData (journal, driver backups, findings) to $(Join-Path $env:ProgramData 'JumpBag')"
-        # /COPYALL keeps each folder's permissions: the journal is admin-only, and the elevated CLI refuses it otherwise.
-        Invoke-Native { robocopy.exe $oldData (Join-Path $env:ProgramData 'JumpBag') /E /MOVE /COPYALL /DCOPY:DAT /R:1 /W:1 /NP /NFL /NDL /NJH /NJS } | Out-Null
-        if ($LASTEXITCODE -ge 8) { throw "Moving $oldData failed (robocopy exit code $LASTEXITCODE); nothing was removed from it." }
-    }
-    $oldProgram = Join-Path $env:ProgramFiles 'Agent'
-    if (Test-Path -LiteralPath $oldProgram) {
-        Write-Host "Removing $oldProgram"
-        Remove-Item -LiteralPath $oldProgram -Recurse -Force
-    }
-}
-
-if (Test-Elevated) { Move-OldMachineInstall }
 
 if ($RemoveService -or $RemoveMachine) {
     Assert-Elevated
