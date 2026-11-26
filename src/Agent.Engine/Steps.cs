@@ -20,7 +20,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public void Dispose() => session?.Dispose();
 
-    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "script");
+    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "hibernation_supported", "script");
 
     public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "audio_defaults", "windows_feature", "wsl_config", "wsl_distro", "script");
 
@@ -121,6 +121,9 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "registry_key_exists" => RegistryKeyExists(Arg(args, "path")),
                 "registry_write_allowed" => RegistryWriteAllowed(Arg(args, "path"), OptionalArg(args, "name"), OptionalArg(args, "hive")),
                 "recycle_bin_empty" => RecycleBinEmpty(),
+                "hibernation_supported" => Agent.Core.Insight.PowerCollector.HibernationSupported() is { } supported && !supported
+                    ? new CheckResult(false, "this PC can't hibernate (its firmware or the virtual machine doesn't offer it, or hibernation is already off)")
+                    : new CheckResult(true, "hibernation is available"),
                 "service_change_allowed" => Agent.Core.Safety.ProtectedServices.Check(Arg(args, "name")) is { } refused
                     ? new CheckResult(false, refused)
                     : new CheckResult(true, $"service {Arg(args, "name")} may be reconfigured"),

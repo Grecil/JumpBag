@@ -1,3 +1,6 @@
 cases:
   - action: power.plan.set
     params: { plan: high-performance }
+skip:
+  - action: power.hibernation.enable
+    reason: Windows Sandbox can't hibernate (its own precondition can't tell "unsupported" from "switched off", so it isn't refused there)

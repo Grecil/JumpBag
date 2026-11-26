@@ -1,5 +1,5 @@
 id: power.hibernation.disable
-version: 1.0.0
+version: 1.1.0
 title: Turn hibernation off
 description: >-
   Turns hibernation off and deletes hiberfil.sys, freeing a few GB on the system drive. This also turns off Fast Startup and removes the Hibernate option; laptops on low battery then shut down instead of hibernating.
@@ -10,6 +10,9 @@ reboot: none
 applies: immediately
 touches: [power]
 commands: [powercfg.exe, Get-ItemProperty]
+
+preconditions:
+  - hibernation_supported:
 
 capture:
   - script: power.ps1#HibernationState

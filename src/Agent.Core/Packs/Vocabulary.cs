@@ -37,7 +37,7 @@ public static class Vocabulary
 
     public static IReadOnlySet<string> Preconditions { get; } = Set(
         "adapter_exists", "os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists",
-        "wsl_distro_exists", "script");
+        "wsl_distro_exists", "hibernation_supported", "script");
 
     public static IReadOnlySet<string> CaptureProviders { get; } = Set(
         "audio_defaults", "display_mode", "dns_servers", "registry_value", "service_state",

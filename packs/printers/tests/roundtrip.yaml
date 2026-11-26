@@ -1,3 +1,3 @@
-cases:
+skip:
   - action: printers.default.set
-    params: { printer: Microsoft Print to PDF }
+    reason: needs two printers; Windows Sandbox has none

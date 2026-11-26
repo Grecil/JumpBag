@@ -117,9 +117,11 @@ function Test-WinHttpBlobDirect {
 function GetWinHttpProxy {
     $connections = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -ErrorAction SilentlyContinue
     $blob = if ($connections) { $connections.WinHttpSettings } else { $null }
+    # The bytes as a list of numbers: pack scripts run in constrained language, where .NET calls such as
+    # [Convert]::ToBase64String are refused, but casts to and from byte arrays aren't.
     return @{
         exists = $null -ne $blob
-        settings = if ($null -ne $blob) { [Convert]::ToBase64String([byte[]] $blob) } else { '' }
+        settings = if ($null -ne $blob) { @($blob | ForEach-Object { [int] $_ }) } else { @() }
     }
 }
 
@@ -137,7 +139,7 @@ function TestWinHttpDirect {
 function RestoreWinHttpProxy {
     param([hashtable] $Captured)
     if ($Captured.exists) {
-        Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -Name WinHttpSettings -Value ([Convert]::FromBase64String($Captured.settings)) -Type Binary
+        Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -Name WinHttpSettings -Value ([byte[]] @($Captured.settings)) -Type Binary
     }
     else {
         Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -Name WinHttpSettings -ErrorAction SilentlyContinue

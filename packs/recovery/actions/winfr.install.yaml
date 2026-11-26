@@ -1,5 +1,5 @@
 id: recovery.winfr.install
-version: 1.0.0
+version: 1.1.0
 title: Install Windows File Recovery from the Microsoft Store
 description: >-
   Installs Microsoft's Windows File Recovery (winfr) with winget from the Microsoft Store,
@@ -11,6 +11,9 @@ elevation: none
 reboot: none
 touches: [apps]
 commands: [winget.exe, Test-Path]
+
+preconditions:
+  - script: recovery.ps1#WingetAvailable
 
 capture:
   - script: recovery.ps1#WinfrState

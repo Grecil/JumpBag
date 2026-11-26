@@ -96,6 +96,9 @@ public static class PowerCollector
         return (status.ACLineStatus == 0, hasBattery && status.BatteryLifePercent <= 100 ? status.BatteryLifePercent : null);
     }
 
+    /// <summary>Whether Windows offers hibernation here (S4, or a hibernation file); null when it didn't say.</summary>
+    public static bool? HibernationSupported() => States([]) is { } s ? s.Hibernate || s.HibernateFile : null;
+
     /// <summary>SYSTEM_POWER_CAPABILITIES, read as bytes: S3 at 5, S4 at 6, the hibernation file at 8, Fast Startup (Hiberboot) at 18, Modern Standby (AoAc) at 20.</summary>
     private static SleepStates? States(List<string> notes)
     {

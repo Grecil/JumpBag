@@ -19,11 +19,18 @@
 
 .PARAMETER TimeoutMinutes
     How long to wait for the Sandbox before giving up. Default 40.
+
+.PARAMETER DisableAppControlInSandbox
+    On some Windows builds the Sandbox enforces Smart App Control, which blocks the agent's unsigned code
+    ("An Application Control policy has blocked this file"). This switch turns it off inside the Sandbox only,
+    before the run; the Sandbox is discarded when it closes, and this PC is not touched. It's a switch so
+    turning off a security control is always a choice someone made.
 #>
 param(
     [string] $Pack,
     [string] $Action,
-    [int] $TimeoutMinutes = 40
+    [int] $TimeoutMinutes = 40,
+    [switch] $DisableAppControlInSandbox
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,15 +60,26 @@ Copy-Item -Path (Join-Path $repo 'packs') -Destination (Join-Path $stage 'packs'
 $filter = ''
 if ($Pack) { $filter += ",'--pack','$Pack'" }
 if ($Action) { $filter += ",'--action','$Action'" }
+$appControl = if ($DisableAppControlInSandbox) {
+    @"
+# Inside the Sandbox only: record the code integrity policies, then turn Smart App Control off and refresh.
+& CiTool.exe --list-policies --json 2>&1 | Out-File "`$results\policies-before.json" -Encoding utf8
+"Smart App Control state before: `$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState)" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
+& reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy /v VerifiedAndReputablePolicyState /t REG_DWORD /d 0 /f | Out-Null
+& CiTool.exe --refresh --json 2>&1 | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
+"@
+} else { '' }
+
 $run = @"
 `$ErrorActionPreference = 'Continue'
 `$results = 'C:\agent\results'
 "started" | Out-File "`$results\started.txt" -Encoding ascii
+$appControl
 Start-Sleep -Seconds 10  # let networking settle after sign-in
 `$code = 99
 try {
     `$exe = 'C:\dotnet\dotnet.exe'
-    "user: `$env:USERNAME; dotnet present: `$(Test-Path `$exe)" | Out-File "`$results\diagnostics.txt" -Encoding ascii
+    "user: `$env:USERNAME; dotnet present: `$(Test-Path `$exe)" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
     `$arguments = @('C:\agent\cli\agent.dll','pack','roundtrip','C:\agent\packs','--out',"`$results\roundtrip.json"$filter)
     `$process = Start-Process -FilePath `$exe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
         -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"

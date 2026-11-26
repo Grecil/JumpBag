@@ -1,5 +1,5 @@
 id: drivers.backup
-version: 1.0.0
+version: 1.0.1
 title: Back up all installed drivers
 description: >-
   Exports every non-Microsoft driver package on this PC to

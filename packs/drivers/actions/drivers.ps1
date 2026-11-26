@@ -153,7 +153,10 @@ function BackUpAll {
 
 function TestBackedUp {
     $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
-    return @(Get-ChildItem -LiteralPath $folder -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue).Count -gt 0
+    if (@(Get-ChildItem -LiteralPath $folder -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    # pnputil exports only drivers added to Windows (oem*.inf). A PC with none has nothing to back up,
+    # and an empty backup is the right result there, not a failure.
+    return @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -File -ErrorAction SilentlyContinue).Count -eq 0
 }
 
 function RemoveBackup {

@@ -198,7 +198,7 @@ skip:
 
 `agent pack validate` fails a pack whose reversible action needs parameters and has neither a case nor a skip. Each round trip ends passed, failed, or not applicable (the plan or a precondition says it can't run there, such as no GPU for GPU scheduling); only failures fail the run. Irreversible actions aren't round-tripped.
 
-`agent pack roundtrip` refuses to run on a real PC. It runs in Windows Sandbox, on a GitHub-hosted runner (CI runs it on every push), or in a virtual machine marked with `AGENT_DISPOSABLE_VM=1`. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself.
+`agent pack roundtrip` refuses to run on a real PC. It runs in Windows Sandbox, on a GitHub-hosted runner (CI runs it on every push), or in a virtual machine marked with `AGENT_DISPOSABLE_VM=1`. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
 
 **Pester (for script packs).** Packs with scripts also keep Pester 5 tests in `tests/` for their helper functions: parsing, validation, the pieces that are hard to reach through a whole action.
 
@@ -207,5 +207,5 @@ skip:
 ```powershell
 dotnet run --project src/Agent.Cli -- pack validate packs/<name>
 Invoke-Pester -Path packs/<name>
-./tests/sandbox/Invoke-RoundTrips.ps1 -Pack <name>   # runs its actions for real in Windows Sandbox
+./tests/sandbox/Invoke-RoundTrips.ps1 -Pack <name> -DisableAppControlInSandbox   # runs its actions for real in Windows Sandbox
 ```

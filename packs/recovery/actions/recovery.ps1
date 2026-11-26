@@ -11,6 +11,12 @@ function WinfrInstalled {
 
 function WinfrState { return @{ installed = (Test-Path -LiteralPath (Get-WinfrPath)) } }
 
+function WingetAvailable {
+    # winget comes with the App Installer from the Store; some editions and fresh images don't have it.
+    if (Test-Path -LiteralPath "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") { return $true }
+    throw 'winget (App Installer) is not available, so Windows File Recovery can''t be installed this way. Install it from the Microsoft Store instead.'
+}
+
 function InstallWinfr {
     if (Test-Path -LiteralPath (Get-WinfrPath)) { return @{ alreadyInstalled = $true } }
     winget install --id 9N26S50LN705 --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity
@@ -21,8 +27,10 @@ function InstallWinfr {
 function UninstallWinfr {
     param([hashtable] $Captured)
 
-    # Only remove it if this action installed it.
+    # Only remove it if this action installed it: it was missing before, and it's there now. When the
+    # install itself failed there is nothing to undo, and winget may not even be present.
     if ($Captured.installed) { return }
+    if (-not (Test-Path -LiteralPath (Get-WinfrPath))) { return }
     winget uninstall --id 9N26S50LN705 --source msstore --disable-interactivity
     if ($LASTEXITCODE -ne 0) { throw "winget could not uninstall Windows File Recovery (exit code $LASTEXITCODE)." }
 }

@@ -1,5 +1,5 @@
 id: network.proxy.winhttp-reset
-version: 1.0.0
+version: 1.0.1
 title: Remove the machine-wide WinHTTP proxy
 description: >-
   Runs 'netsh winhttp reset proxy', so Windows Update, the Store, BITS and other services connect
@@ -14,7 +14,7 @@ elevation: required
 reboot: none
 applies: immediately
 touches: [network, registry]
-commands: [netsh.exe, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Out-String]
+commands: [netsh.exe, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Out-String, ForEach-Object]
 
 capture:
   - script: network.ps1#GetWinHttpProxy

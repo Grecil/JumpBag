@@ -1,10 +1,11 @@
 cases:
   - action: dev.path.add
-    params: { entry: '{scratch}\bin' }
+    params: { entry: '{scratch}' }
   - action: dev.path.remove
     with:
       - action: dev.path.add
-        params: { entry: '{scratch}\tools' }
-    params: { entry: '{scratch}\tools' }
+        params: { entry: '{scratch}' }
+    params: { entry: '{scratch}' }
+skip:
   - action: dev.path.remove-machine
-    params: { entry: 'C:\Windows\System32\OpenSSH\' }
+    reason: a fresh Windows' machine PATH holds only Windows' own folders, which the action refuses to remove (and no action adds machine PATH entries to remove)
