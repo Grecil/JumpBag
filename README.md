@@ -29,16 +29,16 @@ For Claude Code there's also a plugin with the skill: `/plugin marketplace add G
 
 ### From source
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Clone this repository, then from its folder, in a normal terminal:
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Clone this repository, then from its folder, in a normal terminal (not the Claude app's):
 
 ```powershell
-./skill/install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
 ```
 
-It registers the server with Claude Code. For admin changes through the service, from an elevated prompt:
+It registers the server with Claude Code. `-ExecutionPolicy Bypass` lets this one run go ahead where Windows blocks script files by default; it doesn't change the policy. For admin changes through the service, from an elevated prompt:
 
 ```powershell
-./skill/install.ps1 -Machine -Service
+powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service
 ```
 
 ## Fix a problem

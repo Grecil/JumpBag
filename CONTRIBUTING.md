@@ -23,6 +23,7 @@ Also out of scope:
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - PowerShell 7 and Pester 5 for pack tests: `Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser`
 - A Windows VM is strongly recommended for running pack tests that change system state.
+- Windows blocks script files by default. Run the repository's scripts (`skill/install.ps1`, `build/*.ps1`, `tests/sandbox/*.ps1`) as `powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...`, which allows that one run without changing the policy.
 
 ```powershell
 dotnet build JumpBag.slnx
