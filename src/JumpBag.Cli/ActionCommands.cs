@@ -283,6 +283,8 @@ internal static class ActionCommands
 
         var window = from.AddSeconds(-1);
         var plan = GroupUndo.Plan(since, journal.Since(window), machine?.Since(window));
+        if (options.Only is { } only)
+            plan = GroupUndo.Only(plan, only); // exactly these changes (a fixer's own), not everything since
         if (options.List)
         {
             // Nothing on this side of the range is an empty list, not a failure.
@@ -308,13 +310,26 @@ internal static class ActionCommands
             return Fail(stdout, "Nothing in that range can be undone.");
 
         var hasMachine = plan.ToUndo.Any(i => i.Side == JournalSide.Machine);
+
+        // Check what would stop the group halfway before undoing any of it.
+        if (Elevated && !InService && options.Journal is null && Directory.Exists(Journal.DefaultDirectory)
+            && GroupUndo.Plan(from.ToString("o", System.Globalization.CultureInfo.InvariantCulture), new Journal(Journal.DefaultDirectory).Since(window), null) is { Error: null, ToUndo.Count: > 0 } own
+            && (options.Only is null || own.ToUndo.Any(i => options.Only.Contains(i.Entry.Id))))
+            return Fail(stdout, "Some changes in this range were made by your account and are in its own journal, which an elevated terminal doesn't use. Run jumpbag undo --since from a normal terminal: it undoes yours, and the JumpBag service the administrator ones. Nothing was changed.");
+        if (hasMachine && !Elevated && !JumpBag.Core.Insight.Elevation.UserIsAdministrator())
+            return Fail(stdout, "Some of these were made with administrator rights, and your account isn't an administrator, so the JumpBag service won't undo them. Ask an administrator to run this. Nothing was changed.");
+
         bool approved;
+        var batchAsked = false;
         if (JumpBag.Core.Service.ActionServiceClient.IsInstalled() && !InService)
         {
             // One dialog for the whole group: the service lists its own changes from its journal; ours go as ids.
             var mine = plan.ToUndo.Where(i => i.Side == JournalSide.User)
                 .Select((i, n) => (Key: $"u{n}", Value: $"{i.Entry.Id} {i.Entry.ActionId}"))
                 .ToDictionary(p => p.Key, p => p.Value);
+            if (options.Only is not null)
+                mine["only"] = string.Join(',', options.Only);
+            batchAsked = true;
             var target = startEntry is not null && machine?.Load(since) is not null
                 ? since
                 : from.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
@@ -349,6 +364,10 @@ internal static class ActionCommands
             var undo = engine.Undo(item.Entry.Id, new RunRequest(approved, RequestedBy, options.Reason ?? $"undo --since {since}"));
             return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
         });
+
+        // Whatever is left of the approval goes now, rather than lasting its 15 minutes after a failure.
+        if (batchAsked)
+            JumpBag.Core.Service.ActionServiceClient.Send(new JumpBag.Core.Service.ServiceRequest("undo-batch-clear"));
 
         foreach (var item in result.Undone)
             stdout.WriteLine($"undone  {GroupUndo.Line(item)}");
@@ -513,6 +532,7 @@ internal static class ActionCommands
         public string? Since { get; private set; }
         public bool List { get; private set; }
         public bool Ids { get; private set; }
+        public HashSet<string>? Only { get; private set; }
         public string? Error { get; private set; }
 
         public string Target() => Positional.Count > 0 ? Positional[0] : throw new EngineException("Name the action or journal entry.");
@@ -548,6 +568,9 @@ internal static class ActionCommands
                         break;
                     case "--ids":
                         options.Ids = true;
+                        break;
+                    case "--only" when i + 1 < args.Length:
+                        options.Only = [.. args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
                         break;
                     case "--last" when i + 1 < args.Length && int.TryParse(args[i + 1], out var last):
                         options.Last = last;

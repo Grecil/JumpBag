@@ -36,13 +36,13 @@ public sealed class Doctor(
     public const int MaxFixes = 3;
 
     /// <summary>
-    /// Undoes a change and every later one (jumpbag undo --since). When the problem is still there after this run's
-    /// fixes, the run offers to put them all back; null leaves that out.
+    /// Undoes exactly these changes, newest first (jumpbag undo --since the first --only these). When the problem is
+    /// still there after this run's fixes, the run offers to put them back, and no other change made meanwhile;
+    /// null leaves that out.
     /// </summary>
-    public Func<string, FixOutcome>? UndoSince { get; init; }
+    public Func<IReadOnlyList<string>, FixOutcome>? PutBack { get; init; }
 
-    private string? firstFix;
-    private int fixesKept;
+    private readonly List<string> fixesKept = [];
 
     /// <summary>0 when nothing is broken at the end, 1 otherwise.</summary>
     public int Run()
@@ -63,17 +63,17 @@ public sealed class Doctor(
     /// <summary>When this run's fixes didn't solve it, offer to undo them all, newest first.</summary>
     private void OfferToPutBack()
     {
-        if (firstFix is null || UndoSince is null)
+        if (fixesKept.Count == 0 || PutBack is null)
             return;
         output.WriteLine();
-        var answer = Ask($"The problem is still there. Put back the {fixesKept} change(s) this run made? [y/N] ");
+        var answer = Ask($"The problem is still there. Put back the {fixesKept.Count} change(s) this run made? [y/N] ");
         if (answer is not ("y" or "yes"))
         {
-            output.WriteLine($"Kept them. To put them back later: jumpbag undo --since {firstFix}");
+            output.WriteLine($"Kept them. To put them back later: jumpbag undo --since {fixesKept[0]} --only {string.Join(',', fixesKept)}");
             return;
         }
 
-        output.WriteLine(UndoSince(firstFix).Message);
+        output.WriteLine(PutBack(fixesKept).Message);
     }
 
     /// <summary>One round: check, and if something is broken, offer and run a fix. Null to go round again.</summary>
@@ -148,10 +148,7 @@ public sealed class Doctor(
             if (!outcome.Kept)
                 return 1;
             if (outcome.EntryId is { } id)
-            {
-                firstFix ??= id;
-                fixesKept++;
-            }
+                fixesKept.Add(id);
 
             return null;
         }

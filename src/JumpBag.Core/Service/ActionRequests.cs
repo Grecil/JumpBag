@@ -73,6 +73,14 @@ public sealed class ActionDispatcher(
         if (request.Verb == "approve-undo-batch")
             return ApproveUndoBatch(request, caller);
 
+        if (request.Verb == "undo-batch-clear")
+        {
+            // Only ever takes away: whatever this session's group approval still allows ends now.
+            lock (gate)
+                batches.RemoveAll(b => b.Session == caller.SessionId);
+            return new ServiceResponse(0, "cleared");
+        }
+
         if (!caller.IsAdministrator)
             return Refused("Your account isn't an administrator on this PC, so the JumpBag service won't make changes for it.");
 
@@ -154,6 +162,7 @@ public sealed class ActionDispatcher(
     {
         string since;
         var mine = new List<string>();
+        string[] only = [];
         try
         {
             since = request.Target is { } t && DateTimeOffset.TryParseExact(t, "o", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out _)
@@ -161,6 +170,15 @@ public sealed class ActionDispatcher(
                 : Require(request.Target, EntryId, "journal entry");
             foreach (var (key, value) in (request.Parameters ?? []).OrderBy(p => p.Key, StringComparer.Ordinal))
             {
+                if (key == "only")
+                {
+                    // Exactly these changes (a fixer putting back its own run), each a checked id.
+                    only = [.. value.Split(',').Take(101).Select(id => Require(id, EntryId, "journal entry"))];
+                    if (only.Length > 100)
+                        throw new ArgumentException("Too many changes in one group.");
+                    continue;
+                }
+
                 if (!Regex.IsMatch(key, "^u[0-9]{1,3}$") || mine.Count >= 100)
                     throw new ArgumentException($"'{key}' isn't expected here.");
                 var parts = value.Split(' ', 2);
@@ -172,14 +190,17 @@ public sealed class ActionDispatcher(
             return Refused(ex.Message);
         }
 
-        var shown = runCli(["undo", "--since", since, "--list"]);
-        var ids = runCli(["undo", "--since", since, "--list", "--ids"]);
+        string[] filter = only.Length > 0 ? ["--only", string.Join(',', only)] : [];
+        var shown = runCli(["undo", "--since", since, "--list", .. filter]);
+        var ids = runCli(["undo", "--since", since, "--list", "--ids", .. filter]);
         if (shown.Exit != 0 || ids.Exit != 0)
             return shown.Exit != 0 ? shown : ids;
         var machineIds = ids.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(line => EntryId.IsMatch(line)).ToHashSet(StringComparer.Ordinal);
         if (machineIds.Count == 0 && mine.Count == 0)
             return Refused("Nothing to undo in that range. Nothing was changed.");
+        if (machineIds.Count > 0 && !caller.IsAdministrator)
+            return Refused("Some of these were made with administrator rights, and your account isn't an administrator, so the JumpBag service won't undo them. Nothing was changed.");
 
         var text = "The assistant asks to undo these changes, newest first, putting back the state saved before each:\n\n" +
             (machineIds.Count > 0 ? $"Made with administrator rights (from the JumpBag service's journal):\n{Clip(shown.Output)}\n\n" : "") +

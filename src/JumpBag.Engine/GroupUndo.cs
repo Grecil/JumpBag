@@ -70,6 +70,19 @@ public static class GroupUndo
             : new GroupUndoPlan(toUndo, irreversible, null);
     }
 
+    /// <summary>
+    /// The plan narrowed to exactly these entries, still newest first: a fixer puts back only the changes its own
+    /// run made, not others made in the meantime. An entry not in the range is simply not there.
+    /// </summary>
+    public static GroupUndoPlan Only(GroupUndoPlan plan, IReadOnlySet<string> ids)
+    {
+        if (plan.Error is not null)
+            return plan;
+        var toUndo = plan.ToUndo.Where(i => ids.Contains(i.Entry.Id)).ToList();
+        var irreversible = plan.Irreversible.Where(i => ids.Contains(i.Entry.Id)).ToList();
+        return new GroupUndoPlan(toUndo, irreversible, null);
+    }
+
     /// <summary>Undoes each in order; stops at the first that fails and reports what's left.</summary>
     public static GroupUndoResult Run(GroupUndoPlan plan, Func<GroupUndoItem, (bool Ok, string Detail)> undo)
     {

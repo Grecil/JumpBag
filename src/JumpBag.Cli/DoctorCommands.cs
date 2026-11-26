@@ -42,13 +42,13 @@ internal static class DoctorCommands
 
         ActionPlan Plan(SuggestedFix fix) => planner.Plan(fix.Action, fix.Parameters);
         FixOutcome Fix(SuggestedFix fix) => RunFix(fix, $"offline {area} fix", passThrough);
-        FixOutcome UndoSince(string id) => PutBack(id, $"offline {area} fix didn't help", passThrough);
+        FixOutcome PutBackRun(IReadOnlyList<string> ids) => PutBack(ids, $"offline {area} fix didn't help", passThrough);
 
         var doctor = area switch
         {
-            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout, UndoSince).Run,
-            "repair" => new Doctor(Doctors.RepairIntro, Doctors.RepairWorking, () => Doctors.Repair(JumpBag.Core.Insight.RepairCollector.Collect()), Plan, Fix, Console.In, stdout) { UndoSince = UndoSince }.Run,
-            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout) { UndoSince = UndoSince }.Run,
+            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout, PutBackRun).Run,
+            "repair" => new Doctor(Doctors.RepairIntro, Doctors.RepairWorking, () => Doctors.Repair(JumpBag.Core.Insight.RepairCollector.Collect()), Plan, Fix, Console.In, stdout) { PutBack = PutBackRun }.Run,
+            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout) { PutBack = PutBackRun }.Run,
             _ => throw new ArgumentOutOfRangeException(nameof(area)),
         };
 
@@ -83,11 +83,14 @@ internal static class DoctorCommands
         return new FixOutcome(exit == 0, text) { EntryId = exit == 0 && undo.Success ? undo.Groups[1].Value : null };
     }
 
-    /// <summary>jumpbag undo --since: the typed "y" stands for the approval; with the service, its dialog asks too.</summary>
-    private static FixOutcome PutBack(string id, string reason, List<string> passThrough)
+    /// <summary>
+    /// jumpbag undo --since the first --only these: exactly this run's changes, not any other made meanwhile. The typed
+    /// "y" stands for the approval; with the service, its dialog asks too.
+    /// </summary>
+    private static FixOutcome PutBack(IReadOnlyList<string> ids, string reason, List<string> passThrough)
     {
         using var output = new StringWriter();
-        var exit = ActionCommands.Run("undo", ["--since", id, "--yes", "--reason", reason, .. passThrough], output, output);
+        var exit = ActionCommands.Run("undo", ["--since", ids[0], "--only", string.Join(',', ids), "--yes", "--reason", reason, .. passThrough], output, output);
         return new FixOutcome(exit == 0, output.ToString().TrimEnd());
     }
 }

@@ -229,6 +229,8 @@ public sealed class GroupUndoTests : IDisposable
                 return args switch
                 {
                     ["undo", "--since", _, "--list", "--ids"] => new ServiceResponse(0, "m2\nm4\n"),
+                    ["undo", "--since", _, "--list", "--ids", "--only", var only] => new ServiceResponse(0, string.Join("\n", new[] { "m2", "m4" }.Where(only.Split(',').Contains))),
+                    ["undo", "--since", _, "--list", "--only", var only] => new ServiceResponse(0, string.Join("\n", new[] { "m2", "m4" }.Where(only.Split(',').Contains).Select(id => $"  {id}  demo.flag.set"))),
                     ["undo", "--since", _, "--list"] => new ServiceResponse(0, "  m4  network.dns.servers.set adapter=Wi-Fi\n  m2  services.start-type.set name=Fax start_type=Manual\n"),
                     ["journal", var id] => new ServiceResponse(0, $"{id}  committed"),
                     _ => new ServiceResponse(0, "undone"),
@@ -317,6 +319,66 @@ public sealed class GroupUndoTests : IDisposable
         Assert.DoesNotContain(service.Runs, r => r is ["undo", "m4", "--yes"]);
     }
 
+    [Fact]
+    public void OnlyNarrowsTheGroupToTheseChanges()
+    {
+        var plan = GroupUndo.Only(GroupUndo.Plan("u1", [Entry("u1", 1), Entry("u3", 3)], [Entry("m2", 2), Entry("m4", 4)]), new HashSet<string> { "u1", "m4" });
+
+        Assert.Equal(["m4", "u1"], plan.ToUndo.Select(i => i.Entry.Id)); // u3 and m2, made meanwhile, stay
+    }
+
+    [Fact]
+    public void WithOnlyTheDialogAndTheApprovalCoverOnlyThoseChanges()
+    {
+        var service = new Service(Approval.Yes);
+        var dispatcher = service.Dispatcher();
+
+        Assert.Equal(0, dispatcher.Handle(Batch(("only", "m4,u1")), Admin).Exit);
+        var text = Assert.Single(service.Asked);
+        Assert.Contains("m4", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("m2", text, StringComparison.Ordinal);
+
+        dispatcher.Handle(new ServiceRequest("undo", "m2", new() { ["batch"] = "1" }), Admin);
+        Assert.Equal(2, service.Asked.Count); // m2 wasn't approved: it asks
+    }
+
+    [Theory]
+    [InlineData("m4,bad id")]
+    [InlineData("m4;Yes")]
+    public void RefusesOnlyWithAnythingButIds(string only)
+    {
+        var service = new Service(Approval.Yes);
+
+        Assert.Equal(1, service.Dispatcher().Handle(Batch(("only", only)), Admin).Exit);
+        Assert.Empty(service.Asked);
+    }
+
+    // A standard account's group that includes admin changes would undo its own and then be refused the rest.
+    [Fact]
+    public void RefusesAStandardAccountsGroupWithAdminChangesBeforeAsking()
+    {
+        var service = new Service(Approval.Yes);
+
+        var response = service.Dispatcher().Handle(Batch(("u0", "u5 demo.flag.set")), new ServiceCaller(1, false));
+
+        Assert.Equal(1, response.Exit);
+        Assert.Empty(service.Asked);
+    }
+
+    [Fact]
+    public void ClearingEndsWhatIsLeftOfTheApproval()
+    {
+        var service = new Service(Approval.Yes);
+        var dispatcher = service.Dispatcher();
+        dispatcher.Handle(Batch(), Admin);
+        service.Asked.Clear();
+
+        Assert.Equal(0, dispatcher.Handle(new ServiceRequest("undo-batch-clear"), Admin).Exit);
+        dispatcher.Handle(new ServiceRequest("undo", "m4", new() { ["batch"] = "1" }), Admin);
+
+        Assert.Single(service.Asked); // asked again
+    }
+
     // ----- the fixers offer to put their fixes back -----
 
     [Fact]
@@ -324,7 +386,7 @@ public sealed class GroupUndoTests : IDisposable
     {
         var output = new StringWriter();
         var fixes = 0;
-        string? putBackFrom = null;
+        IReadOnlyList<string>? putBack = null;
         var broken = new DoctorReport([new DoctorCheck("dns", "failed", ["DNS doesn't work."])], "broken", true,
             [new JumpBag.Core.Network.SuggestedFix("network.dns.flush", [], "Clear the DNS cache.")]);
         var doctor = new Doctor("intro", "working", () => broken,
@@ -333,15 +395,15 @@ public sealed class GroupUndoTests : IDisposable
             new StringReader("y\ny\ny\ny\n"),
             output)
         {
-            UndoSince = id =>
+            PutBack = ids =>
             {
-                putBackFrom = id;
+                putBack = ids;
                 return new FixOutcome(true, "All 3 change(s) undone.");
             },
         };
 
         Assert.Equal(1, doctor.Run());
-        Assert.Equal("fix1", putBackFrom); // from the run's first fix
+        Assert.Equal(["fix1", "fix2", "fix3"], putBack); // exactly the run's own fixes
         Assert.Contains("Put back the 3 change(s) this run made?", output.ToString(), StringComparison.Ordinal);
     }
 }
