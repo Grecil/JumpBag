@@ -1,0 +1,10 @@
+name: compatibility
+version: 0.1.0
+title: Compatibility
+description: >-
+  Settings that only make sense when something specific won't work with them on, such as an old driver
+  or anti-cheat software that won't load with Memory Integrity. Each lowers protection on purpose, says
+  so, and is undone by its pair.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

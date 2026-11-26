@@ -60,7 +60,7 @@ Defined in [`src/Agent.Core/Safety/ProtectedRegistry.cs`](../src/Agent.Core/Safe
 
 Only HKCU and HKLM can be written; other hives are refused. Changing this list needs a maintainer vote.
 
-**Sanctioned exceptions.** A few protected settings are legitimate trade-offs that people choose on purpose. For those, `ProtectedRegistry.SanctionedExceptions` names the exact action IDs allowed past one rule. Each must be a dedicated, Confirm-tier action whose description explains the trade-off. The only entry today is `device-guard`, for `gaming.memory-integrity.disable` and `gaming.memory-integrity.enable`. The generic registry pack is never on this list. Adding an entry needs a maintainer vote.
+**Sanctioned exceptions.** A few protected settings are legitimate trade-offs that people choose on purpose. For those, `ProtectedRegistry.SanctionedExceptions` names the exact action IDs allowed past one rule. Each must be a dedicated, Confirm-tier action whose description explains the trade-off. The only entry today is `device-guard`, for `compatibility.memory-integrity.disable` and `compatibility.memory-integrity.enable`. The generic registry pack is never on this list. Adding an entry needs a maintainer vote.
 
 Pack scripts are inspected for this too: a literal protected registry path in a script is refused before it runs, and a script that writes the registry at a path computed at run time (values at any computed path, keys at a computed path that starts with a registry drive) must declare a `registry_write_allowed` precondition.
 

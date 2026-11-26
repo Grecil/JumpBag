@@ -400,7 +400,7 @@ public class ProtectedRegistryTests
     [Fact]
     public void OnlySanctionedActionsPassAProtectedRule()
     {
-        Assert.Null(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "gaming.memory-integrity.disable"));
+        Assert.Null(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "compatibility.memory-integrity.disable"));
         Assert.NotNull(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "registry.machine-value.set"));
         Assert.NotNull(ProtectedRegistry.Check(MemoryIntegrity, "Enabled"));
     }
@@ -408,7 +408,7 @@ public class ProtectedRegistryTests
     [Fact]
     public void ASanctionedActionOnlyPassesItsOwnRule()
     {
-        Assert.NotNull(ProtectedRegistry.Check(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware", "gaming.memory-integrity.disable"));
+        Assert.NotNull(ProtectedRegistry.Check(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware", "compatibility.memory-integrity.disable"));
     }
 
     [Theory]

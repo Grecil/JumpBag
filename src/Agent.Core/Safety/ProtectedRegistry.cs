@@ -49,7 +49,7 @@ public static class ProtectedRegistry
     /// </summary>
     public static IReadOnlyDictionary<string, IReadOnlySet<string>> SanctionedExceptions { get; } = new Dictionary<string, IReadOnlySet<string>>
     {
-        ["device-guard"] = new HashSet<string>(StringComparer.Ordinal) { "gaming.memory-integrity.disable", "gaming.memory-integrity.enable" },
+        ["device-guard"] = new HashSet<string>(StringComparer.Ordinal) { "compatibility.memory-integrity.disable", "compatibility.memory-integrity.enable" },
     };
 
     /// <summary>

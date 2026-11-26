@@ -533,7 +533,7 @@ public static class WslCollector
             if (tooOld)
                 findings.Add($"{app.Name} {app.Version} can't run while Windows' hypervisor is on ({string.Join(", ", users)}). Update it: {(app.Name == "VirtualBox" ? "VirtualBox 6 and later" : "VMware 15.5.5 and later")} can run beside it.");
             else
-                findings.Add($"{app.Name} runs on top of Windows' hypervisor here ({string.Join(", ", users)}){(On(v, "HypervisorPlatform") ? "" : ", which needs Windows Hypervisor Platform: wsl.feature.set feature=HypervisorPlatform state=on")}. That works but is slower{(app.Name == "VirtualBox" ? " (VirtualBox shows a green turtle)" : "")}. Full speed needs every one of those off, which stops WSL 2, Docker and Sandbox and, for Memory Integrity, lowers security.");
+                findings.Add($"{app.Name} runs on top of Windows' hypervisor here ({string.Join(", ", users)}){(On(v, "HypervisorPlatform") ? "" : ", which needs Windows Hypervisor Platform: wsl.feature.set feature=HypervisorPlatform state=on")}. That works but is slower{(app.Name == "VirtualBox" ? " (VirtualBox shows a green turtle)" : "")}. Full speed needs every one of those off, which stops WSL 2, Docker and Sandbox. Memory Integrity should stay on: turning it off for speed lowers security.");
         }
 
         foreach (var app in r.VmApps.Where(a => a.Name is "BlueStacks" or "LDPlayer" or "MEmu" or "NoxPlayer"))

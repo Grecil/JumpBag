@@ -73,7 +73,7 @@ Startup programs (the Run keys and `StartupApproved`): **use the startup pack**,
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR` | `AppCaptureEnabled` | DWord | 0 turns off Game Bar capture | Next game launch |
 | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers` | `HwSchMode` | DWord | Hardware-accelerated GPU scheduling: 2 on, 1 off. Needs GPU and driver support | Reboot |
 
-VBS and Memory Integrity (`...\Control\DeviceGuard`) are protected here. They trade security for game performance, and get their own Confirm-tier action with a warning (phase 3).
+VBS and Memory Integrity (`...\Control\DeviceGuard`) are protected here. Memory Integrity has its own Confirm-tier actions in the compatibility pack, only for a driver or anti-cheat that won't load with it on (see the drivers playbook).
 
 ## Developer settings
 

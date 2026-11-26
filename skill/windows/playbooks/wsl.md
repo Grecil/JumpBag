@@ -82,7 +82,7 @@ While anything uses Windows' hypervisor (Virtual Machine Platform for WSL 2 and 
 
 - VirtualBox 6+ and VMware 15.5.5+ run on top of it, more slowly. VirtualBox shows a green turtle. They need `wsl.feature.set feature=HypervisorPlatform state=on`.
 - Older VirtualBox or VMware won't start: update them.
-- Full speed means turning **all** of those users off (each with `wsl.feature.set ... state=off`, and Memory Integrity with the gaming pack). WSL 2, Docker and Sandbox then stop working, and turning off Memory Integrity lowers security. Lay out that trade-off and let the user choose. Don't do it unasked.
+- Full speed means turning **all** of those users off (each with `wsl.feature.set ... state=off`). WSL 2, Docker and Sandbox then stop working. Lay out that trade-off and let the user choose. Don't do it unasked. Memory Integrity also keeps the hypervisor on, but don't offer to turn it off for speed: that weakens security for performance.
 
 ## When the agent can't help directly
 

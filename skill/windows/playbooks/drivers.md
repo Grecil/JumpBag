@@ -12,6 +12,7 @@
   - `drivers.rollback-display`: graphics. The screen goes black briefly; if no display works within 60 seconds afterwards, it reverts on its own. Refused when the only fallback is Windows' basic display driver.
   All are Confirm tier: show `agent plan <action> device="<name>"`, get a yes, run with `--yes`. Use the device name exactly as `get_devices` shows it.
 - **Refused on purpose:** storage controllers, USB controllers and input devices. A bad driver there can stop Windows from booting or leave no keyboard; those need Device Manager and a restore point, by the user.
+- **A driver or anti-cheat that won't load with Memory Integrity on.** Windows Security, Device security, Core isolation lists the incompatible drivers. First look for an updated driver or version from its maker. Only when the user needs that driver or software and no update exists, offer `compatibility.memory-integrity.disable` (Confirm tier, restart): say plainly that it lowers protection against malicious drivers, and that `compatibility.memory-integrity.enable` turns it back on once the driver is updated. Never offer it for frame rates or speed.
 - **Before risky driver work or a clean install:** `drivers.backup` exports every non-Microsoft driver to `%ProgramData%\Agent\driver-backups\all-<date>`.
 
 ## Playbooks
