@@ -90,6 +90,52 @@ public static class WindowsFeatures
         }
     }
 
+    [DllImport("dismapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int DismGetFeatures(uint session, string? identifier, int packageIdentifier, out IntPtr features, out uint count);
+
+    /// <summary>Every optional feature and its raw state (see <see cref="StateName"/>). Needs administrator rights.</summary>
+    public static Dictionary<string, int> All()
+    {
+        lock (RepairCollector.DismLock)
+        {
+            Check(DismInitialize(0, null, null), "start DISM");
+            try
+            {
+                Check(DismOpenSession(RepairCollector.OnlineImage, null, null, out var session), "open the running Windows image");
+                try
+                {
+                    Check(DismGetFeatures(session, null, 0, out var features, out var count), "list Windows features");
+                    try
+                    {
+                        // DismFeature is packed: FeatureName (a pointer), then State.
+                        var size = IntPtr.Size + 4;
+                        var all = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        for (var i = 0; i < count; i++)
+                        {
+                            var item = features + (i * size);
+                            if (Marshal.PtrToStringUni(Marshal.ReadIntPtr(item)) is { } name)
+                                all[name] = Marshal.ReadInt32(item, IntPtr.Size);
+                        }
+
+                        return all;
+                    }
+                    finally
+                    {
+                        DismDelete(features);
+                    }
+                }
+                finally
+                {
+                    DismCloseSession(session);
+                }
+            }
+            finally
+            {
+                DismShutdown();
+            }
+        }
+    }
+
     private static void Check(int hr, string what)
     {
         if (hr < 0)

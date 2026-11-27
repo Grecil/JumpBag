@@ -37,6 +37,9 @@ internal static class Cli
             case ["actions" or "plan" or "run" or "undo" or "journal" or "safety-stop", .. var rest]:
                 return ActionCommands.Run(args[0], rest, stdout, stderr);
 
+            case ["checkpoint" or "capture" or "diff" or "rollback", .. var rest]:
+                return CheckpointCommands.Run(args[0], rest, stdout, stderr);
+
             case ["registry", var registryPath, .. var rest]:
             {
                 string? value = null;
@@ -525,6 +528,17 @@ internal static class Cli
         writer.WriteLine("  jumpbag journal resolve <entry>     Keep the state an interrupted change left.");
         writer.WriteLine("  jumpbag safety-stop [clear]         Show or clear the stop set after a failed rollback.");
         writer.WriteLine("      Common: --packs <folder>, --journal <folder>");
+        writer.WriteLine("  jumpbag checkpoint [name]           Save the state tinkering changes: the registry where tweaks live, services, power");
+        writer.WriteLine("      [--area a,b] [--registry K]   plans, scheduled tasks, hosts and startup files, boot configuration, features, apps,");
+        writer.WriteLine("      [--file F] [--no-restore-point]  Defender exclusions. Admin rights save more. Areas: " + string.Join(",", JumpBag.Engine.Checkpoints.TimeMachine.AreaNames) + ".");
+        writer.WriteLine("  jumpbag checkpoint list | delete <id>  List checkpoints (20 full ones and 20 others are kept), or delete one.");
+        writer.WriteLine("  jumpbag capture <target>...         Save just these before a change by hand: a registry key, service:<name>,");
+        writer.WriteLine("                                    task:<path>, or a file or folder.");
+        writer.WriteLine("  jumpbag diff [checkpoint] [--area a,b] [--json]  What changed since (the newest checkpoint by default),");
+        writer.WriteLine("                                    and which JumpBag action did it. Read-only.");
+        writer.WriteLine("  jumpbag rollback [checkpoint] [--area a,b] [--yes]  Put back what changed. Without --yes, shows what it would do.");
+        writer.WriteLine("                                    Saves the current state first, so a rollback can be rolled back.");
+        writer.WriteLine("      Common: --checkpoints <folder>, --journal <folder>");
         writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the pack checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
         writer.WriteLine("  jumpbag setup <client>... [--service]  Install this release and register it with claude-code, claude-desktop,");

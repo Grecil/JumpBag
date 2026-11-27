@@ -1,0 +1,487 @@
+using JumpBag.Engine;
+using JumpBag.Engine.Checkpoints;
+using Microsoft.Win32;
+
+namespace JumpBag.Core.Tests;
+
+/// <summary>
+/// Checkpoint, diff and rollback for real, on a key and a folder of this test's own: what was changed outside
+/// JumpBag is listed, put back, and the rollback itself can be rolled back.
+/// </summary>
+public sealed class CheckpointTests : IDisposable
+{
+    private readonly string scratch = Path.Combine(Path.GetTempPath(), "jumpbag-checkpoint-tests", Guid.NewGuid().ToString("N"));
+    private readonly string keySubpath = $@"Software\JumpBagCheckpointTests\{Guid.NewGuid():N}";
+    private readonly Journal journal;
+    private readonly TimeMachine machine;
+
+    public CheckpointTests()
+    {
+        Directory.CreateDirectory(Path.Combine(scratch, "folder"));
+        journal = new Journal(Path.Combine(scratch, "journal"));
+        machine = new TimeMachine(new CheckpointStore(Path.Combine(scratch, "checkpoints")), journal) { IsElevated = () => false };
+
+        using var key = Registry.CurrentUser.CreateSubKey(keySubpath);
+        key.SetValue("Flag", 1, RegistryValueKind.DWord);
+        key.SetValue("Text", "hello", RegistryValueKind.String);
+        key.SetValue("Path", @"%USERPROFILE%\x", RegistryValueKind.ExpandString);
+        key.SetValue("List", new[] { "a", "b" }, RegistryValueKind.MultiString);
+        key.SetValue("Bytes", new byte[] { 1, 2, 3 }, RegistryValueKind.Binary);
+        key.SetValue("Big", 1L << 40, RegistryValueKind.QWord);
+        using var child = key.CreateSubKey("Child");
+        child.SetValue("Inner", "kept", RegistryValueKind.String);
+
+        File.WriteAllText(Path.Combine(scratch, "folder", "a.txt"), "first");
+        File.WriteAllText(Path.Combine(scratch, "folder", "b.txt"), "second");
+    }
+
+    public void Dispose()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(keySubpath, throwOnMissingSubKey: false);
+        try
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private string Key => $@"HKCU\{keySubpath}";
+
+    private CheckpointInfo Capture(string kind = CheckpointKinds.Capture) =>
+        machine.Create(new CheckpointRequest("test", kind, ["registry", "files"], [Key], [Path.Combine(scratch, "folder")]));
+
+    private void ChangeEverything()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!;
+        key.SetValue("Flag", 0, RegistryValueKind.DWord);       // changed
+        key.DeleteValue("Text");                                  // removed
+        key.SetValue("Added", "new", RegistryValueKind.String);   // added
+        key.SetValue("List", new[] { "a" }, RegistryValueKind.MultiString);
+        key.DeleteSubKeyTree("Child");                            // key removed
+        using (var deep = key.CreateSubKey(@"Fresh\Deep"))        // key added
+            deep.SetValue("X", 1, RegistryValueKind.DWord);
+        using (key.CreateSubKey("Empty"))                         // an empty key: left out
+        {
+        }
+
+        File.WriteAllText(Path.Combine(scratch, "folder", "a.txt"), "edited");
+        File.Delete(Path.Combine(scratch, "folder", "b.txt"));
+        File.WriteAllText(Path.Combine(scratch, "folder", "c.txt"), "added");
+    }
+
+    [Fact]
+    public void DiffListsWhatChangedOutsideJumpBag()
+    {
+        var checkpoint = Capture();
+        Assert.Empty(machine.Diff(checkpoint).Changes);
+
+        ChangeEverything();
+        var changes = machine.Diff(checkpoint).Changes;
+
+        Assert.Contains(changes, c => c.What == "changed" && c.Item == $@"{Key}\Flag" && c.Before == "1" && c.After == "0");
+        Assert.Contains(changes, c => c.What == "removed" && c.Item == $@"{Key}\Text" && c.Before == "\"hello\"");
+        Assert.Contains(changes, c => c.What == "added" && c.Item == $@"{Key}\Added");
+        Assert.Contains(changes, c => c.What == "changed" && c.Item == $@"{Key}\List");
+        Assert.Contains(changes, c => c.What == "removed" && c.Item == $@"{Key}\Child");
+        Assert.Contains(changes, c => c.What == "added" && c.Item == $@"{Key}\Fresh"); // the top of what was added, once
+        Assert.DoesNotContain(changes, c => c.Item.EndsWith(@"\Fresh\Deep", StringComparison.Ordinal));
+        Assert.DoesNotContain(changes, c => c.Item.EndsWith(@"\Empty", StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.Area == "files" && c.What == "changed" && c.Item.EndsWith("a.txt", StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.Area == "files" && c.What == "removed" && c.Item.EndsWith("b.txt", StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.Area == "files" && c.What == "added" && c.Item.EndsWith("c.txt", StringComparison.Ordinal));
+        Assert.All(changes, c => Assert.Null(c.By)); // nothing in the journal made them
+    }
+
+    [Fact]
+    public void RollbackPutsEverythingBackAndCanItselfBeRolledBack()
+    {
+        var checkpoint = Capture();
+        ChangeEverything();
+
+        var result = machine.Rollback(checkpoint);
+
+        Assert.True(result.Complete, string.Join("\n", result.Results.Where(r => !r.Ok).Select(r => $"{r.Change.Item}: {r.Detail}")));
+        Assert.Empty(machine.Diff(checkpoint).Changes);
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath)!)
+        {
+            Assert.Equal(1, key.GetValue("Flag"));
+            Assert.Equal("hello", key.GetValue("Text"));
+            Assert.Equal(@"%USERPROFILE%\x", key.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames));
+            Assert.Equal(RegistryValueKind.ExpandString, key.GetValueKind("Path"));
+            Assert.Equal(new[] { "a", "b" }, key.GetValue("List"));
+            Assert.Equal(new byte[] { 1, 2, 3 }, key.GetValue("Bytes"));
+            Assert.Equal(1L << 40, key.GetValue("Big"));
+            Assert.Null(key.GetValue("Added"));
+            Assert.Null(key.OpenSubKey("Fresh"));
+            Assert.Equal("kept", key.OpenSubKey("Child")!.GetValue("Inner"));
+        }
+
+        Assert.Equal("first", File.ReadAllText(Path.Combine(scratch, "folder", "a.txt")));
+        Assert.Equal("second", File.ReadAllText(Path.Combine(scratch, "folder", "b.txt")));
+        Assert.False(File.Exists(Path.Combine(scratch, "folder", "c.txt")));
+
+        // The journal records the rollback, and the state before it is a checkpoint of its own.
+        var entry = journal.Load(result.Entry.Id)!;
+        Assert.Equal(TimeMachine.RollbackActionId, entry.ActionId);
+        Assert.Equal(Outcomes.Committed, entry.Outcome);
+        Assert.Equal(CheckpointKinds.BeforeRollback, result.Before.Kind);
+
+        var again = machine.Rollback(result.Before);
+        Assert.True(again.Complete);
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath)!)
+            Assert.Equal(0, key.GetValue("Flag"));
+        Assert.Equal("added", File.ReadAllText(Path.Combine(scratch, "folder", "c.txt")));
+    }
+
+    [Fact]
+    public void AFileThatCouldntBeCopiedIsNeverTakenForOneAddedSince()
+    {
+        var locked = Path.Combine(scratch, "folder", "locked.db");
+        File.WriteAllText(locked, "someone's data");
+        CheckpointInfo checkpoint;
+        using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            checkpoint = Capture();
+
+        Assert.Contains(checkpoint.Notes, n => n.Contains("locked", StringComparison.Ordinal));
+        Assert.DoesNotContain(machine.Diff(checkpoint).Changes, c => c.Item == locked);
+
+        File.WriteAllText(Path.Combine(scratch, "folder", "c.txt"), "added");
+        Assert.True(machine.Rollback(checkpoint).Complete);
+        Assert.Equal("someone's data", File.ReadAllText(locked));
+    }
+
+    [Fact]
+    public void AFileAddedSinceIsSetAsideNotDeletedAndKeptFromPruning()
+    {
+        var checkpoint = Capture();
+        File.WriteAllText(Path.Combine(scratch, "folder", "c.txt"), "work");
+
+        Assert.True(machine.Rollback(checkpoint).Complete);
+
+        Assert.False(File.Exists(Path.Combine(scratch, "folder", "c.txt")));
+        var aside = Directory.GetFiles(Path.Combine(machine.Store.FolderOf(checkpoint.Id), "set-aside"));
+        Assert.Equal("work", File.ReadAllText(Assert.Single(aside)));
+        Assert.True(machine.Store.HoldsSetAside(checkpoint.Id));
+        for (var i = 0; i < 3; i++)
+            Capture();
+        machine.Store.Prune(keep: 1);
+        Assert.NotNull(machine.Store.Find(checkpoint.Id));
+    }
+
+    [Fact]
+    public void AnInterruptedChangeBlocksRollback()
+    {
+        var checkpoint = Capture();
+        ChangeEverything();
+        journal.Save(new JournalEntry { Id = "20991231-000000-crash1", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Applying });
+
+        var refusal = Assert.Throws<EngineException>(() => machine.Rollback(checkpoint));
+
+        Assert.Contains("interrupted", refusal.Message, StringComparison.Ordinal);
+        using var key = Registry.CurrentUser.OpenSubKey(keySubpath)!;
+        Assert.Equal(0, key.GetValue("Flag"));
+    }
+
+    [Fact]
+    public void AnInterruptedRollbackIsFinishedByRunningItAgain()
+    {
+        var checkpoint = Capture();
+        ChangeEverything();
+        var crashed = new JournalEntry
+        {
+            Id = "20991231-000000-crash2",
+            Started = DateTimeOffset.Now,
+            ActionId = TimeMachine.RollbackActionId,
+            Outcome = Outcomes.Applying,
+            Parameters = new Dictionary<string, string> { ["checkpoint"] = checkpoint.Id, ["before"] = "x" },
+        };
+        journal.Save(crashed);
+
+        var result = machine.Rollback(checkpoint);
+
+        Assert.True(result.Complete);
+        Assert.Equal(result.Entry.Id, journal.Load(crashed.Id)!.UndoneBy);
+        Assert.Empty(journal.MarkInterrupted()); // nothing left blocking jumpbag run
+    }
+
+    [Fact]
+    public void RollingBackARollbackBringsBackTheChangesItRetired()
+    {
+        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
+            key.SetValue("Flag", 5, RegistryValueKind.DWord);
+        journal.Save(new JournalEntry { Id = "20991231-000000-later2", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed });
+        var first = machine.Rollback(checkpoint);
+        Assert.Equal(first.Entry.Id, journal.Load("20991231-000000-later2")!.UndoneBy);
+
+        var second = machine.Rollback(first.Before);
+
+        Assert.True(second.Complete);
+        Assert.Null(journal.Load("20991231-000000-later2")!.UndoneBy);
+        Assert.Equal(second.Entry.Id, journal.Load(first.Entry.Id)!.UndoneBy);
+    }
+
+    [Fact]
+    public void ARollbackEntryIsUndoneByRollingBackNotByUndo()
+    {
+        var checkpoint = Capture();
+        ChangeEverything();
+        var result = machine.Rollback(checkpoint);
+        var engine = new TransactionEngine(ActionCatalog.Load(Directory.CreateDirectory(Path.Combine(scratch, "packs")).FullName), journal, TestEngineOptions.Safe());
+
+        var refusal = Assert.Throws<EngineException>(() => engine.Undo(result.Entry.Id, new RunRequest(Approved: true)));
+
+        Assert.Contains($"jumpbag rollback {result.Before.Id}", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DiffNamesTheJumpBagActionThatMadeAChange()
+    {
+        var checkpoint = Capture();
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
+            key.SetValue("Flag", 5, RegistryValueKind.DWord);
+        var entry = new JournalEntry
+        {
+            Id = "20991231-000000-abcdef",
+            Started = DateTimeOffset.Now,
+            ActionId = "registry.user-value.set",
+            Outcome = Outcomes.Committed,
+            Captured = [new CapturedState("registry_value", System.Text.Json.Nodes.JsonNode.Parse($$"""{"path":"HKCU:\\{{keySubpath.Replace(@"\", @"\\", StringComparison.Ordinal)}}","name":"Flag"}"""), new System.Text.Json.Nodes.JsonObject())],
+        };
+        journal.Save(entry);
+
+        var change = Assert.Single(machine.Diff(checkpoint).Changes);
+
+        Assert.Equal("20991231-000000-abcdef registry.user-value.set", change.By);
+    }
+
+    [Fact]
+    public void AFullRollbackRetiresTheJournalEntriesItWentBackOver()
+    {
+        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
+            key.SetValue("Flag", 5, RegistryValueKind.DWord);
+        journal.Save(new JournalEntry { Id = "20991231-000000-later1", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed });
+
+        var result = machine.Rollback(checkpoint);
+
+        Assert.True(result.Complete);
+        Assert.Equal(result.Entry.Id, journal.Load("20991231-000000-later1")!.UndoneBy);
+    }
+
+    [Fact]
+    public void RefusesWhileASafetyStopIsActive()
+    {
+        var checkpoint = Capture();
+        ChangeEverything();
+        journal.SetSafetyStop("test");
+
+        Assert.Throws<EngineException>(() => machine.Rollback(checkpoint));
+
+        using var key = Registry.CurrentUser.OpenSubKey(keySubpath)!;
+        Assert.Equal(0, key.GetValue("Flag"));
+    }
+
+    [Fact]
+    public void RefusesAnotherAccountsCheckpoint()
+    {
+        var checkpoint = Capture();
+        ChangeEverything();
+        checkpoint.UserSid = "S-1-5-21-1111111111-2222222222-3333333333-1999";
+        machine.Store.Save(checkpoint);
+
+        var refusal = Assert.Throws<EngineException>(() => machine.Rollback(checkpoint));
+
+        Assert.Contains("another account", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdminChangesNeedAnElevatedRollback()
+    {
+        var diff = new DiffResult(Capture(), [new Change { Area = "services", Item = "x start type", What = "changed", NeedsAdmin = true }], []);
+
+        Assert.Contains("administrator rights", machine.WhyNot(diff.Checkpoint, diff), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FindsCheckpointsByIdPrefixOrName()
+    {
+        var named = machine.Create(new CheckpointRequest("before debloat", CheckpointKinds.Checkpoint, ["registry"], [Key]));
+        Capture();
+
+        Assert.Equal(named.Id, machine.Store.Find("before debloat")!.Id);
+        Assert.Equal(named.Id, machine.Store.Find(named.Id[..20])!.Id);
+        Assert.Equal(named.Id, machine.Store.Find(null)!.Id); // the newest full checkpoint, not the newer capture
+    }
+
+    [Fact]
+    public void KeepsTheNewestCheckpoints()
+    {
+        for (var i = 0; i < 3; i++)
+            Capture();
+
+        machine.Create(new CheckpointRequest("baseline", CheckpointKinds.Checkpoint, ["registry"], [Key]));
+
+        var deleted = machine.Store.Prune(keep: 2);
+
+        Assert.Single(deleted); // one of the three captures; the full checkpoint is counted on its own
+        Assert.Equal(3, machine.Store.List().Count);
+        Assert.NotNull(machine.Store.Find("baseline"));
+    }
+}
+
+/// <summary>What diff leaves out, and how it shows what it doesn't: no real system state is touched.</summary>
+public class CheckpointAreaTests
+{
+    [Theory]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\{GUID}\Count")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs")]
+    [InlineData(@"HKCU\Software\Classes\Local Settings\MuiCache")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\bam\State\UserSettings")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{x}\{y}")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\VSSetup")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\hivelist")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Signature Updates")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions")] // the defender area's, read and written through Defender itself
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged")]
+    public void LeavesOutWhatChangesByItself(string key) => Assert.True(RegistryArea.IsNoise(key));
+
+    [Theory]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\DiagTrack")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps")]
+    public void KeepsWhereTweaksLive(string key) => Assert.False(RegistryArea.IsNoise(key));
+
+    private static RegistrySnapshot Snapshot(string key, string name, RegValue value) => new()
+    {
+        Roots = [key],
+        Keys = new(StringComparer.OrdinalIgnoreCase) { [key] = new(StringComparer.OrdinalIgnoreCase) { [name] = value } },
+    };
+
+    [Fact]
+    public void ShowsServiceStartTypesByName()
+    {
+        const string key = @"HKLM\SYSTEM\CurrentControlSet\Services\DiagTrack";
+        var change = Assert.Single(RegistryArea.Compare(Snapshot(key, "Start", new RegValue("DWord", "2")), Snapshot(key, "Start", new RegValue("DWord", "4")), new CheckpointInfo()));
+
+        Assert.Equal("services", change.Area);
+        Assert.Equal("DiagTrack start type", change.Item);
+        Assert.Equal("Automatic (2)", change.Before);
+        Assert.Equal("Disabled (4)", change.After);
+        Assert.True(change.NeedsAdmin);
+    }
+
+    [Fact]
+    public void ShowsFirewallRulesByName()
+    {
+        const string key = @"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+        var old = new RegistrySnapshot { Roots = [key], Keys = new(StringComparer.OrdinalIgnoreCase) { [key] = new(StringComparer.OrdinalIgnoreCase) } };
+        var rule = new RegValue("String", "v2.33|Action=Block|Active=TRUE|Dir=Out|RA4=203.0.113.9|Name=JumpBag test block|");
+
+        var change = Assert.Single(RegistryArea.Compare(old, Snapshot(key, "{1234}", rule), new CheckpointInfo()));
+
+        Assert.Equal("firewall", change.Area);
+        Assert.Equal("firewall rule 'JumpBag test block' ({1234})", change.Item);
+        Assert.Equal("Action=Block Active=TRUE Dir=Out RA4=203.0.113.9", change.After);
+    }
+
+    [Fact]
+    public void PuttingBackACoreServiceDisabledIsNoHazardButDisablingOneIs()
+    {
+        const string key = @"HKLM\SYSTEM\CurrentControlSet\Services\RpcSs";
+
+        // RpcSs was turned off since: putting back Automatic turns it on.
+        var turnedOff = Assert.Single(RegistryArea.Compare(Snapshot(key, "Start", new RegValue("DWord", "2")), Snapshot(key, "Start", new RegValue("DWord", "4")), new CheckpointInfo()));
+        Assert.Null(turnedOff.Hazard);
+
+        // The checkpoint had it off: putting that back is the hazard.
+        var turnedOn = Assert.Single(RegistryArea.Compare(Snapshot(key, "Start", new RegValue("DWord", "4")), Snapshot(key, "Start", new RegValue("DWord", "2")), new CheckpointInfo()));
+        Assert.Equal("core-service", turnedOn.Hazard?.Kind);
+    }
+
+    [Fact]
+    public void ReadsTheBootConfigurationListing()
+    {
+        const string before = """
+            Windows Boot Manager
+            --------------------
+            identifier              {9dea862c-5cdd-4e70-acc1-f32b344d4795}
+            device                  partition=\Device\HarddiskVolume1
+            description             Windows Boot Manager
+            displayorder            {a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}
+                                    {b2721d73-1db4-4c62-bf78-c548a880142d}
+            timeout                 30
+
+            Windows Boot Loader
+            -------------------
+            identifier              {a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}
+            description             Windows 11
+            hypervisorlaunchtype    Auto
+            """;
+        var after = before.Replace("timeout                 30", "timeout                 7", StringComparison.Ordinal).Replace("hypervisorlaunchtype    Auto", "hypervisorlaunchtype    Off", StringComparison.Ordinal);
+
+        var parsed = BootArea.Parse(before);
+        var changes = BootArea.Compare(parsed, BootArea.Parse(after));
+
+        Assert.Equal("{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}, {b2721d73-1db4-4c62-bf78-c548a880142d}", parsed["{9dea862c-5cdd-4e70-acc1-f32b344d4795}"]["displayorder"]);
+        Assert.Contains(changes, c => c.Item == "boot entry {9dea862c-5cdd-4e70-acc1-f32b344d4795} (Windows Boot Manager): timeout" && c.Before == "30" && c.After == "7");
+        Assert.Contains(changes, c => c.Item.EndsWith("(Windows 11): hypervisorlaunchtype", StringComparison.Ordinal) && c.After == "Off");
+        Assert.All(changes, c => Assert.Equal("boot", c.Hazard?.Kind)); // putting the boot configuration back is a boot hazard
+    }
+
+    [Fact]
+    public void ComparesScheduledTasks()
+    {
+        SavedTask Task(string path, bool enabled, string xml = "<Task/>") => new(path, enabled, xml);
+        var old = new List<SavedTask>
+        {
+            Task(@"\Microsoft\Windows\Feedback\Siuf\DmClient", true),
+            Task(@"\Microsoft\Windows\Maps\MapsUpdateTask", true),
+            Task(@"\Microsoft\Windows\UpdateOrchestrator\Schedule Scan", true, "<Task>old</Task>"),
+            Task(@"\Vendor\Updater", true, "<Task>old</Task>"),
+        };
+        var now = new List<SavedTask>
+        {
+            Task(@"\Microsoft\Windows\Feedback\Siuf\DmClient", false),
+            Task(@"\Microsoft\Windows\UpdateOrchestrator\Schedule Scan", true, "<Task>rewritten by Windows Update</Task>"),
+            Task(@"\Vendor\Updater", true, "<Task>new</Task>"),
+            Task(@"\JumpBagTest\Added", true),
+        };
+
+        var changes = TasksArea.Compare(old, now);
+
+        Assert.Contains(changes, c => c.Item == @"\Microsoft\Windows\Feedback\Siuf\DmClient" && c.Before == "on" && c.After == "off");
+        Assert.Contains(changes, c => c.Item == @"\Microsoft\Windows\Maps\MapsUpdateTask" && c.What == "removed");
+        Assert.Contains(changes, c => c.Item == @"\Vendor\Updater" && c.What == "changed");
+        Assert.Contains(changes, c => c.Item == @"\JumpBagTest\Added" && c.What == "added");
+        Assert.DoesNotContain(changes, c => c.Item.Contains("UpdateOrchestrator", StringComparison.Ordinal));
+
+        // A task made to delete itself once it expires isn't missed.
+        var expiring = new List<SavedTask> { Task(@"\Microsoft\Windows\Registry\rgnupdt-run", true, "<Task><Settings><DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter></Settings></Task>") };
+        Assert.Empty(TasksArea.Compare(expiring, []));
+    }
+
+    [Fact]
+    public void ComparesPowerPlansByTheirEffectiveValues()
+    {
+        const string balanced = "381b4222-f694-41f0-9685-ff5bb260df2e", video = "7516b95f-f776-4464-8c53-06167f40cc99", idle = "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e";
+        PowerSnapshot Snapshot(uint ac, string active, params string[] extra) => new()
+        {
+            Active = active,
+            Schemes = new[] { balanced }.Concat(extra).ToDictionary(s => s, s => s == balanced ? "Balanced" : "Ultimate"),
+            Settings = [new PowerSetting(balanced, video, idle, "Turn off display after", ac, 180)],
+        };
+
+        var changes = PowerArea.Compare(Snapshot(300, balanced), Snapshot(0, "e9a42b02-d5df-448d-aa00-03f14749eb61", "e9a42b02-d5df-448d-aa00-03f14749eb61"));
+
+        Assert.Contains(changes, c => c.Item == "Balanced: Turn off display after (plugged in)" && c.Before == "300" && c.After == "0");
+        Assert.DoesNotContain(changes, c => c.Item.Contains("on battery", StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.Item == "active power plan" && c.Before == "Balanced" && c.After == "Ultimate");
+        Assert.Contains(changes, c => c.What == "added" && c.Item.StartsWith("power plan Ultimate", StringComparison.Ordinal));
+    }
+}

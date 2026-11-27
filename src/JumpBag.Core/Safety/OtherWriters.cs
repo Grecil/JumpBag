@@ -119,6 +119,13 @@ public static class OtherWriters
                     return true;
             }
 
+            // Joined to Microsoft Entra ID: any account in the organization may sign in, with no local account.
+            using (var join = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo"))
+            {
+                if (join?.SubKeyCount > 0)
+                    return true;
+            }
+
             using var accounts = new System.Management.ManagementObjectSearcher("SELECT SID FROM Win32_UserAccount WHERE LocalAccount = TRUE AND Disabled = FALSE");
             return accounts.Get().Cast<System.Management.ManagementBaseObject>()
                 .Select(a => a["SID"] as string)

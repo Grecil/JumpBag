@@ -443,6 +443,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             throw new EngineException($"{entryId} ended as '{original.Outcome}', so there is nothing to undo.");
         if (original.Irreversible)
             throw new EngineException($"{original.ActionId} is irreversible and cannot be undone.");
+        if (original.ActionId == Checkpoints.TimeMachine.RollbackActionId)
+            throw new EngineException($"{entryId} rolled back to a checkpoint. Undo it with 'jumpbag rollback {original.Parameters.GetValueOrDefault("before")}', which returns to the state saved just before it.");
 
         var action = catalog.Find(original.ActionId)
             ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");

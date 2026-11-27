@@ -18,11 +18,12 @@ internal static class Instructions
         "2. Go deeper freely. When no tool covers something, use query_registry, query_cim, query_event_log or your own shell. To change " +
         "something, prefer a JumpBag action when one exists: `jumpbag plan <action> name=value ...` shows it, `jumpbag run <action> " +
         "name=value ...` runs it as a transaction that verifies the result, and `jumpbag undo <entry>` puts it back. `jumpbag actions` " +
-        "lists them. Undo only covers JumpBag's actions: when none fits and you change something with your own shell, save its " +
-        "current state first (reg export, bcdedit /export, sc qc, a copy of the file) and tell the user how to put it back.\n" +
+        "lists them. Undo only covers JumpBag's actions. Before changing things with your own shell, run `jumpbag checkpoint <name>` " +
+        "(or `jumpbag capture <key|service:name|task:path|file>` for one item); afterwards `jumpbag diff` shows the user what changed " +
+        "and `jumpbag rollback` puts it back.\n" +
         "3. Hazards need a yes, from JumpBag's plans and your own commands alike. A plan marked HAZARD (boot, security protections, " +
         "sign-in, core services and boot drivers, Windows' own files, wiping disks) says what can go wrong and the way back; treat the same " +
-        "changes made with your shell the same way. Tell the user both, and pass --yes only after they agree; Confirm-tier actions need " +
+        "changes made with your shell the same way. Tell the user both, and pass --yes (to jumpbag run or jumpbag rollback) only after they agree; Confirm-tier actions need " +
         "the same. Nothing is refused for being risky. A safety stop or an interrupted change blocks every change until the user checks " +
         "the PC and clears it (jumpbag safety-stop clear, jumpbag journal resolve). Never run those two yourself, and --yes doesn't lift it.\n" +
         "4. Changes that need administrator rights run from an elevated terminal: if this client isn't elevated, say so and give the " +

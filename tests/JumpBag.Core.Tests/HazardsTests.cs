@@ -107,6 +107,9 @@ public class HazardsTests
     [InlineData("format.com D: /fs:ntfs /q", "disk")]
     [InlineData("pnputil.exe /delete-driver oem42.inf /uninstall", "driver")]
     [InlineData("Remove-WindowsDriver -Online -Driver oem42.inf", "driver")]
+    [InlineData(@"C:\Windows\System32\diskpart.exe /s wipe.txt", "disk")] // a full path
+    [InlineData("pnputil -delete-driver oem42.inf", "driver")]
+    [InlineData("pnputil.exe oem42.inf -d", "driver")] // the old switch, last
     public void DiskWipesAndDriverRemovalAreHazards(string command, string kind) =>
         Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
 

@@ -68,9 +68,13 @@ internal static class ActionCommands
     /// accepted risk 5; another account isn't. Checked for run, undo and journal settle typed by hand; the dead-man's
     /// switch task's own settle (as SYSTEM) isn't: the elevated run that armed it already was.
     /// </summary>
-    private static string? WhyNotRunElevated(string packs, string journal)
+    private static string? WhyNotRunElevated(string packs, string journal) =>
+        WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs), ("The journal", journal)]);
+
+    /// <summary>The first of these that another account could change, as a refusal; null when none.</summary>
+    internal static string? WhyNotElevated((string What, string Path)[] items)
     {
-        foreach (var (what, path) in new[] { ("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs), ("The journal", journal) })
+        foreach (var (what, path) in items)
         {
             if (JumpBag.Core.Safety.OtherWriters.Check(path) is { } why)
                 return $"{what} can be changed by another account, so it doesn't run with administrator rights: {why} Move it to a folder only you and administrators can change, or remove that account's access (icacls). Nothing was changed.";
@@ -79,7 +83,7 @@ internal static class ActionCommands
         return null;
     }
 
-    private static bool Elevated => JumpBag.Core.Insight.Elevation.IsElevated();
+    internal static bool Elevated => JumpBag.Core.Insight.Elevation.IsElevated();
 
     private const string RequestedBy = "cli";
 

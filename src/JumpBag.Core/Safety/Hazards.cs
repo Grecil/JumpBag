@@ -302,7 +302,7 @@ public static partial class Hazards
         new("disk", "Running diskpart, which can wipe disks and partitions", new Regex(@"^diskpart\b", Options), ["diskpart"]),
         new("disk", "Formatting a volume with format", new Regex(@"^format(\.com)?\s+[A-Za-z]:", Options), ["format"]),
         new("driver", "Removing a driver from the driver store",
-            new Regex(@"^pnputil\b.*(/delete-driver|\s-d\s)|^Remove-WindowsDriver\b", Options), ["pnputil", "Remove-WindowsDriver"]),
+            new Regex(@"^pnputil\b.*([/-]delete-driver\b|\s[/-]d(\s|$))|^Remove-WindowsDriver\b", Options), ["pnputil", "Remove-WindowsDriver"]),
     ];
 
     [GeneratedRegex(@"^[A-Za-z]:\\(System Volume Information|\$Recycle\.Bin)(\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -311,9 +311,12 @@ public static partial class Hazards
     /// <summary>The hazards of one command, rebuilt as its real name and arguments on one line.</summary>
     public static IEnumerable<Hazard> Script(string commandLine)
     {
-        var name = commandLine.Split(' ', 2)[0];
+        // The program as a bare name, whichever way it was written: C:\Windows\System32\diskpart.exe is diskpart.
+        var parts = commandLine.Split(' ', 2);
+        var name = System.IO.Path.GetFileName(parts[0].Trim('"', '\''));
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".com", StringComparison.OrdinalIgnoreCase))
             name = name[..^4];
+        commandLine = parts.Length > 1 ? $"{name} {parts[1]}" : name;
         foreach (var rule in ScriptRules)
         {
             if (rule.Commands.Contains(name, StringComparer.OrdinalIgnoreCase) && rule.Pattern.IsMatch(commandLine))

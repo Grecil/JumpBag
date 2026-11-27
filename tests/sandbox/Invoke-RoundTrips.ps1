@@ -24,6 +24,10 @@
 .PARAMETER Checkup
     With -Scenarios: check each fault against jumpbag checkup instead, and report where its finding ranked.
 
+.PARAMETER TimeMachine
+    Run the time machine's acceptance test (tests\sandbox\time-machine.ps1) instead: a checkpoint, 50
+    debloat-style changes made outside JumpBag, then diff must list them all and rollback must put them all back.
+
 .PARAMETER TimeoutMinutes
     How long to wait for the Sandbox before giving up. Default 40.
 
@@ -44,7 +48,8 @@ param(
     [string] $Release,
     [switch] $DisableAppControlInSandbox,
     [switch] $Scenarios,
-    [switch] $Checkup
+    [switch] $Checkup,
+    [switch] $TimeMachine
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,6 +111,10 @@ if ($Scenarios) {
     if ($Action) { $filter += ",'--only','$Action'" }
     if ($Checkup) { $filter += ",'--checkup'"; $resultFile = 'scenarios-checkup.json' }
 }
+elseif ($TimeMachine) {
+    Copy-Item -Path (Join-Path $PSScriptRoot 'time-machine.ps1') -Destination $stage
+    $resultFile = 'time-machine.json'
+}
 else {
     $verbs = "'pack','roundtrip','C:\jumpbag\packs'"
     $resultFile = 'roundtrip.json'
@@ -122,6 +131,13 @@ $appControl = if ($DisableAppControlInSandbox) {
 "@
 } else { '' }
 
+$launch = if ($TimeMachine) {
+    $dllArgument = if ($Release) { '' } else { "'-Dll','C:\jumpbag\cli\jumpbag.dll'," }
+    "`$launchExe = 'powershell.exe'; `$arguments = @('-NoProfile','-ExecutionPolicy','Bypass','-File','C:\jumpbag\time-machine.ps1','-Exe',`$exe,$dllArgument'-Results',`$results)"
+} else {
+    "`$launchExe = `$exe; `$arguments = @($firstArgument$verbs,'--out',`"`$results\$resultFile`"$filter)"
+}
+
 $run = @"
 `$ErrorActionPreference = 'Continue'
 `$results = 'C:\jumpbag\results'
@@ -132,8 +148,8 @@ Start-Sleep -Seconds 10  # let networking settle after sign-in
 try {
     `$exe = '$exeInside'
     "user: `$env:USERNAME; program present: `$(Test-Path `$exe) (`$exe); .NET installed: `$(Test-Path 'C:\Program Files\dotnet\dotnet.exe')" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
-    `$arguments = @($firstArgument$verbs,'--out',"`$results\$resultFile"$filter)
-    `$process = Start-Process -FilePath `$exe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
+    $launch
+    `$process = Start-Process -FilePath `$launchExe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
         -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"
     `$code = `$process.ExitCode
 }

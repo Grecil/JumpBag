@@ -6,7 +6,7 @@ The registry is Windows' settings database. Almost every setting lives there. Th
 
 ## Rules
 
-1. **Prefer the registry pack for writes.** It saves the old value and type, checks the result, and `jumpbag undo` puts it back. When it doesn't fit (a whole key, a `.reg` file the user wants, a TrustedInstaller key), use `reg` or PowerShell from your shell: `reg export <key> <file>` first, and tell the user how to put it back.
+1. **Prefer the registry pack for writes.** It saves the old value and type, checks the result, and `jumpbag undo` puts it back. When it doesn't fit (a whole key, a `.reg` file the user wants, a TrustedInstaller key), use `reg` or PowerShell from your shell: `jumpbag capture <key>` first, then show `jumpbag diff`; `jumpbag rollback` puts it back.
 2. **Reading is fine, everywhere.** `query_registry` reads any key with nothing hidden; `reg query` and `Get-ItemProperty` work too.
 3. **Prefer the right tool over a raw edit.** Use Settings when the setting is there, and a dedicated pack when one exists: the startup pack for startup programs, and the curated tweaks in the **privacy**, **gaming** and **explorer** packs (`jumpbag actions` lists them). A curated tweak is reviewed, labelled with when it takes effect, and undoable as one unit. Use a raw registry edit when none of these covers it.
 4. **Every pack edit is Confirm tier.** Show the user the plan: what changes, the current value, the new value, when it takes effect, and how to undo it. Run it with `--yes` after the user says yes.

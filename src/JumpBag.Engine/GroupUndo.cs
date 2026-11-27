@@ -63,8 +63,9 @@ public static class GroupUndo
             .ThenByDescending(i => i.Entry.Id, StringComparer.Ordinal)
             .ToList();
 
-        var irreversible = inRange.Where(i => i.Entry.Irreversible).ToList();
-        var toUndo = inRange.Where(i => !i.Entry.Irreversible).ToList();
+        // A rollback to a checkpoint is undone with another rollback (to its before-rollback checkpoint), not by undo.
+        var irreversible = inRange.Where(i => i.Entry.Irreversible || i.Entry.ActionId == Checkpoints.TimeMachine.RollbackActionId).ToList();
+        var toUndo = inRange.Except(irreversible).ToList();
         return toUndo.Count == 0 && irreversible.Count == 0
             ? GroupUndoPlan.Failed($"Nothing to undo: no committed change from {since} on that hasn't been undone already.")
             : new GroupUndoPlan(toUndo, irreversible, null);
