@@ -161,6 +161,12 @@ public sealed class EngineTests : IDisposable
         var blocked = engine.Run("test.flag.set", On, new RunRequest());
         Assert.Equal(Outcomes.Refused, blocked.Outcome);
         Assert.Contains("safety stop", blocked.Error, StringComparison.OrdinalIgnoreCase);
+
+        // Approval doesn't lift it: --yes is the agent's word about this change, not a look at the failed one.
+        Assert.Equal(Outcomes.Refused, engine.Run("test.flag.set", On, new RunRequest(Approved: true)).Outcome);
+
+        journal.ClearSafetyStop();
+        Assert.NotEqual(Outcomes.Refused, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
     }
 
     [Fact]
@@ -322,6 +328,7 @@ public sealed class EngineTests : IDisposable
         var blocked = engine.Run("test.flag.set", On, new RunRequest());
         Assert.Equal(Outcomes.Refused, blocked.Outcome);
         Assert.Contains("interrupted", blocked.Error);
+        Assert.Equal(Outcomes.Refused, engine.Run("test.flag.set", On, new RunRequest(Approved: true)).Outcome); // nor with approval
         Assert.Equal(Outcomes.Interrupted, journal.Load(crashed.Id)!.Outcome);
 
         Assert.Equal(Outcomes.Undone, engine.Undo(crashed.Id, new RunRequest()).Outcome);
@@ -452,6 +459,45 @@ public sealed class EngineTests : IDisposable
         {
             PlanWarnings.ReadUpdateManagement = before;
         }
+    }
+
+    // A change made with administrator rights isn't undone without them: refused before anything runs, so a
+    // rollback can't fail halfway and set the safety stop.
+    [Fact]
+    public void UndoingAnAdminChangeNeedsElevationAndChangesNothingWithout()
+    {
+        var manifest = Manifest().Replace("elevation: none", "elevation: required", StringComparison.Ordinal);
+        var (elevated, journal) = Setup(manifest, Script(), new EngineOptions { IsElevated = () => true });
+        var run = elevated.Run("test.flag.set", On, new RunRequest());
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        var normal = new TransactionEngine(ActionCatalog.Load(Path.Combine(root, "packs")), journal, TestEngineOptions.Safe(new EngineOptions { IsElevated = () => false }));
+        var refused = Assert.Throws<EngineException>(() => normal.Undo(run.Id, new RunRequest(Approved: true)));
+
+        Assert.Contains("administrator rights", refused.Message, StringComparison.Ordinal);
+        Assert.Equal("on", FlagValue());
+        Assert.Null(journal.SafetyStop);
+        Assert.Equal(Outcomes.Undone, elevated.Undo(run.Id, new RunRequest()).Outcome);
+    }
+
+    // pack validate asks for a registry_write_allowed guard on computed registry paths, so plans can name hazards
+    // there; a plan never refuses for it.
+    [Fact]
+    public void ValidationAsksForAGuardOnComputedRegistryPaths()
+    {
+        var computed = Script().Replace(
+            $"Set-ItemProperty -Path '{KeyPath}' -Name 'Flag' -Value $Value",
+            $"$target = '{KeyPath}'; Set-ItemProperty -Path $target -Name 'Flag' -Value $Value",
+            StringComparison.Ordinal);
+        Setup(Manifest(), computed);
+        var unguarded = ActionCatalog.Load(Path.Combine(root, "packs")).Find("test.flag.set")!;
+        Assert.Contains(TransactionEngine.AuthoringProblems(unguarded), p => p.Contains("computed at run time", StringComparison.Ordinal));
+        Assert.Empty(TransactionEngine.StaticProblems(unguarded));
+
+        var guard = $"preconditions:\n  - registry_write_allowed:\n      path: '{KeyPath}'\n      name: Flag\n      hive: HKCU";
+        Directory.Delete(Path.Combine(root, "packs"), recursive: true);
+        Setup(Manifest(extra: guard), computed);
+        Assert.Empty(TransactionEngine.AuthoringProblems(ActionCatalog.Load(Path.Combine(root, "packs")).Find("test.flag.set")!));
     }
 
     // Admin actions run from an elevated terminal; there's no other route to administrator rights.

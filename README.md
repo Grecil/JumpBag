@@ -20,7 +20,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
 
 Restart Claude Code and try `"why is my PC slow?"` or `"what changed since last week?"`.
 
-**Admin rights:** start Claude Code (or your terminal) with Run as administrator. The tools then read the Security log and admin-only keys, and actions that need administrator rights run. There's no per-change dialog: your client's permission prompts and JumpBag's hazard approvals are the checks.
+**Admin rights:** start Claude Code (or your terminal) with Run as administrator. The tools then read the Security log and admin-only keys, and actions that need administrator rights run. There's no per-change dialog. The agent asks you before a hazard, but the check that actually holds is your client's permission prompt on `jumpbag run ... --yes`. Don't auto-approve `jumpbag run`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
 
 **Optional watcher service**, which notices problems as they happen (from an elevated prompt):
 
@@ -64,8 +64,8 @@ For anything outside the dedicated collectors, `query_event_log` (any log, Secur
 
 ## Nets, not fences
 
-- **Transactions and undo:** every action saves what it will change to a JSON journal, verifies the result, and rolls back on its own if the check fails. `jumpbag undo <id>` puts a change back later; `jumpbag undo --since <id>` puts back that change and every later one. A failed rollback sets a safety stop (`jumpbag safety-stop clear`).
-- **Hazards, named and approved:** boot configuration, security protections (Defender, firewall, UAC, VBS), sign-in and malware hiding places (Winlogon, IFEO), core services and Windows' own files are hazards. The plan says what can go wrong and the way back, and the change waits for `--yes`. Nothing is refused for being risky.
+- **Transactions and undo, for JumpBag's actions:** every action saves what it will change to a JSON journal, verifies the result, and rolls back on its own if the check fails. `jumpbag undo <id>` puts a change back later; `jumpbag undo --since <id>` puts back that change and every later one. A failed rollback sets a safety stop that blocks every change until you clear it (`jumpbag safety-stop clear`). Changes the agent makes with its own shell aren't journaled: it saves the state first and tells you how to put it back.
+- **Hazards, named and approved:** boot configuration, security protections (Defender, firewall, UAC, VBS), sign-in and malware hiding places (Winlogon, IFEO), core services and boot drivers, Windows' own files and wiping disks are hazards. The plan says what can go wrong and the way back, and the change waits for `--yes`. Nothing is refused for being risky.
 - **Dead-man's switch:** network and display changes revert on their own if the PC stops answering, even if the agent dies; elevated runs also arm a `SYSTEM` task for it.
 - **Full PowerShell packs:** pack scripts are ordinary PowerShell, no language restrictions; the engine reads them to find hazards before they run.
 - **Tested for real:** reversible actions and 20 planted broken-PC scenarios run end to end in Windows Sandbox. See [docs/SAFETY.md](docs/SAFETY.md), including the risks JumpBag accepts on purpose, and [docs/scenarios.md](docs/scenarios.md).

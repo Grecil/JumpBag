@@ -15,6 +15,15 @@ internal static class ActionCommands
         options.Packs ??= DefaultPacksRoot();
         var journal = new Journal(options.Journal ?? Journal.DefaultDirectory);
 
+        // Settling runs pack code too (a rollback); typed by hand it's checked like run. The backstop task runs it as
+        // SYSTEM, where you (its owner) count as another account: the run that armed it was checked.
+        var settlingByHand = command == "journal" && options.Positional is ["settle", _] && !System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem;
+        if ((command is "run" or "undo" || settlingByHand) && Elevated && WhyNotRunElevated(options.Packs, journal.Directory) is { } why)
+        {
+            stderr.WriteLine(why);
+            return 1;
+        }
+
         try
         {
             return command switch
@@ -43,9 +52,32 @@ internal static class ActionCommands
         new(catalog, journal, new EngineOptions
         {
             DeadmanBackstop = Elevated && Environment.ProcessPath is { } exe
-                ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, options.Packs!, message => stderr?.WriteLine(message))
+                ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, options.Packs!, message => stderr?.WriteLine(message), HostedDll(exe))
                 : null,
         });
+
+    /// <summary>Under the dotnet host (dotnet run, dotnet jumpbag.dll), the program the host must be given; null for jumpbag.exe.</summary>
+    private static string? HostedDll(string exe) =>
+        Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+            ? System.Reflection.Assembly.GetEntryAssembly()?.Location is { Length: > 0 } dll ? dll : null
+            : null;
+
+    /// <summary>
+    /// Why this elevated run would hand administrator rights to another account, or null: its program, packs or
+    /// journal can be changed by an account other than you, Administrators or SYSTEM. Programs running as you are
+    /// accepted risk 5; another account isn't. Checked for run, undo and journal settle typed by hand; the dead-man's
+    /// switch task's own settle (as SYSTEM) isn't: the elevated run that armed it already was.
+    /// </summary>
+    private static string? WhyNotRunElevated(string packs, string journal)
+    {
+        foreach (var (what, path) in new[] { ("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs), ("The journal", journal) })
+        {
+            if (JumpBag.Core.Safety.OtherWriters.Check(path) is { } why)
+                return $"{what} can be changed by another account, so it doesn't run with administrator rights: {why} Move it to a folder only you and administrators can change, or remove that account's access (icacls). Nothing was changed.";
+        }
+
+        return null;
+    }
 
     private static bool Elevated => JumpBag.Core.Insight.Elevation.IsElevated();
 
@@ -97,7 +129,7 @@ internal static class ActionCommands
         if (plan.CanRun)
         {
             if (journal.SafetyStop is { } stop)
-                stdout.WriteLine($"A safety stop is active ({stop}); approving runs this anyway.");
+                stdout.WriteLine($"A safety stop is active ({stop}): no change runs until a person checks the system and runs 'jumpbag safety-stop clear'.");
             if (plan.Hazards.Count > 0)
                 stdout.WriteLine("Nothing has been changed. This is a hazard: tell the person what can go wrong and the way back, and run it with --yes only after they agree.");
             else if (plan.NeedsApproval)
@@ -171,6 +203,10 @@ internal static class ActionCommands
             return Fail(stdout, "Nothing in that range can be undone.");
         if (!options.Yes && plan.ToUndo.Any(i => i.Entry.Tier == "confirm"))
             return Fail(stdout, "Some of these are Confirm-tier changes: undoing them needs approval (--yes, after the person agreed). Nothing was changed.");
+
+        // Checked before undoing any of them, so the group doesn't stop halfway on the first one that needs admin rights.
+        if (!Elevated && plan.ToUndo.FirstOrDefault(i => catalog.Find(i.Entry.ActionId)?.Manifest.Elevation == "required") is { } admin)
+            return Fail(stdout, $"{admin.Entry.Id} ({admin.Entry.ActionId}) was made with administrator rights, so undoing this group needs them too. Run it from an elevated terminal. Nothing was changed.");
 
         var engine = Engine(catalog, journal, options, stdout);
         var result = GroupUndo.Run(plan, item =>

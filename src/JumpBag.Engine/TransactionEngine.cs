@@ -112,13 +112,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var found = new List<Hazard>();
         foreach (var write in manifest.SetRegistry)
         {
-            if (Hazards.Registry(write.Path, write.Name) is { } hazard)
+            if (Hazards.Registry(write.Path, write.Name, write.Value) is { } hazard)
                 found.Add(hazard);
         }
 
         foreach (var (name, args) in Steps(manifest.Preconditions, parameters))
         {
-            if (name == "registry_write_allowed" && args?["path"]?.ToString() is { } path && Hazards.Registry(path, args["name"]?.ToString()) is { } registry)
+            if (name == "registry_write_allowed" && args?["path"]?.ToString() is { } path && Hazards.Registry(path, args["name"]?.ToString(), args["value"]?.ToString()) is { } registry)
                 found.Add(registry);
             else if (name == "service_change_allowed" && args?["name"]?.ToString() is { } service
                 && Hazards.Service(service, args["start_type"]?.ToString(), StepRunner.CurrentStartType(service)) is { } core)
@@ -136,6 +136,28 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         return found.DistinctBy(h => h.What).ToList();
+    }
+
+    /// <summary>
+    /// Pack authoring checks that only `jumpbag pack validate` runs, never a plan: a script that writes the registry
+    /// at a path computed at run time needs a registry_write_allowed precondition, or the plan can't name a hazard
+    /// there. A pack of your own that skips it still runs; its hazards just go unnamed.
+    /// </summary>
+    public static List<string> AuthoringProblems(CatalogAction action)
+    {
+        var manifest = action.Manifest;
+        if (manifest.Preconditions.Any(step => step.ContainsKey("registry_write_allowed")))
+            return [];
+
+        var problems = new List<string>();
+        foreach (var (file, function) in ScriptReferences(manifest).Select(StepRunner.SplitReference).Distinct())
+        {
+            var script = Path.Combine(action.ActionsDirectory, file);
+            if (File.Exists(script) && ScriptHost.WritesComputedRegistryPaths(script, function))
+                problems.Add($"{file}#{function} writes registry values at a path computed at run time. Add a registry_write_allowed precondition for that path, so the plan can name a hazard there.");
+        }
+
+        return problems;
     }
 
     /// <summary>
@@ -210,12 +232,14 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             return Finish(entry, Outcomes.Refused,
                 $"This change is a hazard: {string.Join(" ", plan.Hazards.Select(h => h.What.TrimEnd('.') + "."))} Review the plan with the person, then approve it (--yes).");
         }
-        if (journal.SafetyStop is { } stop && !request.Approved)
-            return Finish(entry, Outcomes.Refused, $"A safety stop is active after a failed rollback ({stop}). Check the system, then clear it with 'jumpbag safety-stop clear'.");
-        if (interrupted.Count > 0 && !request.Approved)
+        // Neither is lifted by approval: --yes is the agent's word that the person agreed to this change, not a
+        // look at what the failed or interrupted one left behind. A person clears them explicitly.
+        if (journal.SafetyStop is { } stop)
+            return Finish(entry, Outcomes.Refused, $"A safety stop is active after a failed rollback ({stop}). The user checks the system, then clears it with 'jumpbag safety-stop clear'.");
+        if (interrupted.Count > 0)
         {
             return Finish(entry, Outcomes.Refused,
-                $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). Undo each with 'jumpbag undo <id>', or keep it with 'jumpbag journal resolve <id>'.");
+                $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). The user checks each, then undoes it ('jumpbag undo <id>') or keeps it ('jumpbag journal resolve <id>').");
         }
 
         foreach (var warning in plan.Warnings)
@@ -424,6 +448,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");
         if (Major(action.Manifest.Version) != Major(original.ActionVersion))
             throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}; undo needs the same major version.");
+
+        // Refused before anything runs: a rollback without the rights it needs fails partway and sets the safety stop.
+        if (action.Manifest.Elevation == "required" && !options.IsElevated())
+            throw new EngineException($"{entryId} ({original.ActionId}) was made with administrator rights, so undoing it needs them too. Run it from an elevated terminal. Nothing was changed.");
 
         // Undo writes back the state saved before the change. If a later change touched the same thing,
         // that would silently wipe it (two PATH edits: undoing the first would drop the second).

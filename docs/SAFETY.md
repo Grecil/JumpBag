@@ -6,7 +6,7 @@ JumpBag is for people who run their own PC and would rather be warned than refus
 
 1. **Everything is journaled.** Every action records what it changed, why, who asked, and how to undo it. `jumpbag journal` lists them.
 2. **Undo is one command away.** Each action saves what it will change before changing it, and `jumpbag undo <entry>` puts it back. `jumpbag undo --since <entry>` puts back that change and every later one.
-3. **Hazards are warned about and confirmed, never refused.** A change that can stop Windows starting, take away a protection, lock out sign-in or break Windows' own files is a hazard. The plan names it, with what can go wrong and the way back, and it needs the person's yes (`--yes`) before it runs.
+3. **Hazards are warned about and confirmed, never refused.** A change that can stop Windows starting, take away a protection, lock out sign-in, break Windows' own files or wipe a disk is a hazard. The plan names it, with what can go wrong and the way back, and it needs the person's yes (`--yes`) before it runs. The agent treats the same changes made with its own shell the same way.
 4. **Nets that work without the agent.** A change that can cut the network or the display has a dead-man's switch: if the PC stops answering, it's reverted on its own, even if the agent dies.
 5. **Verify, then commit.** Every action checks its result. A failed check rolls the change back, and the rollback is checked too. A failed rollback sets a safety stop: no further changes until `jumpbag safety-stop clear`.
 6. **No telemetry.** JumpBag sends nothing anywhere. What the tools read goes only to the model client you run. `jumpbag snapshot --redact` masks names and addresses when you want to post output in public; what the agent reads is never masked.
@@ -20,8 +20,10 @@ Defined in [`src/JumpBag.Core/Safety/Hazards.cs`](../src/JumpBag.Core/Safety/Haz
 | `boot` | Editing the boot configuration (bcdedit, the BCD hive), Secure Boot state, programs that run before Windows starts | Windows doesn't start; BitLocker asks for its recovery key | Undo; Startup Repair or Safe Mode from Windows RE; keep the recovery key at hand |
 | `security` | Turning off Defender, Tamper Protection, the firewall or UAC; VBS and Memory Integrity; security services; software restriction and AppLocker policies | The PC is exposed until it's turned back on | Undo turns it back on |
 | `sign-in` | The SAM and SECURITY hives, LSA, security providers, Winlogon's shell, Image File Execution Options, AppInit_DLLs, per-user handlers for programs and Settings, the Windows folder variables | Signing in, or starting programs, fails | Undo; Safe Mode, or Windows RE's command prompt with `reg load` |
-| `core-service` | Turning down or off a service Windows needs to boot, sign in, update, stay secure or reach the network (turning one back on isn't a hazard) | Windows loses what it provides at the next start | Undo restores the start type, offline too |
-| `system-files` | Deleting, moving or overwriting files in System32 or SysWOW64; the owner and permissions of Windows, Program Files or ProgramData | Windows itself breaks | `sfc /scannow` and DISM `/RestoreHealth` (the repair actions); undo for permissions |
+| `core-service` | Turning down or off a service Windows needs to boot, sign in, update, stay secure or reach the network, through `services.start-type.set` or its registry key (turning one back on isn't a hazard) | Windows loses what it provides at the next start | Undo restores the start type while Windows still starts and signs in; if it doesn't, Windows RE and `reg load` of the SYSTEM hive to set `Start` back |
+| `driver` | Turning down a driver Windows loads while it starts (Start 0 or 1), the filter drivers of a device class (`UpperFilters`, `LowerFilters`), removing a driver from the driver store | The device stops working; for a storage, boot or system driver, Windows doesn't start | Undo while Windows starts; `drivers.backup` to reinstall; Windows RE and `reg load` otherwise |
+| `disk` | `Format-Volume`, `Clear-Disk`, `Remove-Partition`, `diskpart`, `format` | Everything on it is gone | None once it runs: check the disk and keep a backup |
+| `system-files` | Deleting, moving or overwriting files in System32 or SysWOW64; the owner and permissions of Windows, Program Files, ProgramData, System Volume Information or the Recycle Bin | Windows itself breaks | `sfc /scannow` and DISM `/RestoreHealth` (the repair actions); undo for permissions |
 | `other-account` | The owner and permissions of another account's profile | That account loses access to its files | Undo puts every item's owner and permissions back |
 | `test-marker` | JumpBag's disposable-machine marker (`HKLM\SOFTWARE\JumpBag\Testing`) | Round trips and scenarios will make real changes on this PC | Undo removes it |
 
@@ -41,7 +43,10 @@ A hazard needs the yes whatever the tier, and gets the restore point too.
 
 - Read-only tools run as you. Wherever the process has the rights, they read: an elevated client reads the Security log and HKLM keys a normal account can't; the SAM and SECURITY hives open only as SYSTEM.
 - Changes run through `jumpbag.exe`, from the same terminal the agent uses. Changes that need administrator rights need that terminal elevated: start your agent (Claude Code, Cursor, a terminal) with Run as administrator. There is no other route to admin and no per-change dialog.
-- The agent may also change things with its own shell. JumpBag's actions are the fast, verified, undoable path; when none fits, the agent says what it changed and how to put it back. Your client's permission prompts are the check on each command.
+- The agent may also change things with its own shell. JumpBag's actions are the fast, verified, undoable path; undo covers only them. When none fits, the agent saves the current state first (`reg export`, `bcdedit /export`, `sc qc`, a copy of the file), treats hazards the same way, and says what it changed and how to put it back.
+- **One check holds against a hijacked agent: your client's permission prompt.** JumpBag's hazard approval is the agent passing `--yes` after asking you, so JumpBag can't tell your yes from the agent's own. Don't auto-approve `jumpbag run`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops below.
+- A safety stop or an interrupted change blocks every change, approved or not, until you clear it (`jumpbag safety-stop clear`, or `jumpbag undo` / `jumpbag journal resolve` for the interrupted one). The agent never clears one itself. Undoing an administrator change needs an elevated terminal, and is refused up front without one.
+- An elevated run refuses to use a program, packs or journal that another account on the PC could change (a specific other account, or a group such as Users when someone else can sign in), since that account would get administrator rights, and SYSTEM through the dead-man's switch task. You, Administrators, SYSTEM, TrustedInstaller and app containers running as you are trusted.
 - Pack scripts are ordinary PowerShell in full language mode: any command, .NET, modules. A pack's `commands` list documents what it runs; it doesn't limit it.
 - The dead-man's switch: during a change's window the engine checks a built-in condition (`internet_reachable`, `gateway_reachable` or `dns_answers`). For elevated runs, a one-off SYSTEM task settles the change if `jumpbag.exe` dies during the window.
 - Restore points are a best-effort extra, not the net: Windows makes at most one a day, and only with System Protection on. Per-action capture is what undo relies on.
@@ -50,11 +55,11 @@ A hazard needs the yes whatever the tier, and gets the restore point too.
 
 These are known and chosen. They are not bugs, and a review that finds them shouldn't reopen them.
 
-1. **A hijacked agent can do anything you can.** Prompt injection from a web page, a log or a repository can steer an agent, and in an elevated client it has administrator rights. The checks are your client's permission prompts and the hazard approvals. Running with every command auto-approved is your call.
-2. **Everything the tools return goes to your model provider**: Wi-Fi names, hardware addresses, user names, email addresses, and secrets stored in environment variables or the registry.
+1. **A hijacked agent can do anything you can.** Prompt injection from a web page, a log or a repository can steer an agent, and in an elevated client it has administrator rights. The check is your client's permission prompt on each command, `jumpbag run ... --yes` included. Running with every command auto-approved is your call.
+2. **Everything the tools return goes to your model provider**: Wi-Fi names and access point addresses, yours and nearby networks', hardware addresses, user names, email addresses, and secrets stored in environment variables or the registry.
 3. **Undo can't undo** data that left the PC, firmware changes, deleted data without a copy, or a wiped disk.
 4. **Packs and scripts from other people run with full power.** Read them first.
-5. **Malware already running as you can ride along**, for example by changing packs in your own folders that an elevated run then uses. UAC isn't a security boundary, and JumpBag doesn't try to be one.
+5. **Malware already running as you can ride along**, for example by changing packs, the journal or JumpBag itself in your own folders, which an elevated run, and the dead-man's switch task as SYSTEM, then use. Another account can't: an elevated run refuses files another account could change. UAC isn't a security boundary, and JumpBag doesn't try to be one.
 
 ## The pack checklist
 

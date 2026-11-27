@@ -30,9 +30,9 @@ All 38 tools are read-only. The network tools send test traffic and nothing else
 | `get_security_status` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop, last Windows update |
 | `get_hardware_health` | Disk health, battery wear, stability index, app crashes and their likely causes, blue screens, failed updates |
 | `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
-| `query_event_log` | Any event log except Security, filtered by source, ID, level and time, with repeats grouped |
-| `query_registry` | Any registry key's values and subkeys, down to 3 levels, for settings no focused tool covers. Not the SAM or SECURITY hives, environment variables, Wi-Fi networks, Bluetooth pairing or lists of recent files and commands; values named like secrets or holding hardware addresses or tokens hidden; binary values by size only |
-| `query_cim` | One WQL SELECT in an allowlisted WMI namespace, capped in rows, columns and time. Properties that identify hardware or people (MAC addresses, serial numbers, UUIDs, SSIDs, SIDs, command lines) are left out |
+| `query_event_log` | Any event log, the Security log included when run elevated, filtered by source, ID, level and time, with repeats grouped |
+| `query_registry` | Any registry key's values and subkeys, down to 5 levels, for settings no focused tool covers. Every hive this process can open (the SAM and SECURITY hives need SYSTEM); every value as it is, binary values as hex |
+| `query_cim` | One WQL SELECT in any WMI namespace, every property as it is, capped in rows (50 by default, up to 5,000), columns and time |
 
 **Repair, crashes and drivers** ([guide](repair-and-drivers.md))
 
@@ -114,7 +114,7 @@ To uninstall: `claude mcp remove jumpbag -s user`, then delete `%LOCALAPPDATA%\J
 dotnet run --project src/JumpBag.Cli -- snapshot --only system,disk --out snapshot.json
 ```
 
-Options: `--only <sections>`, `--out <file>`, `--disk-budget <seconds>` (default 25), `--no-redact`.
+Options: `--only <sections>`, `--out <file>`, `--disk-budget <seconds>` (default 25), `--redact` (masks names, emails, serial numbers, network names and addresses, for posting in public).
 
 ## Known limits
 

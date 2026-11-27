@@ -19,7 +19,7 @@ function ClearUserTemp {
     )
 
     $folder = Assert-UserTempFolder -Path $Path
-    # ConstrainedLanguage allows operators and cmdlets here, not .NET method calls.
+    # Operators and cmdlets only, so the function reads the same in any PowerShell.
     $hours = if ($Older_Than_Hours -lt 1) { 1 } else { $Older_Than_Hours }
     $cutoff = (Get-Date) - (New-TimeSpan -Hours $hours)
     $deleted = 0; $freed = 0; $skipped = 0

@@ -143,7 +143,7 @@ public static partial class Checkup
         return report;
     }
 
-    /// <summary>Through the same JSON the tools return, so names and paths are masked the same way.</summary>
+    /// <summary>Through the same JSON the tools return, so each check reads the same as its own tool.</summary>
     private static JsonNode Serialize(object report) => JsonNode.Parse(InsightJson.Serialize(report))!;
 
     /// <summary>The safety stop of this user's journal, when set.</summary>

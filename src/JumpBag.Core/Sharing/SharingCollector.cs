@@ -4,7 +4,7 @@ using Microsoft.Win32;
 namespace JumpBag.Core.Sharing;
 
 /// <summary>A connected network's firewall profile and its name (for Wi-Fi, usually the network's SSID).</summary>
-public sealed record NetworkProfile(string Adapter, string Category, string Internet, string? Name = null);
+public sealed record NetworkProfile(string Adapter, string Category, string Internet, string? NetworkName = null);
 
 /// <summary>A Windows firewall rule group (inbound) and the profiles its enabled rules cover.</summary>
 public sealed record FirewallGroup(string Name, int Rules, int Enabled, List<string> EnabledFor);

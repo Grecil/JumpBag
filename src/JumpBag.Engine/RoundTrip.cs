@@ -93,7 +93,8 @@ public static class RoundTrip
 
         var scratch = Path.Combine(Path.GetTempPath(), "jumpbag-roundtrip-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(Path.Combine(scratch, "data"));
-        var engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), new EngineOptions
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var engine = new TransactionEngine(catalog, journal, new EngineOptions
         {
             // A restore point per Confirm-tier action would take minutes each, and the machine is thrown away.
             CreateRestorePoint = _ => new CheckResult(false, "skipped: round trip on a disposable machine"),
@@ -124,6 +125,14 @@ public static class RoundTrip
                     outcome = [new(action.Id, Skipped, "needs parameters and has no case in tests/roundtrip.yaml", 0)];
                 else
                     outcome = [Case(engine, new RoundTripCase { Action = action.Id }, placeholders)];
+
+                // A failed rollback sets the safety stop, which would refuse every later action. On this disposable
+                // machine the action that set it is reported as failed, and the run goes on.
+                if (journal.SafetyStop is { } stop)
+                {
+                    outcome = [.. outcome.Select(r => r.Result == Failed ? r : r with { Result = Failed, Detail = $"{r.Detail} (left a safety stop: {stop})" })];
+                    journal.ClearSafetyStop();
+                }
 
                 foreach (var r in outcome)
                 {

@@ -160,7 +160,7 @@ The core saves every value first, writes them, checks each one reads back, and o
 8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated, a one-off SYSTEM scheduled task (`\JumpBag\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `jumpbag.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session.
 9. **Commit.**
 
-A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `jumpbag safety-stop clear`.
+A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks every further change, approved or not, until someone checks the system and runs `jumpbag safety-stop clear`.
 
 `jumpbag undo <entry>` runs the same rollback-and-compare later, from the journal. Each change can be undone once.
 
@@ -174,7 +174,7 @@ Only one change runs at a time; a second `jumpbag run` waits for nothing and is 
 
 The journal is one JSON file per change in `%LOCALAPPDATA%\JumpBag\journal` (override with `--journal` or `JUMPBAG_JOURNAL`). `jumpbag journal` lists changes; `jumpbag journal <entry>` shows every step.
 
-Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (names registry hazards; `hive: HKCU` also limits writes to one hive), `service_change_allowed` (names core services turned down), `path_change_allowed` (names system folders and other accounts' profiles), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
+Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (names registry hazards; `hive: HKCU` also limits writes to one hive; with `value`, a core service's `Start` turned back on isn't one), `service_change_allowed` (names core services turned down), `path_change_allowed` (names system folders and other accounts' profiles), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
 
 Hazard detection follows only the code an action can reach: top-level statements, its apply function, and the functions that one calls. Several actions can share one script file.
 

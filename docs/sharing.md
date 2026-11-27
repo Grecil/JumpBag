@@ -57,10 +57,8 @@ Account names are checked before they reach a WMI filter or `net localgroup`. Ty
 
 `permissions.ownership.take path` (Confirm, admin) makes the signed-in account the owner of a folder tree or file and grants it full control, using icacls. Before that, the engine's `Get-ItemSecurity` saves every item's owner and permissions as SDDL. Undo writes them back with `Set-ItemSecurity`, which enables the restore privilege for the call. That privilege is needed because owners from another PC can't be named, and icacls refuses to set them ("No mapping between account names and security IDs"). Parents are restored before children, so inherited permissions come out identical.
 
-Refused:
-- Windows, Program Files and ProgramData (also inside `Set-ItemSecurity` itself);
-- drive roots, System Volume Information and the Recycle Bin;
-- the folder that holds all profiles, and other accounts' profiles on this PC;
-- trees over 2,000 items.
+Hazards, named in the plan and run only with `--yes`: Windows, Program Files, ProgramData, System Volume Information and the Recycle Bin (`system-files`), and the folder that holds all profiles or another account's profile (`other-account`).
+
+Refused: drive roots, and trees over 2,000 items, where undo couldn't stay exact.
 
 A test takes over a scratch tree owned by a made-up account from "another PC" and undoes it through the engine, and checks every item's owner and permissions come back byte for byte.

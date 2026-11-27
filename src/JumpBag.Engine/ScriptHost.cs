@@ -111,6 +111,24 @@ public static partial class ScriptHost
     public static List<Hazard> Hazards(string scriptPath, string? entry = null) =>
         ScriptHazards.Find(Path.GetFileName(scriptPath), Analyze(scriptPath, entry).Reachable);
 
+    /// <summary>
+    /// True when the reachable code writes the registry at a path computed at run time: registry values
+    /// (Set-ItemProperty and the like) at any computed path, and keys (New-Item, Remove-Item and the like) at a
+    /// computed path that starts with a registry drive. The plan can only name a hazard at such a path when the
+    /// action declares a registry_write_allowed precondition for it, so `jumpbag pack validate` asks for one.
+    /// </summary>
+    public static bool WritesComputedRegistryPaths(string scriptPath, string? entry)
+    {
+        var (_, reachable, _) = Analyze(scriptPath, entry);
+        return reachable.Any(command =>
+            command.GetCommandName() is { } name
+            && PathArgument(command) is { Literal: false } target
+            && (PropertyWriters.Contains(name) || (ItemWriters.Contains(name) && target.Text is { } text && RegistryPrefix().IsMatch(text))));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[""']?(HK(LM|CU|CR|U|CC):|HKEY_|Registry::)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RegistryPrefix();
+
     /// <summary>A registry write (Set-ItemProperty, New-Item and the like) to a literal registry path, with its value name.</summary>
     internal static (string Path, string? Name)? LiteralRegistryWrite(CommandAst command) =>
         command.GetCommandName() is { } name && (PropertyWriters.Contains(name) || ItemWriters.Contains(name))

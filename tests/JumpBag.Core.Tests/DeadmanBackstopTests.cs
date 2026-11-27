@@ -115,6 +115,16 @@ public sealed class DeadmanBackstopTests : IDisposable
         Assert.StartsWith("journal settle 20261125-1&2 --journal", xml.Descendants(ns + "Arguments").Single().Value, StringComparison.Ordinal);
     }
 
+    // Under the dotnet host (dotnet run), the task must give dotnet.exe the program before its own arguments.
+    [Fact]
+    public void UnderTheDotnetHostTheTaskNamesTheProgram()
+    {
+        var xml = XDocument.Parse(DeadmanBackstop.TaskXml("e1", new DateTime(2026, 11, 25, 21, 30, 0), @"C:\Program Files\dotnet\dotnet.exe", @"C:\j", @"C:\p", @"C:\Users\me\jumpbag\jumpbag.dll"));
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        Assert.StartsWith(@"""C:\Users\me\jumpbag\jumpbag.dll"" journal settle e1", xml.Descendants(ns + "Arguments").Single().Value, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void RegistersAndRemovesTheTask()
     {

@@ -31,6 +31,7 @@ preconditions:
       path: $path
       name: $name
       hive: HKLM
+      value: $value
 capture:
   - registry_value:
       path: $path

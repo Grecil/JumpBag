@@ -16,7 +16,7 @@ public sealed record Hazard(string Kind, string What, string Risk, string WayBac
 /// Which changes are hazards: registry locations, services and script operations. This replaces the old refusal
 /// lists (the Never list, protected registry keys and protected services) with warnings that ask for approval.
 /// </summary>
-public static class Hazards
+public static partial class Hazards
 {
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private const string ControlSet = @"^HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})";
@@ -31,7 +31,11 @@ public static class Hazards
         ["sign-in"] = ("Signing in, or starting programs, can fail.",
             "undo puts it back. If you can't sign in, Safe Mode can, or Windows RE's command prompt with reg load to edit the hive offline."),
         ["core-service"] = ("Windows may lose what this service provides at the next start.",
-            "undo restores the start type, and works offline."),
+            "undo restores the start type while Windows still starts and signs in. If it doesn't, boot Windows RE, load the SYSTEM hive (reg load HKLM\\Offline C:\\Windows\\System32\\config\\SYSTEM) and set the service's Start back under Offline\\ControlSet001\\Services (2 automatic, 3 manual)."),
+        ["driver"] = ("The device stops working, and if it's a storage, boot or system driver, Windows can stop starting.",
+            "undo puts it back while Windows starts; take drivers.backup first so a removed driver can be reinstalled (pnputil /add-driver). If Windows doesn't start, boot Windows RE and load the SYSTEM hive (reg load) to put the driver's Start back, or run Startup Repair."),
+        ["disk"] = ("Everything on that disk or volume is gone, and undo can't bring it back.",
+            "none once it runs: check the disk number or drive letter twice, and have a backup."),
         ["system-files"] = ("Windows itself can break.",
             "sfc /scannow and DISM /RestoreHealth (the repair.sfc and repair.dism-restorehealth actions) put back Windows' own files."),
         ["test-marker"] = ("It marks this PC as disposable: jumpbag pack roundtrip and scenario run will then make and undo real changes here.",
@@ -71,19 +75,86 @@ public static class Hazards
             Names("windir", "SystemRoot", "ComSpec", "PATHEXT")),
     ];
 
-    /// <summary>The hazard of writing this registry key or value (all of a key's values when name is null), or null.</summary>
-    public static Hazard? Registry(string path, string? name)
+    /// <summary>
+    /// The hazard of writing this registry key or value (all of a key's values when name is null), or null. With the
+    /// value it will be set to, a core service's Start turned back on (to automatic or manual) isn't one.
+    /// </summary>
+    public static Hazard? Registry(string path, string? name, string? value = null)
     {
         if (RegistryPaths.Normalize(path) is not { } normalized)
             return null;
 
+        var where = $"{normalized}{(name is null ? "" : $"\\{name}")}";
         foreach (var rule in RegistryRules)
         {
             if (rule.Path.IsMatch(normalized) && (rule.Names is null || name is null || rule.Names.Contains(name)))
-                return Make(rule.Kind, $"{rule.What}: {normalized}{(name is null ? "" : $"\\{name}")}");
+                return Make(rule.Kind, $"{rule.What}: {where}");
         }
 
+        // A service's or driver's own key: setting Start to 4 here does what services.start-type.set does, and more.
+        if (ServiceKey().Match(normalized) is { Success: true } service && (name is null || ServiceValues.Contains(name)))
+        {
+            var serviceName = service.Groups["name"].Value;
+            if (CoreServices.TryGetValue(serviceName, out var provides) && !StartTurnedOn(normalized, name, value))
+                return new Hazard("core-service", $"Service {serviceName}'s settings ({provides}): {where}", $"Windows may lose {provides} at the next start.", Kinds["core-service"].WayBack);
+            if (BootOrSystemDriver(serviceName))
+                return Make("driver", $"The start settings of {serviceName}, a driver Windows loads while it starts: {where}");
+        }
+
+        if (ClassKey().IsMatch(normalized) && (name is null || name.Equals("UpperFilters", StringComparison.OrdinalIgnoreCase) || name.Equals("LowerFilters", StringComparison.OrdinalIgnoreCase)))
+            return Make("driver", $"Filter drivers for a whole device class (a wrong entry for disks or volumes stops Windows starting): {where}");
+
         return null;
+    }
+
+    /// <summary>
+    /// Start set to automatic (2) or manual (3), and no lower than it is now: the service is turned back on or left
+    /// as it is. As services.start-type.set, an unknown current value counts as turning it down.
+    /// </summary>
+    private static bool StartTurnedOn(string normalizedKey, string? name, string? value)
+    {
+        if (!"Start".Equals(name, StringComparison.OrdinalIgnoreCase) || DWord(value) is not { } wanted || wanted is not (2 or 3))
+            return false;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(normalizedKey["HKLM\\".Length..]);
+            return key?.GetValue("Start") is int current && wanted <= current;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static int? DWord(string? value)
+    {
+        var text = value?.Trim() ?? "";
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return int.TryParse(text[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var hex) ? hex : null;
+        return int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+    }
+
+    /// <summary>The values of a service's key that decide whether and how it starts.</summary>
+    private static readonly HashSet<string> ServiceValues = Names("Start", "ImagePath", "Type", "Group", "DependOnService", "ServiceDll");
+
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Services\\(?<name>[^\\]+)(\\Parameters)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ServiceKey();
+
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Control\\Class\\\{[0-9A-F-]+\}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ClassKey();
+
+    /// <summary>A driver Windows loads while it starts (Start 0, boot, or 1, system), read from this PC's registry.</summary>
+    public static bool BootOrSystemDriver(string serviceName)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName.Trim()}");
+            return key?.GetValue("Start") is int start && start is 0 or 1;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Services Windows needs to boot, sign in, update, stay secure or reach the network, and what each provides.</summary>
@@ -140,12 +211,14 @@ public static class Hazards
     public static bool IsCoreService(string name) => CoreServices.ContainsKey(name.Trim());
 
     /// <summary>
-    /// The hazard of setting a service's start type, or null. Only core services are hazards, and only when they
-    /// are turned down or off (or changed without a start type): turning one further on gives back what Windows needs.
+    /// The hazard of setting a service's start type, or null. Core services, and drivers Windows loads while it
+    /// starts, are hazards when turned down or off (or changed without a start type): turning one further on gives
+    /// back what Windows needs.
     /// </summary>
     public static Hazard? Service(string name, string? startType = null, string? currentStartType = null)
     {
-        if (!CoreServices.TryGetValue(name.Trim(), out var provides))
+        var core = CoreServices.TryGetValue(name.Trim(), out var provides);
+        if (!core && !BootOrSystemDriver(name))
             return null;
         var wanted = Rank(startType);
         var current = Rank(currentStartType);
@@ -153,8 +226,10 @@ public static class Hazards
             return null;
 
         var now = current >= 0 ? $", now {Order[current]}" : "";
-        return new Hazard("core-service", $"Service {name.Trim()} ({provides}{now}) turned down to {startType ?? "a new setting"}",
-            $"Windows may lose {provides} at the next start.", Kinds["core-service"].WayBack);
+        return core
+            ? new Hazard("core-service", $"Service {name.Trim()} ({provides}{now}) turned down to {startType ?? "a new setting"}",
+                $"Windows may lose {provides} at the next start.", Kinds["core-service"].WayBack)
+            : Make("driver", $"{name.Trim()}, a driver Windows loads while it starts, set to {startType ?? "a new setting"}");
     }
 
     private static int Rank(string? startType) =>
@@ -186,19 +261,21 @@ public static class Hazards
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         ];
+        // sfc and DISM put back Windows' files, not who owns them: for permissions the way back is undo.
         if (system.Any(root => Under(full, root)))
-            return Make("system-files", $"The owner and permissions of a system location: {full}");
+            return new Hazard("system-files", $"The owner and permissions of a system location: {full}", Kinds["system-files"].Risk, PermissionsWayBack + " sfc and DISM repair Windows' files, not their owners or permissions.");
+        if (HousekeepingFolder().IsMatch(full))
+            return new Hazard("system-files", $"The owner and permissions of Windows' own drive housekeeping (restore points, the Recycle Bin): {full}", Kinds["system-files"].Risk, PermissionsWayBack);
 
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var users = System.IO.Path.GetDirectoryName(profile) ?? "";
         if (Under(full, users) && !Under(full, profile) && !Under(full, System.IO.Path.Combine(users, "Public")))
-        {
-            return new Hazard("other-account", $"The owner and permissions of another account's profile: {full}",
-                "That account may lose access to its own files.", "undo puts every item's owner and permissions back exactly.");
-        }
+            return new Hazard("other-account", $"The owner and permissions of another account's profile: {full}", "That account may lose access to its own files.", PermissionsWayBack);
 
         return null;
     }
+
+    private const string PermissionsWayBack = "undo puts every item's owner and permissions back exactly, so keep the journal entry.";
 
     private const string RegistryWrite = @"(Set-ItemProperty|New-ItemProperty|reg(\.exe)?\s+add)\b.*";
 
@@ -220,13 +297,22 @@ public static class Hazards
         new("system-files", "Deleting, moving or overwriting files in System32 or SysWOW64",
             new Regex(@"\b(Remove-Item|Move-Item|Rename-Item|Set-Content|Add-Content|Clear-Content|Out-File|del|rmdir|rd|erase|move|ren)\b.*\\(System32|SysWOW64)\b", Options),
             ["Remove-Item", "Move-Item", "Rename-Item", "Set-Content", "Add-Content", "Clear-Content", "Out-File", "cmd"]),
+        new("disk", "Wiping a disk or volume (Format-Volume, Clear-Disk, Remove-Partition)",
+            new Regex(@"^(Format-Volume|Clear-Disk|Remove-Partition)\b", Options), ["Format-Volume", "Clear-Disk", "Remove-Partition"]),
+        new("disk", "Running diskpart, which can wipe disks and partitions", new Regex(@"^diskpart\b", Options), ["diskpart"]),
+        new("disk", "Formatting a volume with format", new Regex(@"^format(\.com)?\s+[A-Za-z]:", Options), ["format"]),
+        new("driver", "Removing a driver from the driver store",
+            new Regex(@"^pnputil\b.*(/delete-driver|\s-d\s)|^Remove-WindowsDriver\b", Options), ["pnputil", "Remove-WindowsDriver"]),
     ];
+
+    [GeneratedRegex(@"^[A-Za-z]:\\(System Volume Information|\$Recycle\.Bin)(\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HousekeepingFolder();
 
     /// <summary>The hazards of one command, rebuilt as its real name and arguments on one line.</summary>
     public static IEnumerable<Hazard> Script(string commandLine)
     {
         var name = commandLine.Split(' ', 2)[0];
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".com", StringComparison.OrdinalIgnoreCase))
             name = name[..^4];
         foreach (var rule in ScriptRules)
         {

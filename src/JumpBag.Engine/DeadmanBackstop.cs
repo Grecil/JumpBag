@@ -18,7 +18,7 @@ public static class DeadmanBackstop
     public static string TaskName(string entryId) => $@"{Folder}\deadman-{entryId}";
 
     /// <summary>The task definition (Task Scheduler XML, version 1.2).</summary>
-    internal static string TaskXml(string entryId, DateTime runAt, string exe, string journal, string packs) => $"""
+    internal static string TaskXml(string entryId, DateTime runAt, string exe, string journal, string packs, string? dll = null) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
           <RegistrationInfo>
@@ -51,19 +51,19 @@ public static class DeadmanBackstop
           <Actions Context="Author">
             <Exec>
               <Command>{SecurityElement.Escape(exe)}</Command>
-              <Arguments>journal settle {SecurityElement.Escape(entryId)} --journal "{SecurityElement.Escape(journal)}" --packs "{SecurityElement.Escape(packs)}"</Arguments>
+              <Arguments>{(dll is null ? "" : $"\"{SecurityElement.Escape(dll)}\" ")}journal settle {SecurityElement.Escape(entryId)} --journal "{SecurityElement.Escape(journal)}" --packs "{SecurityElement.Escape(packs)}"</Arguments>
             </Exec>
           </Actions>
         </Task>
         """;
 
     /// <summary>Registers the task; disposing the result deletes it. Null when it couldn't be registered.</summary>
-    public static IDisposable? Arm(string entryId, TimeSpan window, string exe, string journal, string packs, Action<string>? warn = null)
+    public static IDisposable? Arm(string entryId, TimeSpan window, string exe, string journal, string packs, Action<string>? warn = null, string? dll = null)
     {
         var xmlPath = Path.Combine(Path.GetTempPath(), $"agent-deadman-{entryId}.xml");
         try
         {
-            File.WriteAllText(xmlPath, TaskXml(entryId, DateTime.Now + window + TimeSpan.FromMinutes(1), exe, journal, packs), System.Text.Encoding.Unicode);
+            File.WriteAllText(xmlPath, TaskXml(entryId, DateTime.Now + window + TimeSpan.FromMinutes(1), exe, journal, packs, dll), System.Text.Encoding.Unicode);
             if (Schtasks("/Create", "/TN", TaskName(entryId), "/XML", xmlPath, "/F") != 0)
             {
                 warn?.Invoke("The dead-man's switch backstop task couldn't be registered; if jumpbag.exe stops during the window, the change stays until undone.");

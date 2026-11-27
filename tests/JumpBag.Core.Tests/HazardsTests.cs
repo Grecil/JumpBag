@@ -68,6 +68,69 @@ public class HazardsTests
             Assert.Equal("core-service", found.Kind);
     }
 
+    // Disabling a service through its registry key does what services.start-type.set does. `disk` is a boot driver
+    // (Start 0) on every Windows; Fax is an ordinary service.
+    [Theory]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\RpcSs", "Start", "core-service")]
+    [InlineData(@"HKLM:\SYSTEM\ControlSet001\Services\Dhcp", "ImagePath", "core-service")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\disk", "Start", "driver")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e967-e325-11ce-bfc1-08002be10318}", "UpperFilters", "driver")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\Fax", "Start", null)]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\disk", "Description", null)]
+    public void ServiceAndDriverKeysAreHazards(string path, string name, string? kind) =>
+        Assert.Equal(kind, Hazards.Registry(path, name)?.Kind);
+
+    // With the value: RpcSs is Automatic (2) on every Windows, so 2 leaves it on and 3 or 4 turns it down. A boot
+    // driver's Start is a hazard whatever the value.
+    [Theory]
+    [InlineData("RpcSs", "2", null)]
+    [InlineData("RpcSs", "0x2", null)]
+    [InlineData("RpcSs", "3", "core-service")]
+    [InlineData("RpcSs", "4", "core-service")]
+    [InlineData("RpcSs", "0", "core-service")] // boot start isn't for services
+    [InlineData("disk", "0", "driver")]
+    public void TheStartValueDecidesForCoreServices(string service, string value, string? kind) =>
+        Assert.Equal(kind, Hazards.Registry($@"HKLM:\SYSTEM\CurrentControlSet\Services\{service}", "Start", value)?.Kind);
+
+    [Theory]
+    [InlineData("disk", "Disabled", "driver")]
+    [InlineData("disk", "Automatic", "driver")] // the current start type of a driver isn't known here, so any change is one
+    [InlineData("Fax", "Disabled", null)]
+    public void BootDriversTurnedDownAreHazards(string service, string startType, string? kind) =>
+        Assert.Equal(kind, Hazards.Service(service, startType)?.Kind);
+
+    [Theory]
+    [InlineData("Format-Volume -DriveLetter D -FileSystem NTFS", "disk")]
+    [InlineData("Clear-Disk -Number 2 -RemoveData", "disk")]
+    [InlineData("Remove-Partition -DiskNumber 2 -PartitionNumber 1", "disk")]
+    [InlineData("diskpart.exe /s wipe.txt", "disk")]
+    [InlineData("format.com D: /fs:ntfs /q", "disk")]
+    [InlineData("pnputil.exe /delete-driver oem42.inf /uninstall", "driver")]
+    [InlineData("Remove-WindowsDriver -Online -Driver oem42.inf", "driver")]
+    public void DiskWipesAndDriverRemovalAreHazards(string command, string kind) =>
+        Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
+
+    [Theory]
+    [InlineData("Get-Volume -DriveLetter D")]
+    [InlineData("pnputil.exe /enum-drivers")]
+    public void ReadingDisksAndDriversIsNot(string command) => Assert.Empty(Hazards.Script(command));
+
+    [Theory]
+    [InlineData(@"D:\System Volume Information")]
+    [InlineData(@"C:\$Recycle.Bin\S-1-5-21-1-2-3-1001")]
+    public void WindowsDriveHousekeepingIsAHazard(string path) => Assert.Equal("system-files", Hazards.Path(path)?.Kind);
+
+    // sfc and DISM put back files, not owners: for a permissions change the way back is undo.
+    [Theory]
+    [InlineData(@"C:\Windows\System32\drivers")]
+    [InlineData(@"D:\System Volume Information")]
+    public void ThePermissionsWayBackIsUndo(string path) =>
+        Assert.StartsWith("undo puts every item's owner and permissions back", Hazards.Path(path)!.WayBack, StringComparison.Ordinal);
+
+    [Fact]
+    public void TheCoreServiceWayBackDoesntPromiseUndoWorksWhenWindowsDoesnt() =>
+        Assert.Contains("Windows RE", Hazards.Service("RpcSs", "Disabled", "Automatic")!.WayBack, StringComparison.Ordinal);
+
     [Theory]
     [InlineData(@"HKCU:\Software\X\", @"HKCU\Software\X")]
     [InlineData(@"HKEY_LOCAL_MACHINE\SOFTWARE\\X", @"HKLM\SOFTWARE\X")]

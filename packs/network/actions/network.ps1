@@ -1,6 +1,6 @@
 # Network: the fixes suggested by the network diagnosis (jumpbag network diagnose).
-# These functions run in a ConstrainedLanguage runspace and may call only the commands their
-# action lists. Rollback functions receive the state their action captured as -Captured.
+# The engine imports the Windows network modules for the commands each action lists.
+# Rollback functions receive the state their action captured as -Captured.
 
 # ----- DNS -----
 
@@ -117,8 +117,8 @@ function Test-WinHttpBlobDirect {
 function GetWinHttpProxy {
     $connections = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections' -ErrorAction SilentlyContinue
     $blob = if ($connections) { $connections.WinHttpSettings } else { $null }
-    # The bytes as a list of numbers: pack scripts run in constrained language, where .NET calls such as
-    # [Convert]::ToBase64String are refused, but casts to and from byte arrays aren't.
+    # The bytes as a list of numbers, so the saved state is plain JSON the journal and undo compare exactly
+    # (casts to and from byte arrays keep it exact).
     return @{
         exists = $null -ne $blob
         settings = if ($null -ne $blob) { @($blob | ForEach-Object { [int] $_ }) } else { @() }

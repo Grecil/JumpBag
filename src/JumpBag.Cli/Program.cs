@@ -354,12 +354,13 @@ internal static class Cli
         {
             var report = PackValidator.Validate(dir);
 
-            // The engine's script inspection too (syntax and missing functions),
-            // so these show up in CI and not only when an action is planned.
+            // The engine's script inspection too (syntax and missing functions), so these show up in CI and not
+            // only when an action is planned, and the authoring checks that only validation runs.
             if (!report.HasErrors && report.PackName is { } packName)
             {
                 var scriptIssues = JumpBag.Engine.ActionCatalog.LoadActions(report.PackDirectory, packName)
                     .SelectMany(action => JumpBag.Engine.TransactionEngine.StaticProblems(action)
+                        .Concat(JumpBag.Engine.TransactionEngine.AuthoringProblems(action))
                         .Select(problem => new ValidationIssue(Severity.Error, "script", action.ManifestPath, problem)))
                     .ToList();
                 if (scriptIssues.Count > 0)

@@ -64,3 +64,40 @@ public sealed class SecurityTests : IDisposable
         Assert.Null(other);
     }
 }
+
+/// <summary>
+/// An elevated run refuses files another account could change: that account would get administrator rights, and
+/// SYSTEM through the dead-man's switch task. You, Administrators and SYSTEM are trusted.
+/// </summary>
+public sealed class OtherWritersTests : IDisposable
+{
+    private readonly string folder = Path.Combine(Path.GetTempPath(), "jumpbag-otherwriters-tests", Guid.NewGuid().ToString("N"));
+
+    public OtherWritersTests() => Directory.CreateDirectory(folder);
+
+    public void Dispose() => Directory.Delete(folder, recursive: true);
+
+    [Fact]
+    public void YourOwnFolderIsFine() => Assert.Null(JumpBag.Core.Safety.OtherWriters.Check(folder));
+
+    [Fact]
+    public void AnotherAccountWithWriteAccessIsNamed()
+    {
+        // A made-up account from this PC's domain: a specific other user, not a group.
+        var other = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1111111111-2222222222-3333333333-1999");
+        var file = Path.Combine(folder, "jumpbag.dll");
+        File.WriteAllText(file, "x");
+        var info = new FileInfo(file);
+        var security = info.GetAccessControl();
+        security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(other, System.Security.AccessControl.FileSystemRights.Modify, System.Security.AccessControl.AccessControlType.Allow));
+        info.SetAccessControl(security);
+
+        var why = JumpBag.Core.Safety.OtherWriters.Check(folder);
+
+        Assert.NotNull(why);
+        Assert.Contains(other.Value, why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFolderThatDoesntExistYetIsFine() => Assert.Null(JumpBag.Core.Safety.OtherWriters.Check(Path.Combine(folder, "journal-not-created")));
+}

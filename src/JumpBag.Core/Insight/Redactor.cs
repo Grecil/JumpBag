@@ -58,7 +58,24 @@ public sealed partial class Redactor
         return OwnAddresses() is { } own ? own.Replace(text, AddressToken) : text;
     }
 
-    /// <summary>Replaces every string value in a JSON tree in place.</summary>
+    /// <summary>
+    /// Properties whose whole value identifies this PC, its network or its owner, whatever it looks like: serial
+    /// numbers, Wi-Fi network names and access point addresses, adapter and Bluetooth addresses, account emails.
+    /// </summary>
+    private static readonly Dictionary<string, string> MaskedProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["serialNumber"] = "<serial>",
+        ["uuid"] = "<serial>",
+        ["identifyingNumber"] = "<serial>",
+        ["ssid"] = "<network>",
+        ["networkName"] = "<network>",
+        ["bssid"] = AddressToken,
+        ["macAddress"] = AddressToken,
+        ["address"] = AddressToken,
+        ["email"] = EmailToken,
+    };
+
+    /// <summary>Replaces every string value in a JSON tree in place, and the whole value of the identifying properties.</summary>
     public void Apply(JsonNode? node)
     {
         switch (node)
@@ -67,7 +84,7 @@ public sealed partial class Redactor
                 foreach (var key in obj.Select(pair => pair.Key).ToList())
                 {
                     if (obj[key] is JsonValue value && value.TryGetValue<string>(out var text))
-                        obj[key] = Apply(text);
+                        obj[key] = MaskedProperties.TryGetValue(key, out var token) ? token : Apply(text);
                     else
                         Apply(obj[key]);
                 }

@@ -34,7 +34,6 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData(@"HKCU\Environment")]
     [InlineData(@"HKCU\Volatile Environment")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment")]
-    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList")]
     [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer")]
     public void ReadsKeysThatHoldPersonalData(string path)
     {
@@ -42,6 +41,18 @@ public sealed class QueryToolsTests : IDisposable
 
         Assert.Null(result.Error);
         Assert.NotNull(result.Key);
+    }
+
+    // The saved networks' key opens only for administrators: read when elevated, a clear note otherwise.
+    [Fact]
+    public void ReadsTheNetworkListWhenElevated()
+    {
+        var result = RegistryQuery.Read(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList", depth: 1);
+
+        if (Elevation.IsElevated())
+            Assert.Null(result.Error);
+        else
+            Assert.Contains("Run elevated", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]

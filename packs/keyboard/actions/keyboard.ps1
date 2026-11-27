@@ -1,4 +1,4 @@
-# Keyboard layouts. Reading the language list works in ConstrainedLanguage; changing it goes through the
+# Keyboard layouts. Reading the language list is plain PowerShell; changing it goes through the
 # engine's Edit-KeyboardLayout, which keeps the order of languages and never removes the last keyboard.
 
 function GetLayouts {

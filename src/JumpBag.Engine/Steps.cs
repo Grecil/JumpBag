@@ -119,7 +119,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
             {
                 "os_build_at_least" => OsBuildAtLeast(args),
                 "registry_key_exists" => RegistryKeyExists(Arg(args, "path")),
-                "registry_write_allowed" => RegistryWriteAllowed(Arg(args, "path"), OptionalArg(args, "name"), OptionalArg(args, "hive")),
+                "registry_write_allowed" => RegistryWriteAllowed(Arg(args, "path"), OptionalArg(args, "name"), OptionalArg(args, "hive"), OptionalArg(args, "value")),
                 "recycle_bin_empty" => RecycleBinEmpty(),
                 "hibernation_supported" => JumpBag.Core.Insight.PowerCollector.HibernationSupported() is { } supported && !supported
                     ? new CheckResult(false, "this PC can't hibernate (its firmware or the virtual machine doesn't offer it, or hibernation is already off)")
@@ -258,14 +258,14 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
     /// Refuses paths outside HKCU and HKLM, and (with hive) keys outside the hive an action is meant for. A hazard
     /// is noted, not refused: the plan named it and the person approved it.
     /// </summary>
-    private static CheckResult RegistryWriteAllowed(string path, string? name, string? hive)
+    private static CheckResult RegistryWriteAllowed(string path, string? name, string? hive, string? value)
     {
         if (JumpBag.Core.Safety.RegistryPaths.Normalize(path) is not { } normalized)
             return new CheckResult(false, $"'{path}' is not a supported registry path. Use HKCU:\\... or HKLM:\\...");
         if (hive is not null && !normalized.StartsWith(hive + "\\", StringComparison.OrdinalIgnoreCase))
             return new CheckResult(false, $"This action only writes under {hive}:\\, not {path}.");
 
-        return JumpBag.Core.Safety.Hazards.Registry(path, name) is { } hazard
+        return JumpBag.Core.Safety.Hazards.Registry(path, name, value) is { } hazard
             ? new CheckResult(true, $"approved hazard: {hazard.What}")
             : new CheckResult(true, $"{normalized} may be written");
     }

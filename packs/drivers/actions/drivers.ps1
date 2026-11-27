@@ -32,7 +32,7 @@ function Get-Packages {
                 Inf = "$($_.DriverName)"
                 Provider = "$($_.ProviderName)"
                 Version = $parts[$parts.Length - 1]
-                # A cast, not [Convert]: ConstrainedLanguage allows only core types' methods.
+                # A cast, not [Convert]: it reads the same either way.
                 Rank = [long] ("0x" + "$($_.Rank)")
                 Installed = "$($_.Status)" -like '*Installed*'
             }

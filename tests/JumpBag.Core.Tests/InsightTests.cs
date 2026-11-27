@@ -48,6 +48,22 @@ public class RedactorTests
         Assert.Equal(3, node["list"]![1]!.GetValue<int>());
     }
 
+    // For posting in public: identifiers are masked by what the property is, whatever the value looks like.
+    [Fact]
+    public void MasksSerialsNetworkNamesAndAddressesByProperty()
+    {
+        var node = JsonNode.Parse("""{"computer":{"serialNumber":"PF3ABCDE"},"connection":{"ssid":"Home 5G","bssid":"AA-BB-CC-DD-EE-FF"},"adapters":[{"macAddress":"11-22-33-44-55-66","name":"Wi-Fi"}],"networks":[{"networkName":"Home 5G"}]}""");
+
+        Redactor.Apply(node);
+
+        Assert.Equal("<serial>", node!["computer"]!["serialNumber"]!.GetValue<string>());
+        Assert.Equal("<network>", node["connection"]!["ssid"]!.GetValue<string>());
+        Assert.Equal(Redactor.AddressToken, node["connection"]!["bssid"]!.GetValue<string>());
+        Assert.Equal(Redactor.AddressToken, node["adapters"]![0]!["macAddress"]!.GetValue<string>());
+        Assert.Equal("Wi-Fi", node["adapters"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("<network>", node["networks"]![0]!["networkName"]!.GetValue<string>());
+    }
+
     // Device IDs carry Bluetooth addresses: the radio's own, and every paired device's.
     [Theory]
     [InlineData(@"SWD\RADIO\BLUETOOTH_0A1B2C3D4E5F", @"SWD\RADIO\BLUETOOTH_<address>")]
