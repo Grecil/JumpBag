@@ -8,8 +8,7 @@ namespace JumpBag.Engine;
 /// <summary>
 /// Set-ItemSecurity: writes an item's owner and permissions back exactly from a saved SDDL string, for undo.
 /// Owners from other PCs (accounts this PC can't name) can only be put back with the restore privilege,
-/// which administrators hold but tools like icacls don't use; this enables it for the call. System folders
-/// are refused.
+/// which administrators hold but tools like icacls don't use; this enables it for the call.
 /// </summary>
 [Cmdlet(VerbsCommon.Set, "ItemSecurity")]
 public sealed class ItemSecurityCommand : PSCmdlet
@@ -20,26 +19,8 @@ public sealed class ItemSecurityCommand : PSCmdlet
     [Parameter(Mandatory = true)]
     public string Sddl { get; set; } = "";
 
-    /// <summary>Folders whose permissions Windows depends on; never rewritten.</summary>
-    internal static bool IsProtected(string path)
-    {
-        var full = System.IO.Path.GetFullPath(path).TrimEnd('\\');
-        if (full.Length <= 3)
-            return true; // a drive root
-        string[] roots =
-        [
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        ];
-        return roots.Where(r => r.Length > 0).Any(r => full.Equals(r, StringComparison.OrdinalIgnoreCase) || full.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase));
-    }
-
     internal static void Apply(string path, string sddl)
     {
-        if (IsProtected(path))
-            throw new InvalidOperationException($"{path} is a system location; its permissions aren't changed.");
         var folder = Directory.Exists(path);
         if (!folder && !File.Exists(path))
             throw new InvalidOperationException($"{path} doesn't exist.");
@@ -60,7 +41,7 @@ public sealed class ItemSecurityCommand : PSCmdlet
 
 /// <summary>
 /// Get-ItemSecurity: an item's owner and permissions as SDDL, in the same form Set-ItemSecurity writes back
-/// (Get-Acl's Sddl property is empty in ConstrainedLanguage). With -CurrentUser, the signed-in user's SID.
+/// (owners from other PCs included). With -CurrentUser, the signed-in user's SID.
 /// </summary>
 [Cmdlet(VerbsCommon.Get, "ItemSecurity")]
 [OutputType(typeof(string))]

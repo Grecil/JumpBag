@@ -80,7 +80,7 @@ public sealed class ActionManifest
 
     /// <summary>
     /// Declarative registry tweak: the core saves, writes, verifies and restores these values itself,
-    /// refusing protected keys. Used instead of apply, capture, verify and rollback.
+    /// naming hazard keys in the plan. Used instead of apply, capture, verify and rollback.
     /// </summary>
     public List<RegistryWrite> SetRegistry { get; set; } = [];
 

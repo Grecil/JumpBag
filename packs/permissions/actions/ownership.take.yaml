@@ -1,12 +1,12 @@
 id: permissions.ownership.take
-version: 1.0.0
+version: 1.1.0
 title: Take ownership of a folder and give yourself access
 description: >-
   Makes your account the owner of a folder (and everything in it) or a file, and gives your account
   full control, which fixes "Access denied" on data from another PC, an old drive or an earlier
   Windows install. Every item's previous owner and permissions are saved first, and undo puts them
-  back exactly, including owners this PC no longer knows. Refused for Windows, Program Files and
-  ProgramData, drive roots, other people's profiles on this PC, and folders over 2,000 items.
+  back exactly, including owners this PC no longer knows. Windows, Program Files, ProgramData and other
+  accounts' profiles are hazards: the plan says so and asks first. Up to 2,000 items, so undo stays exact.
 
 tier: confirm
 elevation: required
@@ -22,6 +22,8 @@ params:
     required: true
 
 preconditions:
+  - path_change_allowed:
+      path: $path
   - script: permissions.ps1#CanTake
 
 capture:

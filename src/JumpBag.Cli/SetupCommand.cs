@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using JumpBag.Core;
-using JumpBag.Core.Safety;
 using JumpBag.Core.Setup;
 
 /// <summary>
@@ -14,10 +13,10 @@ internal static class SetupCommand
         Usage: jumpbag setup <client>... [--service]
                jumpbag setup --remove <client>... [--service]
           Clients: claude-code, claude-desktop, cursor, vscode, codex (or all: every one installed here).
-          --service  Also install (or update) the JumpBag service, so changes that need administrator rights
-                     are approved in a dialog at the desktop. Needs an elevated terminal.
+          --service  Also install (or update) the JumpBag watcher service, which turns event log events into
+                     explained findings as they happen. Needs an elevated terminal.
           --remove   Unregister from those clients; with --service, remove the service and its program
-                     folder. The journal stays as a record; undoing its admin changes needs --service again.
+                     folder.
         Run it from a normal terminal, from the folder the release was unzipped to. On a standard account,
         run 'jumpbag setup --service' elevated (it sets up only the service), then 'jumpbag setup <client>...'
         from a normal terminal.
@@ -379,15 +378,11 @@ internal static class SetupCommand
 
     private static bool InstallService(string source, TextWriter stdout, TextWriter stderr)
     {
-        var root = TrustedLocations.MachineRoot;
+        var root = MachineRoot;
         StopService();
         try
         {
-            stdout.WriteLine($"Installing the machine copy and the service to {root}");
-            var cli = Path.Combine(root, "cli");
-            Directory.CreateDirectory(cli);
-            File.Copy(Path.Combine(source, "jumpbag.exe"), Path.Combine(cli, "jumpbag.exe"), overwrite: true);
-            CopyFolder(Path.Combine(source, "runtimes"), Path.Combine(cli, "runtimes"));
+            stdout.WriteLine($"Installing the watcher service to {root}");
             ReplaceFolder(Path.Combine(source, "packs"), Path.Combine(root, "packs"));
             var serviceDir = Path.Combine(root, "service");
             Directory.CreateDirectory(serviceDir);
@@ -409,7 +404,7 @@ internal static class SetupCommand
         }
 
         var name = JumpBag.Core.Watcher.WatcherScan.ServiceName;
-        if (!JumpBag.Core.Service.ActionServiceClient.IsInstalled())
+        if (!ServiceInstalled())
         {
             var binPath = "\"" + Path.Combine(root, "service", "jumpbag-service.exe") + "\"";
             if (Sys("sc.exe", ["create", name, "binPath=", binPath, "start=", "delayed-auto", "DisplayName=", "JumpBag"]) != 0)
@@ -421,53 +416,50 @@ internal static class SetupCommand
             Sys("sc.exe", ["failure", name, "reset=", "86400", "actions=", "restart/60000/restart/60000//"]);
         }
 
-        Sys("sc.exe", ["description", name, "JumpBag: turns event log events into explained findings, and makes changes that need administrator rights once you approve each in a dialog at the desktop."]);
+        Sys("sc.exe", ["description", name, "JumpBag: turns event log events into explained findings as they happen. It only reads, and writes its findings."]);
         if (Sys("sc.exe", ["start", name]) != 0)
         {
             stderr.WriteLine("The JumpBag service was installed but didn't start; check it with Get-Service JumpBag.");
             return false;
         }
 
-        stdout.WriteLine("The JumpBag service is running. Changes that need administrator rights are approved in a dialog at the desktop.");
+        stdout.WriteLine("The JumpBag watcher service is running. jumpbag findings (or get_watcher_findings) shows what it notices.");
         return true;
     }
 
     private static bool RemoveService(TextWriter stdout, TextWriter stderr)
     {
-        // A dead-man's switch task runs the machine CLI and packs to finish or revert a change: removing them
-        // first would leave that change half-checked, with nothing to revert it.
-        var pending = JumpBag.Engine.DeadmanBackstop.Pending();
-        if (pending is null || pending.Count > 0)
-        {
-            stderr.WriteLine(pending is null
-                ? "Couldn't read the scheduled tasks to check for changes still in their dead-man's switch window. Nothing was removed."
-                : $"A change is still in its dead-man's switch window ({string.Join(", ", pending)}): its task needs the machine install to finish or revert it. Wait a few minutes (or check 'jumpbag journal'), then run this again. Nothing was removed.");
-            return false;
-        }
-
         StopService();
-        if (JumpBag.Core.Service.ActionServiceClient.IsInstalled())
+        if (ServiceInstalled())
             Sys("sc.exe", ["delete", JumpBag.Core.Watcher.WatcherScan.ServiceName]);
         try
         {
-            if (Directory.Exists(TrustedLocations.MachineRoot))
-                Directory.Delete(TrustedLocations.MachineRoot, recursive: true);
+            if (Directory.Exists(MachineRoot))
+                Directory.Delete(MachineRoot, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            stderr.WriteLine($"Couldn't remove {TrustedLocations.MachineRoot}: {ex.Message}");
+            stderr.WriteLine($"Couldn't remove {MachineRoot}: {ex.Message}");
             return false;
         }
 
-        stdout.WriteLine($"Removed the JumpBag service and {TrustedLocations.MachineRoot}. The journal in {Path.GetDirectoryName(TrustedLocations.MachineJournal)} is kept as a record; " +
-            "undoing the changes it lists needs the machine install back: run 'jumpbag setup --service' again first.");
+        stdout.WriteLine($"Removed the JumpBag service and {MachineRoot}.");
         return true;
+    }
+
+    /// <summary>%ProgramFiles%\JumpBag: the watcher service and the packs its rules come from.</summary>
+    private static string MachineRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "JumpBag");
+
+    private static bool ServiceInstalled()
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{JumpBag.Core.Watcher.WatcherScan.ServiceName}");
+        return key is not null;
     }
 
     /// <summary>Stops the service and waits up to 30 seconds. sc.exe's state number (1 = stopped) isn't translated.</summary>
     private static void StopService()
     {
-        if (!JumpBag.Core.Service.ActionServiceClient.IsInstalled())
+        if (!ServiceInstalled())
             return;
         var name = JumpBag.Core.Watcher.WatcherScan.ServiceName;
         Sys("sc.exe", ["stop", name]);

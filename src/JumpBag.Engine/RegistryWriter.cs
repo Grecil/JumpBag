@@ -1,23 +1,18 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using JumpBag.Core.Packs;
-using JumpBag.Core.Safety;
 using Microsoft.Win32;
 
 namespace JumpBag.Engine;
 
 /// <summary>
-/// Writes and restores the values of declarative registry tweaks (set_registry). Every write is checked
-/// against the protected list again, even though the validator already did, so a tweak can't reach a
-/// protected key by any route.
+/// Writes and restores the values of declarative registry tweaks (set_registry). Hazards among them were named in
+/// the plan and approved before the write.
 /// </summary>
 internal static class RegistryWriter
 {
-    public static void Write(RegistryWrite write, string actionId)
+    public static void Write(RegistryWrite write)
     {
-        if (ProtectedRegistry.Check(write.Path, write.Name, actionId) is { } refused)
-            throw new EngineException(refused);
-
         var (hive, subkey) = StepRunner.ParseRegistryPath(write.Path);
         using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
         using var key = root.CreateSubKey(subkey, writable: true);
@@ -26,14 +21,10 @@ internal static class RegistryWriter
     }
 
     /// <summary>Puts one value back the way registry_value captured it, removing a key the tweak created.</summary>
-    public static void Restore(JsonNode? args, JsonNode state, string? actionId = null)
+    public static void Restore(JsonNode? args, JsonNode state)
     {
         var path = args?["path"]?.ToString() ?? throw new EngineException("Saved state has no path.");
         var rawName = args["name"]?.ToString() ?? "";
-
-        // Saved state comes from the journal; it gets the same protected-key check as a write.
-        if (ProtectedRegistry.Check(path, rawName, actionId) is { } refused)
-            throw new EngineException(refused);
         var name = ValueName(rawName);
         var (hive, subkey) = StepRunner.ParseRegistryPath(path);
         using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);

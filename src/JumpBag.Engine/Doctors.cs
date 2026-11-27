@@ -79,9 +79,11 @@ public static class Doctors
         var cacheFailures = r.UpdateFailures.Where(f => CacheCodes.Contains(f.Code)).ToList();
         if (disabled.Count > 0)
         {
-            // Windows Update's services are protected: the agent doesn't change them.
+            // Turning a service back on to Windows' own start type isn't a hazard; "debloat" tools disable these.
             Check("Windows Update", "failed", $"Update service(s) disabled: {string.Join(", ", disabled)}.",
-                noFix: $"Set {string.Join(" and ", disabled)} back to Manual in services.msc (as administrator). \"Debloat\" tools disable them; the agent leaves Windows Update's services to you.");
+                [.. disabled.Select(name => new SuggestedFix("services.start-type.set",
+                    new Dictionary<string, string> { ["name"] = name, ["start_type"] = JumpBag.Core.Insight.RepairCollector.UpdateServiceDefaults.GetValueOrDefault(name, "Manual") },
+                    $"Turn {name} back on with Windows' own start type (undoable)."))]);
         }
         else if (cacheFailures.Count > 0)
         {

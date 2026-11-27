@@ -1,0 +1,129 @@
+using JumpBag.Core.Safety;
+using JumpBag.Engine;
+
+namespace JumpBag.Core.Tests;
+
+/// <summary>What counts as a hazard: script operations, registry locations and core services. Nothing here is refused.</summary>
+public class HazardsTests
+{
+    [Theory]
+    [InlineData("bcdedit /set {current} safeboot minimal", "boot")]
+    [InlineData("bcdedit.exe /set {current} testsigning on", "boot")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring $true", "security")]
+    [InlineData("Set-ItemProperty -Path $policy -Name DisableAntiSpyware -Value 1", "security")]
+    [InlineData("reg add HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Features /v TamperProtection /d 0", "security")]
+    [InlineData("Set-ItemProperty -Path $system -Name EnableLUA -Value 0", "security")]
+    [InlineData("netsh advfirewall set allprofiles state off", "security")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain,Public -Enabled False", "security")]
+    [InlineData("Remove-Item C:\\Windows\\System32\\drivers\\old.sys", "system-files")]
+    public void ScriptOperationsAreHazards(string command, string kind) =>
+        Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
+
+    [Theory]
+    [InlineData("bcdedit /enum")]
+    [InlineData("Get-MpPreference")]
+    [InlineData("Get-ItemProperty -Path $system -Name EnableLUA")]
+    [InlineData("Get-NetFirewallProfile")]
+    [InlineData("Remove-Item $env:TEMP\\agent-cache -Recurse")]
+    [InlineData("Invoke-Expression $code")] // running code from strings is just code now
+    [InlineData("Set-ExecutionPolicy Bypass -Scope LocalMachine")]
+    public void OrdinaryOperationsAreNot(string command) => Assert.Empty(Hazards.Script(command));
+
+    [Theory]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe", "Debugger", "sign-in")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "Shell", "sign-in")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", "security")]
+    [InlineData(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware", "security")]
+    [InlineData(@"HKLM:\SYSTEM\ControlSet001\Control\Session Manager", "BootExecute", "boot")]
+    [InlineData(@"HKCU:\Software\Classes\ms-settings\shell\open\command", null, "sign-in")]
+    [InlineData(@"HKLM:\SOFTWARE\JumpBag\Testing", "Disposable", "test-marker")]
+    public void RegistryHazards(string path, string? name, string kind)
+    {
+        var hazard = Hazards.Registry(path, name);
+
+        Assert.NotNull(hazard);
+        Assert.Equal(kind, hazard.Kind);
+        Assert.False(string.IsNullOrWhiteSpace(hazard.WayBack));
+    }
+
+    [Theory]
+    [InlineData(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideFileExt")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "AutoRestartShell")] // not one of the hazardous values
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "DisableCAD")]
+    public void OrdinaryRegistryWritesAreNot(string path, string name) => Assert.Null(Hazards.Registry(path, name));
+
+    [Theory]
+    [InlineData("Dhcp", "Manual", "Automatic", true)] // turned down
+    [InlineData("WinDefend", "Disabled", "Automatic", true)]
+    [InlineData("wuauserv", null, "Manual", true)] // changed without a start type
+    [InlineData("wuauserv", "Manual", "Disabled", false)] // turned back on
+    [InlineData("Dhcp", "Automatic", "Automatic", false)]
+    [InlineData("Fax", "Disabled", "Manual", false)] // not a core service
+    public void CoreServicesTurnedDownAreHazards(string service, string? startType, string? current, bool hazard)
+    {
+        var found = Hazards.Service(service, startType, current);
+
+        Assert.Equal(hazard, found is not null);
+        if (found is not null)
+            Assert.Equal("core-service", found.Kind);
+    }
+
+    [Theory]
+    [InlineData(@"HKCU:\Software\X\", @"HKCU\Software\X")]
+    [InlineData(@"HKEY_LOCAL_MACHINE\SOFTWARE\\X", @"HKLM\SOFTWARE\X")]
+    [InlineData(@"HKCR:\x", null)]
+    public void NormalizesRegistryPaths(string path, string? expected) => Assert.Equal(expected, RegistryPaths.Normalize(path));
+}
+
+/// <summary>Hazards found in parsed scripts: what a line-by-line text match would miss, and what it would wrongly flag.</summary>
+public sealed class ScriptHazardsTests : IDisposable
+{
+    private readonly string folder = Path.Combine(Path.GetTempPath(), "jumpbag-hazard-tests", Guid.NewGuid().ToString("N"));
+
+    public ScriptHazardsTests() => Directory.CreateDirectory(folder);
+
+    public void Dispose() => Directory.Delete(folder, recursive: true);
+
+    private List<Hazard> Find(string script)
+    {
+        var path = Path.Combine(folder, "probe.ps1");
+        File.WriteAllText(path, script);
+        return ScriptHazards.Find(path);
+    }
+
+    [Theory]
+    [InlineData("function F {\n    Set-MpPreference `\n        -DisableRealtimeMonitoring `\n        $true\n}", "Microsoft Defender")] // split with backticks
+    [InlineData("function F {\n    $p = @{ Path = 'HKLM:\\SOFTWARE\\x'; Name = 'EnableLUA'; Value = 0 }\n    Set-ItemProperty @p\n}", "User Account Control")] // splatted
+    [InlineData("function F { ri C:\\Windows\\System32\\drivers\\x.sys }", "System32")] // alias
+    [InlineData("function F { bcdedit.exe /set '{current}' safeboot minimal }", "boot configuration")]
+    [InlineData(@"function F { mi C:\Windows\System32\drivers\x.sys C:\x.sys }", "System32")] // moving it away deletes it
+    [InlineData(@"function F { Set-Content -Path C:\Windows\SysWOW64\x.dll -Value 0 }", "System32")] // overwriting
+    [InlineData("function F { icm { Set-MpPreference -DisableRealtimeMonitoring $true } }", "Microsoft Defender")] // inside Invoke-Command
+    [InlineData(@"function F { Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\x.exe' -Name Debugger -Value 'y' }", "Image File Execution Options")] // a literal hazard key
+    public void FindsHazardsInParsedCommands(string script, string expected)
+    {
+        var found = Find(script);
+
+        Assert.Contains(found, h => h.What.Contains(expected, StringComparison.Ordinal));
+        Assert.All(found, h => Assert.StartsWith("probe.ps1:", h.What, StringComparison.Ordinal)); // with its file and line
+    }
+
+    [Theory]
+    [InlineData("function F {\n    # bcdedit /set is a hazard\n    Write-Output 'Run bcdedit /set yourself'\n}")] // comment and string
+    [InlineData("function F { bcdedit /enum }")]
+    [InlineData("function F { Remove-Item -LiteralPath $env:TEMP\\agent-cache -Recurse }")]
+    [InlineData("function F { $w = $null; $w.DownloadString('https://example.com/x.ps1') | iex }")] // packs are code: not a hazard
+    public void LeavesOrdinaryScriptsAlone(string script) => Assert.Empty(Find(script));
+
+    [Fact]
+    public void ASplatMeansTheTableInItsOwnFunction()
+    {
+        // G's $p is harmless; F's $p is the one F splats. Resolving names across the whole script mixed them up.
+        var script = "function G {\n    $p = @{ Path = 'HKCU:\\Software\\Demo'; Name = 'Flag'; Value = 1 }\n    Set-ItemProperty @p\n}\n" +
+            "function F {\n    $p = @{ Path = 'HKLM:\\SOFTWARE\\x'; Name = 'EnableLUA'; Value = 0 }\n}";
+        Assert.Empty(Find(script));
+
+        var inherited = "$p = @{ Path = 'HKLM:\\SOFTWARE\\x'; Name = 'EnableLUA'; Value = 0 }\nfunction F { Set-ItemProperty @p }";
+        Assert.Contains(Find(inherited), h => h.What.Contains("User Account Control", StringComparison.Ordinal)); // a script-level table is visible inside
+    }
+}

@@ -1,7 +1,6 @@
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.Text;
-using JumpBag.Core.Safety;
 
 namespace JumpBag.Core.Insight;
 
@@ -27,13 +26,16 @@ public sealed record EventLogReport
     public List<string> Notes { get; init; } = [];
 }
 
-/// <summary>Reads any Windows event log with filters. Read-only. The Security log is refused: it records sign-ins and is personal.</summary>
+/// <summary>Reads any Windows event log with filters, the Security log included (it needs administrator rights). Read-only.</summary>
 public static class EventLogCollector
 {
     public const int MaxRead = 2000;
 
     /// <summary>Records looked at per query, so a broad search over a busy log stays quick.</summary>
     public const int MaxScan = 20000;
+
+    /// <summary>Characters kept of each event's message.</summary>
+    public const int MaxMessage = 2000;
 
     private static readonly string[] LevelNames = ["critical", "error", "warning", "information", "verbose"];
 
@@ -48,16 +50,12 @@ public static class EventLogCollector
         bool group = true)
     {
         var notes = new List<string>();
-        if (log.Equals("Security", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The Security log isn't read: it records who signed in and from where. Use Event Viewer if you need it.");
-
-        var resolved = ResolveLog(log) ?? throw new ArgumentException($"There's no event log named '{log}'. Common ones: System, Application, Setup, Microsoft-Windows-WLAN-AutoConfig/Operational.");
-        days = Math.Clamp(days, 1, 90);
-        max = Math.Clamp(max, 1, 200);
+        var resolved = ResolveLog(log) ?? throw new ArgumentException($"There's no event log named '{log}'. Common ones: System, Application, Security, Setup, Microsoft-Windows-WLAN-AutoConfig/Operational.");
+        days = Math.Clamp(days, 1, 365);
+        max = Math.Clamp(max, 1, 1000);
         var xpath = XPath(levels ?? ["critical", "error"], provider, ids, days);
 
         var read = new List<EventEntry>();
-        var kinds = new Dictionary<(string?, int, byte?), bool>();
         var matched = 0;
         var scanned = 0;
         try
@@ -74,7 +72,7 @@ public static class EventLogCollector
                         break;
                     }
 
-                    var message = Message(record, kinds);
+                    var message = Message(record);
                     if (contains is not null && (message is null || !message.Contains(contains, StringComparison.OrdinalIgnoreCase)))
                         continue;
                     matched++;
@@ -89,7 +87,7 @@ public static class EventLogCollector
         }
         catch (UnauthorizedAccessException)
         {
-            notes.Add($"Reading {resolved} needs administrator rights.");
+            notes.Add($"Reading {resolved} needs administrator rights. Run elevated.");
         }
 
         var report = new EventLogReport
@@ -161,13 +159,8 @@ public static class EventLogCollector
         _ => "unknown",
     };
 
-    private static string? Message(EventRecord record, Dictionary<(string?, int, byte?), bool> kinds)
+    private static string? Message(EventRecord record)
     {
-        // Wi-Fi and network sign-in events name networks and accounts: their text is never formatted, only rebuilt
-        // from the fields that don't.
-        if (NeverCollect.IsNetworkEventProvider(record.ProviderName))
-            return Describe(record.ProviderName, null, EventData(record) ?? []);
-
         string? text;
         try
         {
@@ -178,18 +171,7 @@ public static class EventLogCollector
             text = null;
         }
 
-        // The event's own data says which parts of its text are a Wi-Fi name, an address or a secret (DHCP writes
-        // the network's name, its hex and the adapter's address into the sentence). Every event of a kind (provider,
-        // ID, version) has the same fields, so a kind without such fields is parsed once, not for every record.
-        var kind = (record.ProviderName, record.Id, record.Version);
-        if (!string.IsNullOrWhiteSpace(text) && kinds.TryGetValue(kind, out var hides) && !hides)
-            return Describe(record.ProviderName, text, []);
-
-        var data = EventData(record);
-        if (data is null)
-            return null; // what to hide can't be known, so nothing is shown
-        kinds[kind] = data.Any(d => NeverCollect.IsHiddenEventValue(d.Name));
-        return Describe(record.ProviderName, text, data);
+        return Describe(text, string.IsNullOrWhiteSpace(text) ? EventData(record) ?? [] : []);
     }
 
     /// <summary>The event's named data fields (unnamed ones get their position); null when they can't be read.</summary>
@@ -208,33 +190,23 @@ public static class EventLogCollector
     }
 
     /// <summary>
-    /// What an event says, through the never-collect policy (see NeverCollect): a Wi-Fi or network sign-in
-    /// provider's event is rebuilt from its data without the fields that name a network, a device or an account;
-    /// any other message loses the values of its fields named like a Wi-Fi name, an address or a secret, wherever
-    /// they appear, and then labelled Wi-Fi names, hardware addresses and tokens. The 'contains' filter sees only
-    /// this text, so it can't be used to guess a hidden value.
+    /// What an event says: its formatted message, or, when the provider's message file is missing, its data fields
+    /// as name=value pairs. Shortened to <see cref="MaxMessage"/> characters with whitespace folded.
     /// </summary>
-    internal static string? Describe(string? provider, string? formatted, IReadOnlyList<(string Name, string Value)> data)
+    internal static string? Describe(string? formatted, IReadOnlyList<(string Name, string Value)> data)
     {
         string? text;
-        if (NeverCollect.IsNetworkEventProvider(provider))
+        if (!string.IsNullOrWhiteSpace(formatted))
         {
-            var fields = data.Where(d => !string.IsNullOrWhiteSpace(d.Value) && !NeverCollect.IsHiddenEventField(d.Name)).Select(d => $"{d.Name}={d.Value.Trim()}").ToList();
-            text = "(Wi-Fi network names, device addresses and sign-in accounts not shown) " + string.Join("; ", fields);
-            text = NeverCollect.RemoveValues(text, data.Where(d => NeverCollect.IsHiddenEventField(d.Name)).Select(d => d.Value));
-        }
-        else if (!string.IsNullOrWhiteSpace(formatted))
-        {
-            text = NeverCollect.RemoveValues(formatted, data.Where(d => NeverCollect.IsHiddenEventValue(d.Name)).Select(d => d.Value));
+            text = formatted;
         }
         else
         {
-            // Without the provider's message file, show the raw values instead of nothing.
-            var values = data.Where(d => !string.IsNullOrWhiteSpace(d.Value) && !NeverCollect.IsHiddenEventValue(d.Name)).Select(d => d.Value).ToList();
-            text = values.Count == 0 ? null : "(no message text) " + string.Join(" | ", values);
+            var fields = data.Where(d => !string.IsNullOrWhiteSpace(d.Value)).Select(d => $"{d.Name}={d.Value.Trim()}").ToList();
+            text = fields.Count == 0 ? null : "(no message text) " + string.Join("; ", fields);
         }
 
-        return text is null ? null : Shorten(NeverCollect.RedactMessage(text), 400);
+        return text is null ? null : Shorten(text, MaxMessage);
     }
 
     internal static string Shorten(string text, int length)

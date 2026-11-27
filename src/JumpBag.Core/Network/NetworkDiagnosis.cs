@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace JumpBag.Core.Network;
 
-/// <summary>A network adapter as the diagnosis sees it. Hardware addresses are not collected.</summary>
+/// <summary>A network adapter as the diagnosis sees it.</summary>
 public sealed record NetworkAdapter(
     string Name,
     string Description,
@@ -29,7 +29,8 @@ public sealed record NetworkAdapter(
     List<string> AutomaticDnsServers,
     string? DriverVersion,
     string? DriverDate,
-    bool Primary);
+    bool Primary,
+    string? MacAddress = null);
 
 /// <summary>Pings to the router; when none come back, whether it still answers ARP on the local network.</summary>
 public sealed record PingSummary(string Target, int Sent, int Received, double? AverageMs, double? MaxMs, bool? AnswersArp = null)
@@ -598,9 +599,9 @@ public static partial class NetworkDiagnoser
 
     private static List<NetworkAdapter> Adapters(List<string> notes)
     {
-        var wmi = Wmi.Query(@"root\StandardCimv2", "SELECT Name, InterfaceDescription, State, Virtual, DriverVersionString, DriverDate FROM MSFT_NetAdapter", notes, "Network adapters")
+        var wmi = Wmi.Query(@"root\StandardCimv2", "SELECT Name, InterfaceDescription, State, Virtual, DriverVersionString, DriverDate, MacAddress FROM MSFT_NetAdapter", notes, "Network adapters")
             .Select(a => (Name: Wmi.Str(a, "Name"), Description: Wmi.Str(a, "InterfaceDescription"), State: Wmi.Int(a, "State"), Virtual: Wmi.Bool(a, "Virtual"),
-                Driver: Wmi.Str(a, "DriverVersionString"), DriverDate: Wmi.Str(a, "DriverDate")))
+                Driver: Wmi.Str(a, "DriverVersionString"), DriverDate: Wmi.Str(a, "DriverDate"), Mac: Wmi.Str(a, "MacAddress")))
             .Where(a => a.Name is not null)
             .ToDictionary(a => a.Name!, StringComparer.OrdinalIgnoreCase);
 
@@ -636,14 +637,15 @@ public static partial class NetworkDiagnoser
                 AutomaticDnsServers: automaticDns,
                 DriverVersion: info.Driver,
                 DriverDate: info.DriverDate,
-                Primary: v4Properties is not null && v4Properties.Index == bestIndex && nic.OperationalStatus == OperationalStatus.Up));
+                Primary: v4Properties is not null && v4Properties.Index == bestIndex && nic.OperationalStatus == OperationalStatus.Up,
+                MacAddress: HardwareAddress.Format(nic.GetPhysicalAddress()) ?? info.Mac));
         }
 
         // Adapters turned off in Windows don't appear above.
         foreach (var off in wmi.Values.Where(a => a.State == 3 && result.All(r => !r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))))
         {
             result.Add(new NetworkAdapter(off.Name!, off.Description ?? "", Kind(NetworkInterfaceType.Unknown, off.Description ?? "", off.Virtual == true),
-                Enabled: false, Connected: false, null, null, [], false, false, [], [], [], [], off.Driver, off.DriverDate, Primary: false));
+                Enabled: false, Connected: false, null, null, [], false, false, [], [], [], [], off.Driver, off.DriverDate, Primary: false, MacAddress: off.Mac));
         }
 
         // Without a route to the internet, the first connected hardware adapter is the one to diagnose.
@@ -832,7 +834,7 @@ public static partial class NetworkDiagnoser
         catch (HttpRequestException ex)
         {
             var detail = ex.InnerException is SocketException socket ? socket.SocketErrorCode.ToString() : ex.HttpRequestError.ToString();
-            return new HttpCheck("failed", ProxySettings.Mask(detail), null);
+            return new HttpCheck("failed", detail, null);
         }
         catch (OperationCanceledException)
         {

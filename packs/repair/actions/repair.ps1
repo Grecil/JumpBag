@@ -1,7 +1,7 @@
 # Repair: DISM, SFC and the Windows Update download cache.
 # dism.exe and sfc.exe print in the display language, so only their exit codes are read.
-# The cache reset renames SoftwareDistribution and never touches System32 (catroot2), which the
-# Never list protects.
+# The cache reset renames SoftwareDistribution and never touches System32 (catroot2): changing
+# Windows' own files is a hazard this action doesn't need.
 
 function RestoreHealth {
     $output = @(dism.exe /Online /Cleanup-Image /RestoreHealth /NoRestart)

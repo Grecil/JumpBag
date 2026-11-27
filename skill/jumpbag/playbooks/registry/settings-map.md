@@ -73,7 +73,7 @@ Startup programs (the Run keys and `StartupApproved`): **use the startup pack**,
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR` | `AppCaptureEnabled` | DWord | 0 turns off Game Bar capture | Next game launch |
 | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers` | `HwSchMode` | DWord | Hardware-accelerated GPU scheduling: 2 on, 1 off. Needs GPU and driver support | Reboot |
 
-VBS and Memory Integrity (`...\Control\DeviceGuard`) are protected here. Memory Integrity has its own Confirm-tier actions in the compatibility pack, only for a driver or anti-cheat that won't load with it on (see the drivers playbook).
+VBS and Memory Integrity (`...\Control\DeviceGuard`) are hazard keys: the plan names them and asks first. Memory Integrity also has its own Confirm-tier actions in the compatibility pack.
 
 ## Developer settings
 
@@ -81,7 +81,7 @@ VBS and Memory Integrity (`...\Control\DeviceGuard`) are protected here. Memory 
 | --- | --- | --- | --- | --- |
 | `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem` | `LongPathsEnabled` | DWord | 1 allows paths longer than 260 characters for apps that opt in (Git, Node, Python) | New processes |
 | `HKCU\Environment` | any variable name | String or ExpandString | User environment variables | New processes |
-| `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` | any variable name | String or ExpandString | Machine environment variables (`windir`, `SystemRoot`, `ComSpec`, `PATHEXT` are protected) | New processes |
+| `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` | any variable name | String or ExpandString | Machine environment variables (`windir`, `SystemRoot`, `ComSpec`, `PATHEXT` are hazards: programs can stop starting) | New processes |
 
 For `Path`, read the whole current value, add to it, and write it back as the same type (usually ExpandString). Never replace it with a single folder.
 

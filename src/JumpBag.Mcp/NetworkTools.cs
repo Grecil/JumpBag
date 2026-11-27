@@ -22,7 +22,7 @@ public static class NetworkTools
         InsightJson.Serialize(NetworkBenchmarker.Run(speed_test));
 
     [McpServerTool(Name = "get_wifi_details", Title = "Wi-Fi details", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The Wi-Fi connection (signal, band, channel, standard, link rates, security), nearby access points per channel with congestion on yours and the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects and failed connections from the Wi-Fi event log with their reasons. Network names and hardware addresses are never collected. Scanning takes about 4 seconds; nearby networks need Windows' location setting for desktop apps.")]
+    [Description("The Wi-Fi connection (network name, access point address, signal, band, channel, standard, link rates, security), every nearby access point with its name, address and signal, access points per channel with congestion on yours and the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects and failed connections from the Wi-Fi event log with their reasons. Scanning takes about 4 seconds; nearby networks need Windows' location setting for desktop apps.")]
     public static string GetWifiDetails(
         [Description("Ask the adapter for a fresh scan of nearby networks first. Default true.")] bool scan = true,
         [Description("Days of connection history to summarize (1 to 30). Default 7.")] int days = 7) =>

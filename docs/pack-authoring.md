@@ -48,7 +48,7 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `elevation` | yes | `none` or `required` |
 | `reboot` | yes | `none`, `suggested` or `required` |
 | `touches` | yes | Areas changed: `apps`, `boot`, `caches`, `display`, `drivers`, `files`, `input`, `network`, `power`, `registry`, `scheduled-tasks`, `services`, `shell`, `updates`, `wsl` |
-| `commands` | yes | The only commands the scripts may run. The engine enforces this list |
+| `commands` | no | The commands the scripts run, shown in the plan. It documents; it doesn't limit. Windows modules for the cmdlets listed here are imported for the script |
 | `params` | no | Map of name to `type` (`bool`, `int`, `int[]`, `ip`, `ip[]`, `path`, `string`, `string[]`), `required`, `max`, `max_length` |
 | `preconditions` | no | Checks that must pass before anything runs |
 | `warnings` | no | Built-in warnings shown with the plan (and in the approval dialog) when they apply on this PC; they never stop the action |
@@ -72,11 +72,11 @@ For network changes: `dns_servers` captures the DNS servers fixed on an adapter 
 
 For WSL: `wsl_distro_exists` and `wsl_distro` take `name`; `windows_feature` (`name`) captures an optional feature's state through the DISM API and `windows_feature_is` (`name`, `state: on|off`) counts a change waiting for a restart as done. `.wslconfig` changes use the declarative `set_wsl_config` block (`key`, and `value` or nothing to remove the setting) with `applies: wsl-restart`; the core saves the file and restores it exactly.
 
-`wsl.exe` can't be listed in `commands`: like a shell, it can run anything (inside Linux). Scripts call the engine's `Invoke-WslManagement -Operation Shutdown|Terminate|SetDefault|Move|Unregister|Update [-Distro <name>] [-Location <folder>]` instead, listed in `commands` like any cmdlet.
+Scripts can call `wsl.exe` directly. For the common operations, the engine's `Invoke-WslManagement -Operation Shutdown|Terminate|SetDefault|Move|Unregister|Update [-Distro <name>] [-Location <folder>]` checks distro names and folders and passes arguments without a shell.
 
 PATH is edited with the engine's `Edit-PathVariable -Scope user|machine -Operation Dedupe|Remove|Add|Restore [-Entry <folder>] [-Position start|end] [-Test]`. Registry cmdlets would expand `%variables%` into the stored value; the cmdlet keeps them, never removes Windows' own folders, and `-Test` answers whether there's anything left to do (for verify steps). Capture the value with `registry_value` and restore it with `-Operation Restore -Value $Captured.value -Existed:$Captured.valueExists`.
 
-Scripts can call the cmdlets of Windows' DnsClient, NetTCPIP, NetAdapter and NetSecurity modules (for example `Set-DnsClientServerAddress` or `Get-NetFirewallRule`) when the action lists them in `commands`. Those modules can't load in ConstrainedLanguage, so the engine imports them from System32 by full path before running the pack script, which stays constrained.
+Scripts can call the cmdlets of Windows' DnsClient, NetTCPIP, NetAdapter and NetSecurity modules (for example `Set-DnsClientServerAddress` or `Get-NetFirewallRule`). The engine's PowerShell doesn't find Windows PowerShell modules by itself, so it imports the ones the action's `commands` need from System32 before running the script; a script can also `Import-Module` anything else.
 
 Use `$name` to refer to a parameter, for example `value: $value`. Inside a longer string, use `${name}`, for example `path: 'HKCU:\...\StartupApproved\${list}'`.
 
@@ -135,30 +135,29 @@ set_registry:
     value: '0'
 ```
 
-The core saves every value first, writes them, checks each one reads back, and on failure or `jumpbag undo` puts them back (removing keys the tweak created). Protected keys are refused when the pack is validated and again at every write. No `commands`, `apply`, `capture`, `verify` or `rollback` keys: the core does all of it. Values use the same formats as the registry pack (decimal numbers, `a,b` lists, `3,0,0` bytes, `(default)` for a key's default value). Quote numbers so YAML keeps them as text.
+The core saves every value first, writes them, checks each one reads back, and on failure or `jumpbag undo` puts them back (removing keys the tweak created). Values on the hazard list are named in the plan and need a yes before the write. No `commands`, `apply`, `capture`, `verify` or `rollback` keys: the core does all of it. Values use the same formats as the registry pack (decimal numbers, `a,b` lists, `3,0,0` bytes, `(default)` for a key's default value). Quote numbers so YAML keeps them as text.
 
 ## Script contract
 
 - `Apply` receives the action's parameters as named parameters.
 - `Rollback` receives `-Captured`: the saved state as a hashtable when the action has one `capture` entry, or a list of them in manifest order when it has several.
 - Scripts must not catch and hide errors. Let them throw; the engine rolls back. The engine runs with `$ErrorActionPreference = 'Stop'`.
-- Scripts may only call the commands listed in `commands` (aliases don't count: write `ForEach-Object`, not `%`), plus functions the script itself defines. Calling a command by a computed name (`& $name`) is refused.
-- Scripts run in PowerShell's ConstrainedLanguage mode: no arbitrary .NET calls, no `Add-Type`.
+- Scripts are ordinary PowerShell in full language mode: any command, .NET calls, `Add-Type`, modules. The `commands` list documents what they run.
 - Scripts are run as text, so `$PSScriptRoot` is empty. `$PackFolder` holds the pack's own folder, for data files the pack ships.
-- Nothing on the [Never list](SAFETY.md#the-never-list).
+- Hazards (see [SAFETY.md](SAFETY.md#hazards)) are fine: the engine finds them in the apply script and the plan names them. Make sure the way back works: capture what the hazard changes.
 
 ## How the engine runs an action
 
 `jumpbag run <action> name=value` runs these steps in order. `jumpbag plan` shows them without changing anything.
 
-1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script breaks the rules above, the action needs administrator rights the process doesn't have, or the action is `confirm` tier and wasn't approved. With the JumpBag service running, approval is a Yes in a Windows dialog at the desktop, and a non-elevated `jumpbag run` hands actions with `elevation: required` to the service, which asks and then runs them as SYSTEM. An action that works on the signed-in person's own profile, apps or WSL can't run as SYSTEM: declare `runs_as_user: true`, and it runs only from that person's elevated terminal. Without the service, approval is `--yes`.
+1. **Refuse early** if the pack fails validation, a parameter is missing or invalid, a script doesn't parse, or the action needs administrator rights the process doesn't have (run it from an elevated terminal). A Confirm-tier action, or one whose plan names a hazard, needs `--yes`: the person's approval, given in chat.
 2. **Preconditions.** If any fails, stop. Nothing has changed.
 3. **Capture** the current state. If that fails, stop. Nothing has changed.
-4. **Restore point** (Confirm tier only): the engine asks Windows for a System Restore point and records the result. It is skipped, never blocking, when the process isn't elevated, System Protection is off, or Windows' one-per-24-hours limit applies.
+4. **Restore point** (Confirm tier and hazards): the engine asks Windows for a System Restore point and records the result. It is skipped, never blocking, when the process isn't elevated, System Protection is off, or Windows' one-per-24-hours limit applies.
 5. **Journal** the entry (outcome `applying`) before touching anything, so an interrupted change can still be found and undone.
 6. **Apply.** If it throws, roll back.
 7. **Verify.** If any check fails, roll back.
-8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated from the machine install, a one-off SYSTEM scheduled task (`\JumpBag\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `jumpbag.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session.
+8. **Dead-man's switch** (if declared): wait `window_s`, then run the check up to 3 times. If it still fails, roll back. This uses only built-in code, so it works offline. For automatic checks run elevated, a one-off SYSTEM scheduled task (`\JumpBag\deadman-<entry>`) is registered before the wait and removed once the engine decides. If `jumpbag.exe` dies during the window (a closed terminal, a crash, a restart), the task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot: the same check, keeping the change if it passes and reverting it if not. Display checks that ask a person aren't backed this way, since they need that person's session.
 9. **Commit.**
 
 A rollback runs the pack's `Rollback`, then captures the state again and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`, and a safety stop blocks further Auto actions until someone checks the system and runs `jumpbag safety-stop clear`.
@@ -169,17 +168,17 @@ Undo refuses while a later change, still in effect, saved state covering the sam
 
 A script capture of many files can return `compare = 'by-path'` with an `items` list of objects that each have a `path`. Undo then counts as complete when every saved item that still exists is back as saved, so files deleted or created after the change don't fail it (the restore function should skip saved paths that no longer exist). The permissions pack does this.
 
-Undo also treats the journal as data: protected registry keys are refused, a declarative tweak restores only the values its manifest writes, and the action's `registry_write_allowed` and `service_change_allowed` preconditions run again on the saved parameters.
+Undo also checks the journal against the action: a declarative tweak restores only the values its manifest writes.
 
 Only one change runs at a time; a second `jumpbag run` waits for nothing and is refused while another is in progress. If the process dies mid-change (a crash, a power cut, a killed window), its entry is left at `applying`. The next `jumpbag run`, `jumpbag undo` or `jumpbag journal` marks it **interrupted**, and new changes are refused until a person either undoes it (`jumpbag undo <entry>`) or reviews it and keeps the state it left (`jumpbag journal resolve <entry>`).
 
 The journal is one JSON file per change in `%LOCALAPPDATA%\JumpBag\journal` (override with `--journal` or `JUMPBAG_JOURNAL`). `jumpbag journal` lists changes; `jumpbag journal <entry>` shows every step.
 
-Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (refuses the [protected registry list](SAFETY.md#protected-registry-keys); `hive: HKCU` also limits writes to one hive), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
+Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (names registry hazards; `hive: HKCU` also limits writes to one hive), `service_change_allowed` (names core services turned down), `path_change_allowed` (names system folders and other accounts' profiles), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
 
-The command check follows only the code an action can reach: top-level statements, its entry function, and the functions that one calls. Several actions can share one script file, each with its own `commands` list.
+Hazard detection follows only the code an action can reach: top-level statements, its apply function, and the functions that one calls. Several actions can share one script file.
 
-Any action that writes a registry path taken from a parameter must start with a `registry_write_allowed` precondition.
+An action that writes a registry path, a service or a file owner taken from a parameter should start with `registry_write_allowed`, `service_change_allowed` or `path_change_allowed`, so the plan can name a hazard before it runs.
 
 ## Tests
 
@@ -201,7 +200,7 @@ skip:
 
 `jumpbag pack validate` fails a pack whose reversible action needs parameters and has neither a case nor a skip. Each round trip ends passed, failed, or not applicable (the plan or a precondition says it can't run there, such as no GPU for GPU scheduling); only failures fail the run. Irreversible actions aren't round-tripped.
 
-`jumpbag pack roundtrip` refuses to run on a real PC: every path needs a virtual machine (the hardware model says so, which environment variables can't fake) and something only an administrator can set, since plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels). Within that, it runs in Windows Sandbox (its user and its container service), or in a virtual machine an administrator marked disposable: `HKLM\SOFTWARE\JumpBag\Testing`, `DisposableMachine` = 1 (DWORD). CI's workflow sets that marker on its GitHub-hosted runner; the registry pack can't write it, because `HKLM\SOFTWARE\JumpBag` is a protected key. A release build accepts only Windows Sandbox, so `Invoke-RoundTrips.ps1 -Release <zip>` can check the release programs before a tag; the HKLM marker isn't enough for it. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
+`jumpbag pack roundtrip` refuses to run on a real PC: every path needs a virtual machine (the hardware model says so, which environment variables can't fake) and something only an administrator can set, since plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels). Within that, it runs in Windows Sandbox (its user and its container service), or in a virtual machine an administrator marked disposable: `HKLM\SOFTWARE\JumpBag\Testing`, `DisposableMachine` = 1 (DWORD). CI's workflow sets that marker on its GitHub-hosted runner; writing it with the registry pack is a hazard (`test-marker`) that needs a yes. A release build accepts only Windows Sandbox, so `Invoke-RoundTrips.ps1 -Release <zip>` can check the release programs before a tag; the HKLM marker isn't enough for it. On your own PC, `tests/sandbox/Invoke-RoundTrips.ps1 [-Pack <name>] [-Action <id>]` runs it in a Windows Sandbox that closes by itself. Where the Sandbox enforces Smart App Control, which blocks the agent's unsigned code ("An Application Control policy has blocked this file"), add `-DisableAppControlInSandbox`: it turns Smart App Control off inside that Sandbox only, which is discarded when it closes.
 
 **Pester (for script packs).** Packs with scripts also keep Pester 5 tests in `tests/` for their helper functions: parsing, validation, the pieces that are hard to reach through a whole action.
 

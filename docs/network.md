@@ -91,9 +91,9 @@ Not automated: resetting the network stack (`netsh winsock reset`, `netsh int ip
 ## Testing
 
 - Unit tests cover the DNS packet format, proxy settings parsing, firewall port lists, the hosts file, Wi-Fi channel math and findings, the Packet Monitor parser, and every rung of the ladder with planted observations.
-- Pack tests run the network pack's read-only functions inside the engine's ConstrainedLanguage session, and check that pack scripts stay constrained after Windows' network modules load.
+- Pack tests run the network pack's read-only functions inside the engine's script session, with Windows' network modules and .NET calls in the same script.
 - `tests/vm/run-in-sandbox.ps1 -Test network-faults` plants four faults in Windows Sandbox, one at a time (DNS servers that don't answer, a fixed 169.254 address, a proxy that doesn't work, a firewall rule blocking web traffic), and checks that the diagnosis finds each one and that its suggested fix, run through the engine, makes the network work again.
 
 ## Privacy
 
-Wi-Fi network names and hardware (MAC) addresses are never collected: nearby networks are counted per channel, and "your network on another band" is worked out in memory. Proxy addresses have any user name and password masked. As with the other tools, user and computer names in the output are masked.
+The Wi-Fi tool returns network names (SSIDs), access point addresses (BSSIDs) and every nearby network; the network tools return adapters' MAC addresses, and proxy addresses with any user name and password in them. Nothing is masked.

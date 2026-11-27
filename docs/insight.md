@@ -62,7 +62,7 @@ All 38 tools are read-only. The network tools send test traffic and nothing else
 | `get_audio_devices` | Playback and recording devices, the defaults for apps and calls, formats and connections |
 | `get_camera` | Each camera and its state, the camera privacy switches, a policy turning cameras off, and which apps are using the camera now |
 | `get_bluetooth` | The adapter and driver, whether Bluetooth is on or blocked, airplane mode, the support service, paired devices' state |
-| `get_printers` | Printers, the default, stuck jobs (document names aren't collected), the spooler |
+| `get_printers` | Printers, the default, stuck jobs with each document and owner, the spooler |
 
 **Accounts, settings and developer setup**
 
@@ -90,10 +90,9 @@ To include them, start Claude Code, or run `jumpbag snapshot`, from a terminal o
 
 ## Privacy
 
-- Collected data stays on the PC. The MCP server only answers the agent that started it.
-- Before output, every string is masked: the profile path becomes `C:\Users\<user>`, `COMPUTER\user` becomes `<computer>\<user>`, the computer name becomes `<computer>`, and email addresses become `<email>`. The user name is only masked inside paths and `DOMAIN\user` forms, so words that happen to match it (such as the PC maker) stay readable.
-- Serial numbers, MAC addresses, Wi-Fi network names, environment variables and secrets are never collected. The query tools apply one shared policy, [`NeverCollect`](../src/JumpBag.Core/Safety/NeverCollect.cs), and tests plant a fake Wi-Fi name, API key, password and token and check none comes back.
-- `jumpbag snapshot --no-redact` turns masking off for local debugging.
+- JumpBag sends nothing anywhere itself. The MCP server only answers the client that started it.
+- Nothing is masked or left out: user and computer names, email addresses, serial numbers, MAC and Bluetooth addresses, Wi-Fi names, environment variables and process command lines come back as they are. Everything the tools return goes to the model client that called them.
+- `jumpbag snapshot --redact` masks user and computer names, emails and this PC's addresses, for output you want to post in public.
 
 ## Install for Claude Code
 

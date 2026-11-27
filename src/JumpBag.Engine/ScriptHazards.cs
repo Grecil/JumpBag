@@ -4,13 +4,13 @@ using JumpBag.Core.Safety;
 namespace JumpBag.Engine;
 
 /// <summary>
-/// The Never list applied to parsed commands rather than lines of text. Each command is rebuilt as its
-/// real name (aliases resolved) and its arguments, joined on one line however the script split them
-/// (backtick continuations), with splatted hashtables (@params) expanded back into "-Name value". The
-/// list's rules then run on that. Comments and strings that only mention a forbidden command no longer
-/// count, and .DownloadString(...) calls are caught as calls.
+/// Finds hazards in a pack script's parsed commands, not its lines of text. Each command is rebuilt as its real
+/// name (aliases resolved) and its arguments, joined on one line however the script split them (backtick
+/// continuations), with splatted hashtables (@params) expanded back into "-Name value". The hazard rules then run
+/// on that, so comments and strings that only mention an operation don't count, and literal registry paths are
+/// checked against the hazard list. Nothing is refused: the plan shows what was found and asks for approval.
 /// </summary>
-public static class NeverCheck
+public static class ScriptHazards
 {
     private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -24,52 +24,43 @@ public static class NeverCheck
         ["iex"] = "Invoke-Expression", ["icm"] = "Invoke-Command",
     };
 
-    /// <summary>
-    /// The commands each rule is about, so its words appearing in another command's string argument
-    /// (Write-Output 'never run bcdedit') don't count. A rule not listed here applies to every command.
-    /// </summary>
-    private static readonly Dictionary<string, string[]> RuleCommands = new(StringComparer.Ordinal)
+    /// <summary>The hazards in these commands of a script, each named with its file and line.</summary>
+    public static List<Hazard> Find(string file, IReadOnlyList<CommandAst> commands)
     {
-        ["boot-config"] = ["bcdedit"],
-        ["defender-disable"] = ["Set-MpPreference", "Set-ItemProperty", "New-ItemProperty", "reg"],
-        ["tamper-protection"] = ["Set-ItemProperty", "New-ItemProperty", "reg"],
-        ["uac-disable"] = ["Set-ItemProperty", "New-ItemProperty", "reg"],
-        ["firewall-disable"] = ["netsh", "Set-NetFirewallProfile"],
-        ["system-files-delete"] = ["Remove-Item", "Move-Item", "Rename-Item", "Set-Content", "Add-Content", "Clear-Content", "Out-File", "cmd"],
-        ["remote-code"] = ["Invoke-Expression"],
-        ["execution-policy"] = ["Set-ExecutionPolicy"],
-    };
+        var found = new List<Hazard>();
+        if (commands.Count == 0)
+            return found;
 
-    private static bool Concerns(NeverRule rule, string command)
-    {
-        var name = command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? command[..^4] : command;
-        return !RuleCommands.TryGetValue(rule.Id, out var commands) || commands.Contains(name, StringComparer.OrdinalIgnoreCase);
+        var splats = SplattedTables(Root(commands[0]));
+        foreach (var command in commands)
+        {
+            var line = command.Extent.StartLineNumber;
+            if (Normalize(command, splats) is { } text)
+            {
+                foreach (var hazard in Hazards.Script(text))
+                    found.Add(hazard with { What = $"{file}:{line}: {hazard.What}" });
+            }
+
+            if (ScriptHost.LiteralRegistryWrite(command) is { } write && Hazards.Registry(write.Path, write.Name) is { } registry)
+                found.Add(registry with { What = $"{file}:{line}: {registry.What}" });
+        }
+
+        return found;
     }
 
-    public static List<string> Problems(string scriptPath)
+    /// <summary>The hazards in a whole script file (every command, whichever function it is in).</summary>
+    public static List<Hazard> Find(string scriptPath)
     {
         var ast = Parser.ParseFile(scriptPath, out _, out _);
-        var file = Path.GetFileName(scriptPath);
-        var splats = SplattedTables(ast);
-        var problems = new List<string>();
+        var commands = ast.FindAll(node => node is CommandAst, searchNestedScriptBlocks: true).Cast<CommandAst>().ToList();
+        return Find(Path.GetFileName(scriptPath), commands);
+    }
 
-        foreach (CommandAst command in ast.FindAll(node => node is CommandAst, searchNestedScriptBlocks: true))
-        {
-            var text = Normalize(command, splats);
-            if (text is null)
-                continue; // a computed command name: refused separately
-            var name = text.Split(' ', 2)[0];
-            foreach (var rule in NeverList.Rules.Where(rule => Concerns(rule, name) && rule.Pattern.IsMatch(text)))
-                problems.Add($"{file}:{command.Extent.StartLineNumber}: uses an operation on the Never list: {rule.Description}.");
-        }
-
-        foreach (InvokeMemberExpressionAst call in ast.FindAll(node => node is InvokeMemberExpressionAst, searchNestedScriptBlocks: true))
-        {
-            if (call.Member is StringConstantExpressionAst { Value: var member } && member.StartsWith("DownloadString", StringComparison.OrdinalIgnoreCase))
-                problems.Add($"{file}:{call.Extent.StartLineNumber}: uses an operation on the Never list: {NeverList.Rules.First(r => r.Id == "remote-code").Description}.");
-        }
-
-        return problems;
+    private static Ast Root(Ast node)
+    {
+        while (node.Parent is not null)
+            node = node.Parent;
+        return node;
     }
 
     /// <summary>"Canonical-Name arg arg ..." on one line; null when the command name is computed.</summary>

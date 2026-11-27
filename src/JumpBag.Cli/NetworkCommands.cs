@@ -14,8 +14,7 @@ internal static class NetworkCommands
             return 2;
         }
 
-        var redact = !args.Contains("--no-redact");
-        var options = args.Skip(1).Where(a => a != "--no-redact").ToArray();
+        var options = args.Skip(1).ToArray();
         switch (args[0])
         {
             case "diagnose":
@@ -27,13 +26,13 @@ internal static class NetworkCommands
                 {
                     var text = new StringWriter();
                     NetworkDoctor.WriteReport(diagnosis, text);
-                    stdout.Write(redact ? Redactor.ForCurrentUser.Apply(text.ToString()) : text.ToString());
+                    stdout.Write(text.ToString());
                     foreach (var fix in diagnosis.Fixes)
                         stdout.WriteLine($"Fix: {fix.Command}");
                 }
                 else
                 {
-                    stdout.WriteLine(InsightJson.Serialize(diagnosis, redact));
+                    stdout.WriteLine(InsightJson.Serialize(diagnosis));
                 }
 
                 return 0;
@@ -85,7 +84,7 @@ internal static class NetworkCommands
                     ? "Measuring step by step (about a minute), including a download and upload test with Cloudflare."
                     : "Measuring step by step (about 30 seconds). Add --speed to also test speed and latency under load.");
                 var result = NetworkBenchmarker.Run(speed);
-                var json = InsightJson.Serialize(result, redact);
+                var json = InsightJson.Serialize(result);
                 if (save is not null)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(BenchmarkPath(save))!);
@@ -104,7 +103,7 @@ internal static class NetworkCommands
                         NetworkBenchmarker.WriteComparison(NetworkBenchmarker.Compare(before, result), writer);
                     }
 
-                    stdout.Write(redact ? Redactor.ForCurrentUser.Apply(writer.ToString()) : writer.ToString());
+                    stdout.Write(writer.ToString());
                 }
                 else
                 {
@@ -131,7 +130,7 @@ internal static class NetworkCommands
                         return Unknown(options[i], stderr);
                 }
 
-                stdout.WriteLine(InsightJson.Serialize(WifiCollector.Collect(scan, days), redact));
+                stdout.WriteLine(InsightJson.Serialize(WifiCollector.Collect(scan, days)));
                 return 0;
             }
 
@@ -146,7 +145,7 @@ internal static class NetworkCommands
                         return Unknown(options[i], stderr);
                 }
 
-                stdout.WriteLine(InsightJson.Serialize(ConnectionsCollector.Collect(top), redact));
+                stdout.WriteLine(InsightJson.Serialize(ConnectionsCollector.Collect(top)));
                 return 0;
             }
 
@@ -178,7 +177,7 @@ internal static class NetworkCommands
                 }
 
                 stderr.WriteLine($"Counting packets for {seconds} seconds. Reproduce the problem now.");
-                stdout.WriteLine(InsightJson.Serialize(PacketCounters.Capture(seconds), redact));
+                stdout.WriteLine(InsightJson.Serialize(PacketCounters.Capture(seconds)));
                 return 0;
             }
 

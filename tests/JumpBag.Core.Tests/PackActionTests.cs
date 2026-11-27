@@ -75,19 +75,23 @@ public sealed class PackActionTests : IDisposable
     [InlineData("wuauserv")]
     [InlineData("WinDefend")]
     [InlineData("appinfo")]
-    public void ServicesPackRefusesProtectedServices(string service)
+    public void TurningDownACoreServiceIsAHazardThatNeedsApproval(string service)
     {
         var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+        var parameters = new Dictionary<string, string> { ["name"] = service, ["start_type"] = "Disabled" };
 
-        var run = elevated.Run("services.start-type.set", new Dictionary<string, string> { ["name"] = service, ["start_type"] = "Disabled" }, Approved);
+        var plan = elevated.Plan("services.start-type.set", parameters);
+        Assert.True(plan.CanRun);
+        Assert.Contains(plan.Hazards, h => h.Kind == "core-service");
 
-        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
-        Assert.Contains("protected", run.Error);
+        // Never approved here: approving would disable a real service on the test machine.
+        var run = elevated.Run("services.start-type.set", parameters, new RunRequest());
+        Assert.Equal(Outcomes.Refused, run.Outcome);
         Assert.Empty(run.Captured);
     }
 
-    // A protected service may be turned further on (a "debloat" tool disabled Windows Update), never down or off.
+    // A core service turned further on (a "debloat" tool disabled Windows Update) is no hazard; down or off is.
     // These test the rule itself, as a table: running the action would change a real service on the test machine.
     public static TheoryData<string, string?, string?, bool> StartTypeChanges()
     {
@@ -96,22 +100,18 @@ public sealed class PackActionTests : IDisposable
         foreach (var service in new[] { "wuauserv", "Dhcp", "WlanSvc", "WinDefend" })
             foreach (var current in types)
                 foreach (var wanted in types)
-                    data.Add(service, wanted, current, wanted != "Disabled" && Array.IndexOf(types, wanted) >= Array.IndexOf(types, current));
-        data.Add("wuauserv", null, "Disabled", false); // no start type: any change is refused
-        data.Add("wuauserv", "Automatic", null, false); // current start type unknown
-        data.Add("Dhcp", "manual", "automatic", false); // case doesn't matter
-        data.Add("Fax", "Disabled", "Automatic", true); // not protected
+                    data.Add(service, wanted, current, !(wanted != "Disabled" && Array.IndexOf(types, wanted) >= Array.IndexOf(types, current)));
+        data.Add("wuauserv", null, "Disabled", true); // no start type
+        data.Add("wuauserv", "Automatic", null, true); // current start type unknown
+        data.Add("Dhcp", "manual", "automatic", true); // case doesn't matter
+        data.Add("Fax", "Disabled", "Automatic", false); // not a core service
         return data;
     }
 
     [Theory]
     [MemberData(nameof(StartTypeChanges))]
-    public void ProtectedServicesCanOnlyBeTurnedFurtherOn(string service, string? startType, string? current, bool allowed) =>
-        Assert.Equal(allowed, JumpBag.Core.Safety.ProtectedServices.Check(service, startType, current) is null);
-
-    [Fact]
-    public void DhcpFromAutomaticToManualIsRefused() =>
-        Assert.Contains("never down or off", JumpBag.Core.Safety.ProtectedServices.Check("Dhcp", "Manual", "Automatic"));
+    public void CoreServicesTurnedDownAreHazards(string service, string? startType, string? current, bool hazard) =>
+        Assert.Equal(hazard, Hazards.Service(service, startType, current) is not null);
 
     [Fact]
     public void TheDisabledUpdateServiceFindingNamesTheFix()
@@ -277,15 +277,28 @@ public sealed class PackActionTests : IDisposable
         Assert.Null(key);
     }
 
-    [Theory]
-    [InlineData(@"HKCU:\Software\Classes\exefile\shell\open\command", "")]
-    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA")]
-    public void RegistryRefusesProtectedOrWrongHiveKeys(string path, string name)
+    [Fact]
+    public void RegistryRefusesKeysOutsideItsHive()
     {
         var run = engine.Run("registry.user-value.set",
-            new Dictionary<string, string> { ["path"] = path, ["name"] = name, ["type"] = "String", ["value"] = "x" }, Approved);
+            new Dictionary<string, string> { ["path"] = @"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", ["name"] = "EnableLUA", ["type"] = "String", ["value"] = "x" }, Approved);
 
         Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
+        Assert.Empty(run.Captured);
+    }
+
+    [Fact]
+    public void ARegistryWriteToAHazardKeyIsNamedAndWaitsForApproval()
+    {
+        // How .exe files open for this user. Never approved here: it would stop programs from starting.
+        var parameters = new Dictionary<string, string> { ["path"] = @"HKCU:\Software\Classes\exefile\shell\open\command", ["name"] = "(default)", ["type"] = "String", ["value"] = "x" };
+
+        var plan = engine.Plan("registry.user-value.set", parameters);
+        Assert.True(plan.CanRun);
+        Assert.Contains(plan.Hazards, h => h.Kind == "sign-in");
+
+        var run = engine.Run("registry.user-value.set", parameters, new RunRequest());
+        Assert.Equal(Outcomes.Refused, run.Outcome);
         Assert.Empty(run.Captured);
     }
 
@@ -424,47 +437,5 @@ public sealed class PackActionTests : IDisposable
         var run = engine.Run("storage.recycle-bin.empty", new Dictionary<string, string>(), new RunRequest(Approved: false));
 
         Assert.Equal(Outcomes.Refused, run.Outcome);
-    }
-}
-
-public class ProtectedRegistryTests
-{
-    private const string MemoryIntegrity = @"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
-
-    [Fact]
-    public void OnlySanctionedActionsPassAProtectedRule()
-    {
-        Assert.Null(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "compatibility.memory-integrity.disable"));
-        Assert.NotNull(ProtectedRegistry.Check(MemoryIntegrity, "Enabled", "registry.machine-value.set"));
-        Assert.NotNull(ProtectedRegistry.Check(MemoryIntegrity, "Enabled"));
-    }
-
-    [Fact]
-    public void ASanctionedActionOnlyPassesItsOwnRule()
-    {
-        Assert.NotNull(ProtectedRegistry.Check(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware", "compatibility.memory-integrity.disable"));
-    }
-
-    [Theory]
-    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Lsa", "RunAsPPL")]
-    [InlineData(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware")]
-    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "Shell")]
-    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe", "Debugger")]
-    [InlineData(@"HKLM:\SYSTEM\ControlSet001\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile", "EnableFirewall")]
-    [InlineData(@"HKCU:\Software\Classes\ms-settings\shell\open\command", "DelegateExecute")]
-    [InlineData(@"HKU\S-1-5-18\Software", "x")]
-    public void RefusesProtectedLocations(string path, string name)
-    {
-        Assert.NotNull(ProtectedRegistry.Check(path, name));
-    }
-
-    [Theory]
-    [InlineData(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideFileExt")]
-    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "AutoRestartShell")]
-    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "VerboseStatus")]
-    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled")]
-    public void AllowsOrdinarySettings(string path, string name)
-    {
-        Assert.Null(ProtectedRegistry.Check(path, name));
     }
 }

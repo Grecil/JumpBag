@@ -28,7 +28,7 @@ public sealed record OsInfo(
     DateTime? LastBoot,
     double? UptimeHours);
 
-public sealed record ComputerInfo(string? Manufacturer, string? Model, string? SystemType, string? BiosVersion, DateTime? BiosDate);
+public sealed record ComputerInfo(string? Manufacturer, string? Model, string? SystemType, string? BiosVersion, DateTime? BiosDate, string? SerialNumber = null);
 
 public sealed record CpuInfo(string? Name, int? Cores, int? LogicalProcessors, int? MaxClockMhz, int? LoadPercent);
 
@@ -50,7 +50,8 @@ public sealed record NetworkAdapterInfo(
     long? SpeedMbps,
     List<string> Ipv4Addresses,
     List<string> Gateways,
-    List<string> DnsServers);
+    List<string> DnsServers,
+    string? MacAddress = null);
 
 public sealed record BatteryInfo(int? ChargePercent, string? Status);
 
@@ -109,17 +110,17 @@ public static partial class SystemCollector
     private static ComputerInfo? CollectComputer(List<string> notes)
     {
         var system = Wmi.Query(Wmi.Cimv2, "SELECT Manufacturer, Model, SystemType FROM Win32_ComputerSystem", notes, "Computer").FirstOrDefault();
-        var bios = Wmi.Query(Wmi.Cimv2, "SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS", notes, "BIOS").FirstOrDefault();
+        var bios = Wmi.Query(Wmi.Cimv2, "SELECT SMBIOSBIOSVersion, ReleaseDate, SerialNumber FROM Win32_BIOS", notes, "BIOS").FirstOrDefault();
         if (system is null && bios is null)
             return null;
 
-        // Serial numbers are deliberately not collected.
         return new ComputerInfo(
             system is null ? null : Wmi.Str(system, "Manufacturer"),
             system is null ? null : Wmi.Str(system, "Model"),
             system is null ? null : Wmi.Str(system, "SystemType"),
             bios is null ? null : Wmi.Str(bios, "SMBIOSBIOSVersion"),
-            bios is null ? null : Wmi.Date(bios, "ReleaseDate"));
+            bios is null ? null : Wmi.Date(bios, "ReleaseDate"),
+            bios is null ? null : Wmi.Str(bios, "SerialNumber"));
     }
 
     private static CpuInfo? CollectCpu(List<string> notes)
@@ -226,7 +227,6 @@ public static partial class SystemCollector
 
     private static List<NetworkAdapterInfo> CollectNetworkAdapters()
     {
-        // MAC addresses and Wi-Fi network names are deliberately not collected.
         return NetworkInterface.GetAllNetworkInterfaces()
             .Where(nic => nic.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel))
             .Where(nic => nic.OperationalStatus != OperationalStatus.NotPresent && !IsPseudoAdapter(nic))
@@ -241,7 +241,8 @@ public static partial class SystemCollector
                     nic.Speed > 0 ? nic.Speed / 1_000_000 : null,
                     ip.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork).Select(a => a.Address.ToString()).ToList(),
                     ip.GatewayAddresses.Select(g => g.Address.ToString()).Where(g => g != "0.0.0.0").ToList(),
-                    ip.DnsAddresses.Where(d => d.AddressFamily == AddressFamily.InterNetwork).Select(d => d.ToString()).ToList());
+                    ip.DnsAddresses.Where(d => d.AddressFamily == AddressFamily.InterNetwork).Select(d => d.ToString()).ToList(),
+                    HardwareAddress.Format(nic.GetPhysicalAddress()));
             })
             .OrderBy(nic => nic.Status == nameof(OperationalStatus.Up) ? 0 : 1)
             .ToList();

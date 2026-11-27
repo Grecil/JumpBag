@@ -42,8 +42,8 @@ public sealed class RoundTripTests
         Assert.NotNull(RoundTrip.WhyNotDisposable("WDAGUtilityAccount", () => true, () => false, () => false));
 
     [Fact]
-    public void TheMarkerIsAProtectedKey() =>
-        Assert.NotNull(JumpBag.Core.Safety.ProtectedRegistry.Check($@"HKLM\{RoundTrip.MarkerKey}", RoundTrip.MarkerValue));
+    public void WritingTheMarkerIsAHazard() =>
+        Assert.Equal("test-marker", JumpBag.Core.Safety.Hazards.Registry($@"HKLM\{RoundTrip.MarkerKey}", RoundTrip.MarkerValue)?.Kind);
 
     [Fact]
     public void FillsInPlaceholders()

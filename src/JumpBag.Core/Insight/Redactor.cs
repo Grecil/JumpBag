@@ -1,19 +1,22 @@
+using System.Globalization;
+using System.Net.NetworkInformation;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace JumpBag.Core.Insight;
 
 /// <summary>
-/// Masks personal details before anything leaves the machine or reaches the model:
-/// the user name and profile path, the computer name, and email addresses.
-/// Serial numbers, MAC addresses and Wi-Fi network names are never collected in the first place; as a last line,
-/// addresses inside longer strings (Bluetooth device IDs, this PC's adapters) are replaced here too.
+/// Masks personal details in output a person is about to post in public (jumpbag snapshot --redact): the user
+/// name and profile path, the computer name, email addresses and this PC's hardware addresses. Best effort, and
+/// opt-in: what the tools return to the agent is never masked.
 /// </summary>
 public sealed partial class Redactor
 {
     public const string UserToken = "<user>";
     public const string ComputerToken = "<computer>";
     public const string EmailToken = "<email>";
+    public const string AddressToken = "<address>";
 
     private readonly List<(Regex Pattern, string Replacement)> rules = [];
 
@@ -50,9 +53,9 @@ public sealed partial class Redactor
         foreach (var (pattern, replacement) in rules)
             text = pattern.Replace(text, replacement);
 
-        // Collectors leave hardware addresses out, but an address inside a longer string (a device ID, a GUID made
-        // from an adapter's address) can still reach a tool's output: this catches it for every tool.
-        return JumpBag.Core.Safety.NeverCollect.ScrubAddresses(text);
+        text = SeparatedAddress().Replace(text, AddressToken);
+        text = BluetoothDeviceAddress().Replace(text, AddressToken);
+        return OwnAddresses() is { } own ? own.Replace(text, AddressToken) : text;
     }
 
     /// <summary>Replaces every string value in a JSON tree in place.</summary>
@@ -97,6 +100,62 @@ public sealed partial class Redactor
         rules.Add((new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), replacement));
     }
 
+    private static Regex? ownAddresses;
+
+    /// <summary>This PC's adapter and Bluetooth radio addresses in any form (AA-BB-.., AA:BB:.., AABB..), read once.</summary>
+    private static Regex? OwnAddresses() => ownAddresses ??= AddressPattern(AdapterAddresses());
+
+    /// <summary>A pattern for these 6-byte addresses, with or without separators, never part of a longer hex run.</summary>
+    internal static Regex? AddressPattern(IEnumerable<byte[]> addresses)
+    {
+        var alternatives = addresses
+            .Where(a => a.Length == 6 && a.Any(b => b != 0) && a.Any(b => b != 0xFF))
+            .Select(a => string.Join("[:-]?", a.Select(b => b.ToString("X2", CultureInfo.InvariantCulture))))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return alternatives.Count == 0
+            ? null
+            : new Regex($"(?<![0-9A-Fa-f])({string.Join('|', alternatives)})(?![0-9A-Fa-f])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    private static List<byte[]> AdapterAddresses()
+    {
+        var addresses = new List<byte[]>();
+        try
+        {
+            addresses.AddRange(NetworkInterface.GetAllNetworkInterfaces().Select(n => n.GetPhysicalAddress().GetAddressBytes()));
+        }
+        catch (NetworkInformationException)
+        {
+            // no adapters to read
+        }
+
+        try
+        {
+            using var radios = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\SWD\RADIO");
+            foreach (var name in radios?.GetSubKeyNames() ?? [])
+            {
+                if (RadioName().Match(name) is { Success: true } match)
+                    addresses.Add(Convert.FromHexString(match.Groups[1].Value));
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            // no radios to read
+        }
+
+        return addresses;
+    }
+
     [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")]
     private static partial Regex EmailPattern();
+
+    [GeneratedRegex(@"\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex SeparatedAddress();
+
+    [GeneratedRegex(@"(?<=(BLUETOOTH_|\bDEV_|&0&|_REV&[0-9A-F]{4}_|\}_))[0-9A-F]{12}(?![0-9A-F])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BluetoothDeviceAddress();
+
+    [GeneratedRegex(@"^BLUETOOTH_([0-9A-F]{12})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RadioName();
 }

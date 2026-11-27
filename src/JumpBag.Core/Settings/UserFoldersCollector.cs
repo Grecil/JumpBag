@@ -8,7 +8,7 @@ namespace JumpBag.Core.Settings;
 /// <summary>Where one of the person's folders lives. Only counts are read, never file names.</summary>
 public sealed record UserFolder(string Name, string Path, string Location, bool Exists, int? Items);
 
-/// <summary>OneDrive as this PC has it. Account e-mail addresses are never read.</summary>
+/// <summary>OneDrive as this PC has it, with each account's kind and e-mail address.</summary>
 public sealed record OneDriveState(bool Installed, string? Edition, bool Running, List<string> Accounts, int SyncRoots)
 {
     /// <summary>Signed in and set up to sync: an account with a folder, and a sync root Windows knows.</summary>
@@ -131,7 +131,7 @@ public static class UserFoldersCollector
         }.Any(File.Exists);
         var store = StorePackages.Read(notes).Any(p => p.Name.Equals("Microsoft.OneDriveSync", StringComparison.OrdinalIgnoreCase));
 
-        // Personal, Business1, Business2...: the kind only. UserEmail and the like are never read.
+        // Personal, Business1, Business2...: the kind, with the account's e-mail address where OneDrive keeps it.
         var accounts = new List<string>();
         using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\OneDrive\Accounts"))
         {
@@ -139,7 +139,10 @@ public static class UserFoldersCollector
             {
                 using var account = key!.OpenSubKey(name);
                 if (account?.GetValue("UserFolder") is string { Length: > 0 })
-                    accounts.Add(name.StartsWith("Business", StringComparison.OrdinalIgnoreCase) ? "work or school" : "personal");
+                {
+                    var kind = name.StartsWith("Business", StringComparison.OrdinalIgnoreCase) ? "work or school" : "personal";
+                    accounts.Add(account.GetValue("UserEmail") is string { Length: > 0 } email ? $"{kind} ({email})" : kind);
+                }
             }
         }
 

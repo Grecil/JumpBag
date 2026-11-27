@@ -108,8 +108,6 @@ public sealed partial class WatchRule
         {
             if (!NamePattern().IsMatch(When.Log))
                 problems.Add("when.log is an event log name such as System or Application.");
-            if (When.Log.Equals("Security", StringComparison.OrdinalIgnoreCase))
-                problems.Add("The Security log isn't watched: it holds sign-in records and personal details.");
             if (When.Provider is { } provider && !NamePattern().IsMatch(provider))
                 problems.Add("when.provider is an event provider name such as Microsoft-Windows-Kernel-Power.");
             if (When.Ids.Count is 0 or > 20 || When.Ids.Any(id => id is < 0 or > 65535))

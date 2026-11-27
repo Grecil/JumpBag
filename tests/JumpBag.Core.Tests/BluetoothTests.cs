@@ -65,9 +65,9 @@ public sealed class BluetoothTests
     }
 
     [Theory]
-    [InlineData("Alex's AirPods Pro", "<name>'s AirPods Pro")]
-    [InlineData("Priya’s Galaxy Buds", "<name>’s Galaxy Buds")]
-    [InlineData("WH-1000XM4", "WH-1000XM4")]
-    [InlineData("Surface Keyboard", "Surface Keyboard")]
-    public void MasksTheOwnersName(string name, string expected) => Assert.Equal(expected, BluetoothCollector.MaskOwner(name));
+    [InlineData(@"BTHLE\DEV_A1B2C3D4E5F6\7&2D7A8E2B&0&A1B2C3D4E5F6", "A1-B2-C3-D4-E5-F6")]
+    [InlineData(@"BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\7&1A2B3C4D&0&00112233AABB_C00000000", "00-11-22-33-AA-BB")]
+    [InlineData(@"BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002046D_PID&B023\8&AB12&0&D1E2F3A4B5C6_C00000000", "D1-E2-F3-A4-B5-C6")]
+    [InlineData(@"USB\VID_8087&PID_0026\5&1A2B3C4D&0&10", null)]
+    public void ReadsTheDeviceAddressFromItsId(string id, string? expected) => Assert.Equal(expected, BluetoothCollector.DeviceAddress(id));
 }

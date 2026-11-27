@@ -218,63 +218,89 @@ public sealed class EngineTests : IDisposable
     }
 
     [Fact]
-    public void RefusesScriptsThatUseUnlistedCommands()
+    public void ScriptsMayRunCommandsTheyDontList()
     {
-        var (engine, _) = Setup(Manifest(commands: "commands: [Test-Path, New-Item, Set-ItemProperty, Out-Null]"), Script());
+        // commands documents what a script runs; it doesn't limit it.
+        var (engine, _) = Setup(Manifest(commands: "commands: [Set-ItemProperty]"), Script());
+
+        Assert.True(engine.Plan("test.flag.set", On).CanRun);
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+        Assert.Equal("on", FlagValue());
+    }
+
+    [Fact]
+    public void ScriptsRunInFullPowerShell()
+    {
+        var marker = Path.Combine(root, "dotnet.txt");
+        var (engine, _) = Setup(Manifest(), Script(apply: $"[System.IO.File]::WriteAllText('{marker}', 'ok'); $name = 'Get-Date'; & $name | Out-Null"));
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        Assert.Equal("ok", File.ReadAllText(marker));
+    }
+
+    [Fact]
+    public void AHazardIsNamedInThePlanAndNeedsApproval()
+    {
+        // Never executed (if ($false)), but a bcdedit edit in the apply script makes the change a boot hazard.
+        var (engine, _) = Setup(Manifest(), Script(apply: "if ($false) { bcdedit.exe /set '{current}' testsigning on }"));
 
         var plan = engine.Plan("test.flag.set", On);
+        Assert.True(plan.CanRun);
+        Assert.True(plan.NeedsApproval);
+        var hazard = Assert.Single(plan.Hazards);
+        Assert.Equal("boot", hazard.Kind);
+        Assert.Contains("BitLocker", hazard.ToString(), StringComparison.Ordinal);
 
-        Assert.False(plan.CanRun);
-        Assert.Contains(plan.Problems, p => p.Contains("Remove-Item", StringComparison.Ordinal));
         Assert.Equal(Outcomes.Refused, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
         Assert.False(KeyExists());
+
+        var approved = engine.Run("test.flag.set", On, new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, approved.Outcome);
+        Assert.Contains(approved.Steps, s => s.Phase == "hazard" && s.Name == "boot");
+        Assert.Contains(approved.Steps, s => s.Phase == "restore-point");
     }
 
     [Fact]
-    public void RefusesCommandsCalledByComputedName()
+    public void ScriptWritesToHazardKeysAreNamedNotRefused()
     {
-        var (engine, _) = Setup(Manifest(), Script(apply: "$command = 'Remove-Item'; & $command -Path 'x'"));
-
-        var plan = engine.Plan("test.flag.set", On);
-
-        Assert.Contains(plan.Problems, p => p.Contains("computed name", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void RefusesScriptsThatWriteProtectedKeysLiterally()
-    {
-        var hijack = @"Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe' -Name Debugger -Value 'x'";
+        var hijack = @"if ($false) { Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe' -Name Debugger -Value 'x' }";
         var (engine, _) = Setup(Manifest(), Script(apply: hijack));
 
         var plan = engine.Plan("test.flag.set", On);
 
-        Assert.Contains(plan.Problems, p => p.Contains("protected", StringComparison.Ordinal) && p.Contains("ifeo", StringComparison.Ordinal));
+        Assert.True(plan.CanRun);
+        Assert.Contains(plan.Hazards, h => h.Kind == "sign-in" && h.What.Contains("Image File Execution Options", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void ComputedRegistryWritesNeedTheGuardPrecondition()
+    public void PreconditionsNameRegistryAndServiceHazards()
+    {
+        var extra = """
+            preconditions:
+              - registry_write_allowed: { path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', name: EnableLUA }
+              - service_change_allowed: { name: Dhcp, start_type: Disabled }
+            """;
+        var (engine, _) = Setup(Manifest(extra: extra), Script());
+
+        var plan = engine.Plan("test.flag.set", On);
+
+        Assert.True(plan.CanRun);
+        Assert.Contains(plan.Hazards, h => h.Kind == "security" && h.What.Contains("User Account Control", StringComparison.Ordinal));
+        Assert.Contains(plan.Hazards, h => h.Kind == "core-service" && h.What.Contains("Dhcp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ComputedRegistryWritesRunWithoutAGuard()
     {
         var computed = Script().Replace(
             $"Set-ItemProperty -Path '{KeyPath}' -Name 'Flag' -Value $Value",
             $"$target = '{KeyPath}'; Set-ItemProperty -Path $target -Name 'Flag' -Value $Value",
             StringComparison.Ordinal);
-        var (unguarded, _) = Setup(Manifest(), computed);
-        Assert.Contains(unguarded.Plan("test.flag.set", On).Problems, p => p.Contains("computed at run time", StringComparison.Ordinal));
+        var (engine, _) = Setup(Manifest(), computed);
 
-        var guard = $"preconditions:\n  - registry_write_allowed:\n      path: '{KeyPath}'\n      name: Flag\n      hive: HKCU";
-        var (guarded, _) = Setup(Manifest(extra: guard), computed);
-        Assert.True(guarded.Plan("test.flag.set", On).CanRun);
-    }
-
-    [Fact]
-    public void ConstrainedLanguageBlocksDotNetCalls()
-    {
-        var (engine, _) = Setup(Manifest(), Script(apply: "[System.IO.File]::WriteAllText('x.txt', 'escaped')"));
-
-        var run = engine.Run("test.flag.set", On, new RunRequest());
-
-        Assert.Equal(Outcomes.RolledBack, run.Outcome);
-        Assert.False(KeyExists());
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
     }
 
     /// <summary>Simulates a crash after apply: the entry is left at "applying", as a killed process leaves it.</summary>
@@ -427,19 +453,19 @@ public sealed class EngineTests : IDisposable
             PlanWarnings.ReadUpdateManagement = before;
         }
     }
-    // A non-elevated plan for an admin action isn't blocked when the service will run it after a Yes at the
-    // desktop; one that must run as the user still is, since the service can't act as them.
+
+    // Admin actions run from an elevated terminal; there's no other route to administrator rights.
     [Theory]
-    [InlineData("", true)]
-    [InlineData("runs_as_user: true", false)]
-    public void APlanCountsOnTheServiceForAdminActions(string extra, bool canRun)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AdminActionsNeedAnElevatedTerminal(bool elevated)
     {
-        var manifest = Manifest(extra: extra).Replace("elevation: none", "elevation: required", StringComparison.Ordinal);
-        var (engine, _) = Setup(manifest, Script(), new EngineOptions { IsElevated = () => false, ServiceAvailable = true });
+        var manifest = Manifest().Replace("elevation: none", "elevation: required", StringComparison.Ordinal);
+        var (engine, _) = Setup(manifest, Script(), new EngineOptions { IsElevated = () => elevated });
 
         var plan = engine.Plan("test.flag.set", On);
 
-        Assert.Equal(canRun, plan.CanRun);
-        Assert.Equal(canRun, plan.Steps.Any(step => step.StartsWith("Approval: runs through the JumpBag service", StringComparison.Ordinal)));
+        Assert.Equal(elevated, plan.CanRun);
+        Assert.Equal(!elevated, plan.Problems.Any(p => p.Contains("elevated terminal", StringComparison.Ordinal)));
     }
 }

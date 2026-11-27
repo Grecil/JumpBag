@@ -3,8 +3,8 @@ version: 0.1.0
 title: Registry editing
 description: >-
   Set or delete any registry value safely. The old value and its type are saved first,
-  so every edit can be undone. Protected keys (security settings and malware hiding places)
-  are refused by the core before anything is touched. See the windows-registry skill.
+  so every edit can be undone. Hazard keys (security settings, sign-in, boot and malware hiding
+  places) are named in the plan and need a yes before anything is touched.
 maintainers:
   - project-maintainers
 min_windows_build: 19045

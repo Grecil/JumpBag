@@ -46,10 +46,10 @@ On 64-bit Windows, 32-bit programs reading `HKLM\SOFTWARE\...` are redirected to
 - On a work or school PC, Group Policy or Intune may rewrite policy keys at the next refresh (often every 90 minutes), undoing a manual edit. `gpresult /r` (read-only) shows whether policies are applied.
 - Some policies only work on certain editions. For example, `AllowTelemetry=0` is ignored on Home and Pro.
 
-## Permissions and protected keys
+## Permissions, hazard keys and TrustedInstaller
 
 - HKLM needs administrator rights (the `machine` actions declare this).
-- Some keys belong to **TrustedInstaller**, and even administrators can't write them. Don't take ownership: those keys are protected because changing them breaks servicing or security.
+- Some keys belong to **TrustedInstaller**, and even administrators can't write them until they take ownership. That works (`jumpbag` doesn't stop it), but save the key's permissions first (`Get-Acl | Export-Clixml`) so they can be put back: servicing and updates expect them.
 - Windows 11 also blocks writes to a few keys with a protection driver (UCPD), for example default-app choices and some taskbar settings. A write fails with "access denied" even as admin. Use Settings for these.
 - The registry pack refuses the project's own **protected list** before anything is touched: security settings (UAC, Defender, firewall, LSA, Secure Boot, BCD, VBS) and malware persistence points (Winlogon shell, Image File Execution Options, AppInit_DLLs, BootExecute, per-user handlers used for UAC bypasses). See `src/JumpBag.Core/Safety/ProtectedRegistry.cs`.
 

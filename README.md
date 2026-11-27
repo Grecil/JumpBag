@@ -1,8 +1,10 @@
 # JumpBag
 
-A Windows diagnostic MCP server and CLI for fixing broken machines without handing an AI agent an administrator shell.
+**Give your AI agent admin on Windows. Keep the undo.**
 
-JumpBag gives Claude Code, Codex, Cursor, or VS Code 38 read-only tools covering Windows internals—event logs, drivers, crash dumps, WSL, networking, power/sleep, audio, Group Policy, and permissions—and routes any system change through typed action packs that capture undo state first, verify the result, and ask you in a Windows desktop dialog before running as `SYSTEM`.
+JumpBag is an MCP server and CLI for people who run their own PC and would rather be warned than refused: developers, indie hackers, tinkerers. It gives Claude Code, Codex, Cursor or VS Code 38 diagnostic tools that name the cause, not just list data (event logs, drivers, crash dumps, WSL, networking, power and sleep, audio, Group Policy, permissions), plus raw registry, WMI and event log queries for everything else. Nothing is masked. Changes run as transactions that save what they change, verify the result and undo with one command. Risky ones are named in the plan and wait for your yes; nothing is refused.
+
+Not for handing to someone who'd click yes on anything.
 
 ## Install
 
@@ -16,13 +18,15 @@ cd jumpbag
 powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
 ```
 
-To install the background service (required for desktop approval dialogs without running your terminal elevated), run from an elevated prompt:
+Restart Claude Code and try `"why is my PC slow?"` or `"what changed since last week?"`.
+
+**Admin rights:** start Claude Code (or your terminal) with Run as administrator. The tools then read the Security log and admin-only keys, and actions that need administrator rights run. There's no per-change dialog: your client's permission prompts and JumpBag's hazard approvals are the checks.
+
+**Optional watcher service**, which notices problems as they happen (from an elevated prompt):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service
 ```
-
-Restart Claude Code and try `"why is my PC slow?"` or `"what changed since last week?"`.
 
 ### Release zips (upcoming)
 
@@ -56,15 +60,15 @@ For a general health check, `get_checkup` runs core diagnostics together and sur
 | **Accounts, ACLs & policies** | `get_accounts`, `get_permissions`, `get_policies` | `accounts.*`, `permissions.ownership.take` |
 | **Developer setup** | `get_dev_environment`, `get_network_connections` | `dev.path.*`, `dev.long-paths.enable`, `dev.developer-mode.enable` |
 
-For anything outside the dedicated collectors, `query_event_log`, `query_registry`, and `query_cim` provide read-only, scoped queries (excluding `Security` logs and `SAM`/`SECURITY` hives). See [docs/insight.md](docs/insight.md) for the full tool reference.
+For anything outside the dedicated collectors, `query_event_log` (any log, Security included), `query_registry` (any hive the process can open) and `query_cim` (any namespace) read what's there, unmasked. The agent can also use its own shell freely. See [docs/insight.md](docs/insight.md) for the full tool reference.
 
-## Safety model
+## Nets, not fences
 
-- **Out-of-band confirmation:** With the service running, admin and Confirm-tier changes prompt via a `SYSTEM`-owned Windows dialog (`WTSSendMessage`) that the AI's terminal cannot click or spoof.
-- **Constrained pack execution:** Pack scripts only run commands declared in their manifest, are statically checked against a core Never list (parsed via PowerShell's AST), and execute in `ConstrainedLanguage` mode.
-- **Transactions & dead-man rollback:** Every reversible action captures prior state to a JSON journal (`jumpbag undo <id>` or `jumpbag undo --since <id>`), verifies post-conditions, and rolls back automatically on failure. Network and display changes arm a `SYSTEM` dead-man task that reverts the change if connectivity drops or you don't confirm. A failed rollback triggers a safety stop (`jumpbag safety-stop clear`).
-- **Irreversible actions:** Actions that cannot be undone (`storage.recycle-bin.empty`, `repair.dism-restorehealth`, `repair.sfc`, `wsl.update`, etc.) declare `irreversible: true` and require confirmation.
-- **Sandbox verification:** Reversible actions and 20 planted broken-PC scenarios are tested end-to-end inside Windows Sandbox. See [docs/SAFETY.md](docs/SAFETY.md) and [docs/scenarios.md](docs/scenarios.md).
+- **Transactions and undo:** every action saves what it will change to a JSON journal, verifies the result, and rolls back on its own if the check fails. `jumpbag undo <id>` puts a change back later; `jumpbag undo --since <id>` puts back that change and every later one. A failed rollback sets a safety stop (`jumpbag safety-stop clear`).
+- **Hazards, named and approved:** boot configuration, security protections (Defender, firewall, UAC, VBS), sign-in and malware hiding places (Winlogon, IFEO), core services and Windows' own files are hazards. The plan says what can go wrong and the way back, and the change waits for `--yes`. Nothing is refused for being risky.
+- **Dead-man's switch:** network and display changes revert on their own if the PC stops answering, even if the agent dies; elevated runs also arm a `SYSTEM` task for it.
+- **Full PowerShell packs:** pack scripts are ordinary PowerShell, no language restrictions; the engine reads them to find hazards before they run.
+- **Tested for real:** reversible actions and 20 planted broken-PC scenarios run end to end in Windows Sandbox. See [docs/SAFETY.md](docs/SAFETY.md), including the risks JumpBag accepts on purpose, and [docs/scenarios.md](docs/scenarios.md).
 
 ## Also included
 

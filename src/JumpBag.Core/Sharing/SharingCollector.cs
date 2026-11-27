@@ -3,8 +3,8 @@ using Microsoft.Win32;
 
 namespace JumpBag.Core.Sharing;
 
-/// <summary>A connected network's firewall profile. The network's name (often the Wi-Fi name) isn't collected.</summary>
-public sealed record NetworkProfile(string Adapter, string Category, string Internet);
+/// <summary>A connected network's firewall profile and its name (for Wi-Fi, usually the network's SSID).</summary>
+public sealed record NetworkProfile(string Adapter, string Category, string Internet, string? Name = null);
 
 /// <summary>A Windows firewall rule group (inbound) and the profiles its enabled rules cover.</summary>
 public sealed record FirewallGroup(string Name, int Rules, int Enabled, List<string> EnabledFor);
@@ -62,11 +62,12 @@ public static class SharingCollector
     {
         var notes = new List<string>();
 
-        var networks = Wmi.Query(StandardCimv2, "SELECT InterfaceAlias, NetworkCategory, IPv4Connectivity FROM MSFT_NetConnectionProfile", notes, "Network profiles")
+        var networks = Wmi.Query(StandardCimv2, "SELECT Name, InterfaceAlias, NetworkCategory, IPv4Connectivity FROM MSFT_NetConnectionProfile", notes, "Network profiles")
             .Select(p => new NetworkProfile(
                 Wmi.Str(p, "InterfaceAlias") ?? "",
                 Wmi.Int(p, "NetworkCategory") switch { 0 => "Public", 1 => "Private", 2 => "Domain", _ => "unknown" },
-                Wmi.Int(p, "IPv4Connectivity") switch { 4 => "internet", 3 => "local network only", 1 => "none", _ => "limited" }))
+                Wmi.Int(p, "IPv4Connectivity") switch { 4 => "internet", 3 => "local network only", 1 => "none", _ => "limited" },
+                Wmi.Str(p, "Name")))
             .ToList();
 
         var groups = new[] { ("File and Printer Sharing", FileSharingGroup), ("Network Discovery", DiscoveryGroup), ("Remote Desktop", RemoteDesktopGroup) }
@@ -176,7 +177,7 @@ public static class SharingCollector
             findings.Add("The Server service (LanmanServer) is disabled, so nothing on this PC can be shared, often after a tuning tool: services.start-type.set name=LanmanServer start_type=Automatic.");
 
         if (r.Smb.Smb1 == "on")
-            findings.Add("SMB1 is on. It's the protocol WannaCry spread through, and Windows turns it off by default. Very old NAS boxes and printers need it; update or replace them and turn SMB1 off. The agent never turns SMB1 on.");
+            findings.Add("SMB1 is on. It's the protocol WannaCry spread through, and Windows turns it off by default. Very old NAS boxes and printers need it; update or replace them and turn SMB1 off.");
         if (r.Smb.ClientRequiresSigning && !r.Smb.GuestLogonsAllowed)
             findings.Add("This PC requires SMB signing and refuses guest (no-password) logons, the Windows 11 24H2 defaults. NAS boxes and routers that share without a user name fail with \"You can't access this shared folder because your organization's security policies block unauthenticated guest access\" or 0x80070035. Best fix: give the share a user name and password on the NAS.");
 

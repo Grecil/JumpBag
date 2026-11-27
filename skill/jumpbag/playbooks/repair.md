@@ -9,7 +9,7 @@
   - `repair.dism-restorehealth` (Confirm): repairs the component store from Windows Update; verified by DISM's own health check.
   - `repair.sfc` (Confirm): `sfc /scannow`; verified from the CBS log.
   - `repair.wu-cache.reset` (Confirm, with undo): sets the Windows Update download cache aside and starts with an empty one.
-  Show `jumpbag plan <action>`, get a yes, then `jumpbag run <action>`: the user approves it in the dialog the JumpBag service opens (without the service: `--yes` from an elevated terminal). DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
+  Show `jumpbag plan <action>`, get a yes, then `jumpbag run <action> --yes` from an elevated terminal. DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
 - **Read-only checks run freely:** `/ScanHealth`, `/AnalyzeComponentStore`, `sfc /verifyonly`, `chkdsk C: /scan`, and reading logs.
 - `chkdsk /f` isn't in the pack yet: Confirm tier, run by the user from an elevated terminal.
 - **Never run `DISM /StartComponentCleanup /ResetBase`** unless the user explicitly wants it and understands it: it makes every installed update permanent (they can no longer be uninstalled).
@@ -25,7 +25,7 @@ SFC repairs system files *from* the component store; DISM repairs the component 
 4. **Repair system files:** `repair.sfc`.
 5. **Reboot,** then run `repair.sfc` once more. Some fixes only complete after a restart.
 
-**Updates keep failing:** read the error codes in `get_repair_status`. Download and "files missing" errors (0x80070002, 0x8007000D) call for `repair.wu-cache.reset`; component store errors (0x80073712, 0x800F081F) for DISM, then SFC; network errors for the network playbook. The cache reset keeps the old cache as `SoftwareDistribution.agent-backup` until it's deleted; it doesn't touch `catroot2`, which lives in System32 (Never list).
+**Updates keep failing:** read the error codes in `get_repair_status`. Download and "files missing" errors (0x80070002, 0x8007000D) call for `repair.wu-cache.reset`; component store errors (0x80073712, 0x800F081F) for DISM, then SFC; network errors for the network playbook. The cache reset keeps the old cache as `SoftwareDistribution.agent-backup` until it's deleted; it doesn't touch `catroot2`, which lives in System32 (changing it is a hazard this action doesn't need).
 
 ## Reading the results
 
@@ -77,4 +77,4 @@ An **in-place upgrade repair** reinstalls Windows while keeping apps and files: 
 
 ## Without the model: `jumpbag repair fix`
 
-When the person wants to repair Windows on their own, or later, tell them to run `jumpbag repair fix` in a terminal. It checks in the same order as this playbook (a pending restart first, then the component store, system files, and Windows Update), explains the first problem, shows the plan, and asks before each repair; Confirm-tier repairs need "yes" typed out, and with the JumpBag service installed they're approved in a dialog on the desktop as well. It stops with advice where no action applies (restart first, an in-place upgrade, Windows Update's services).
+When the person wants to repair Windows on their own, or later, tell them to run `jumpbag repair fix` in a terminal. It checks in the same order as this playbook (a pending restart first, then the component store, system files, and Windows Update), explains the first problem, shows the plan, and asks before each repair; Confirm-tier repairs need "yes" typed out. Run it from an elevated terminal. It stops with advice where no action applies (restart first, an in-place upgrade, Windows Update's services).

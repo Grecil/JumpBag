@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `get_displays` | `jumpbag displays` | Active displays (QueryDisplayConfig and EnumDisplaySettings): name, connection, resolution and native resolution, refresh rate and the rates available at this resolution, scaling, HDR support and state |
 | `get_audio_devices` | `jumpbag audio` | Playback and recording endpoints (MMDevice API) with state, the default device for apps, and the default for calls |
-| `get_printers` | `jumpbag printers` | Printers with status, the default and whether Windows manages it, queued and stuck jobs (document names aren't collected), the spooler |
+| `get_printers` | `jumpbag printers` | Printers with status, the default and whether Windows manages it, queued and stuck jobs with each document and owner, the spooler |
 
 ## Changes
 
@@ -16,7 +16,7 @@
 | `display.hdr.set` | Auto + undo | `set_display`: DisplayConfigSetDeviceInfo (advanced colour state) | `display_confirmed` |
 | `audio.default.set` | Auto + undo | `set_audio_default`: IPolicyConfig, as Sound settings does | Both defaults saved by device id |
 | `printers.default.set` | Auto + undo | Win32_Printer SetDefaultPrinter, and LegacyDefaultPrinterMode = 1 so it sticks | Previous default and setting saved |
-| `printers.queue.clear` | Confirm, irreversible | Remove-PrintJob, restarting the spooler for jobs stuck deleting | Spool files under System32 are never deleted directly (Never list) |
+| `printers.queue.clear` | Confirm, irreversible | Remove-PrintJob, restarting the spooler for jobs stuck deleting | Spool files under System32 are never deleted directly |
 
 `set_display` and `set_audio_default` are declarative blocks like `set_registry`: the core captures, applies, verifies and restores, so no pack script is involved.
 

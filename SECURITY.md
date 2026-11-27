@@ -1,20 +1,20 @@
 # Security policy
 
-This project runs an elevated service that changes Windows, so security and safety reports get priority.
+JumpBag gives an AI agent deep access to a Windows PC on purpose. The [accepted risks](docs/SAFETY.md#accepted-risks) (a hijacked agent can do what you can, tool output goes to your model provider, packs are code) are design choices, not vulnerabilities.
 
 ## Reporting
 
 Please do not open a public issue for a vulnerability. Use GitHub's private vulnerability reporting on this repository ("Security" tab, "Report a vulnerability").
 
-Include what you found, how to reproduce it, and what an attacker or a misbehaving model could achieve.
+Include what you found, how to reproduce it, and what it lets someone do.
 
 ## In scope
 
-- Any way to make the service run a command that is not a declared, policy-approved action.
-- Any way for text the model reads (web pages, files, logs) to approve or trigger a `confirm` action.
-- Bypasses of the Never list or the pack validator.
-- Rollback failures that leave a system worse off than before an action.
-- Private data (usernames, paths, serial numbers, network names) reaching the model or leaving the machine unmasked.
+- A hazard the plan doesn't name: a change that can stop Windows starting, lock out sign-in, turn off a protection or break Windows' own files, and runs without `--yes`.
+- Any way for text the model reads (web pages, files, logs) to approve a hazard or a Confirm-tier action on its own.
+- Rollback or undo failures that leave a system worse off than before an action.
+- A way for another program or account to get administrator rights through JumpBag that it didn't already have.
+- JumpBag sending data anywhere other than the client that called it.
 
 ## Supported versions
 

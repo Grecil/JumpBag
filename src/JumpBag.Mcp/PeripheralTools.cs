@@ -18,6 +18,6 @@ public static class PeripheralTools
     public static string GetAudioDevices() => InsightJson.Serialize(AudioCollector.Collect());
 
     [McpServerTool(Name = "get_printers", Title = "Printers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Printers with status, the default, whether Windows manages the default itself, queued and stuck jobs per printer (document names aren't collected), and the print spooler's state. Flags stuck jobs, printers set to work offline, a stopped spooler and no default printer.")]
+    [Description("Printers with status, the default, whether Windows manages the default itself, queued and stuck jobs per printer, each job's document and owner, and the print spooler's state. Flags stuck jobs, printers set to work offline, a stopped spooler and no default printer.")]
     public static string GetPrinters() => InsightJson.Serialize(PrinterCollector.Collect());
 }

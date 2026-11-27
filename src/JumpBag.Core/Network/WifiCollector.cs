@@ -3,10 +3,11 @@ using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Xml.Linq;
+using JumpBag.Core.Insight;
 
 namespace JumpBag.Core.Network;
 
-/// <summary>The current Wi-Fi connection. Network names and hardware addresses are never collected.</summary>
+/// <summary>The current Wi-Fi connection.</summary>
 public sealed record WifiLink(
     string Adapter,
     int SignalPercent,
@@ -20,10 +21,19 @@ public sealed record WifiLink(
 {
     /// <summary>The access point's channel width (20, 40, 80, 160 MHz), read from its beacon.</summary>
     public int? ChannelWidthMhz { get; init; }
+
+    /// <summary>The network's name (SSID).</summary>
+    public string? Ssid { get; init; }
+
+    /// <summary>The access point's address (BSSID).</summary>
+    public string? Bssid { get; init; }
 }
 
-/// <summary>Networks heard on one channel. Counted by access point; names are not collected.</summary>
+/// <summary>Access points heard on one channel.</summary>
 public sealed record ChannelLoad(string Band, int Channel, int AccessPoints, int StrongestRssiDbm, bool Yours);
+
+/// <summary>One access point heard nearby.</summary>
+public sealed record NearbyNetwork(string Ssid, string? Bssid, int RssiDbm, string? Band, int? Channel, int? ChannelWidthMhz, bool Yours);
 
 public sealed record ReasonCount(string Reason, int Count);
 
@@ -35,6 +45,9 @@ public sealed record WifiReport
     public bool? PowerSavingAllowed { get; init; }
     public int? NearbyAccessPoints { get; init; }
     public List<ChannelLoad> Channels { get; init; } = [];
+
+    /// <summary>Every access point heard, strongest first.</summary>
+    public List<NearbyNetwork> Nearby { get; init; } = [];
 
     /// <summary>Access points on channels that overlap yours (2.4 GHz) or share it (5 and 6 GHz), not counting your own network's.</summary>
     public int? CompetingAccessPoints { get; init; }
@@ -139,6 +152,10 @@ public static class WifiCollector
             PowerSavingAllowed = powerSaving,
             NearbyAccessPoints = nearby && networks.Count > 0 ? networks.Select(n => n.BssidKey).Distinct().Count() : null,
             Channels = channels,
+            Nearby = nearby
+                ? [.. networks.GroupBy(n => n.BssidKey).Select(g => g.MaxBy(n => n.RssiDbm)!).OrderByDescending(n => n.RssiDbm)
+                    .Select(n => new NearbyNetwork(SsidText(n.SsidKey), HardwareAddress.Format(Convert.FromHexString(n.BssidKey)), n.RssiDbm, Band(n.FrequencyMhz), Channel(n.FrequencyMhz), n.WidthMhz, n.SsidKey == ownSsid))]
+                : [],
             CompetingAccessPoints = competing,
             LeastCrowded24GhzChannel = nearby && networks.Count > 0 ? LeastCrowded24(networks.Where(n => n.SsidKey != ownSsid).ToList()) : null,
             FasterBandAvailable = fasterBand,
@@ -207,7 +224,11 @@ public static class WifiCollector
                 WlanNative.PhyName(phy),
                 Math.Round(receiveKbps / 1000d, 1),
                 Math.Round(transmitKbps / 1000d, 1),
-                secured ? WlanNative.AuthName(auth) : "Open (no password)");
+                secured ? WlanNative.AuthName(auth) : "Open (no password)")
+            {
+                Ssid = SsidText(ssid),
+                Bssid = HardwareAddress.Format(Convert.FromHexString(bssid)),
+            };
             return (link, ssid, bssid);
         }
         finally
@@ -269,6 +290,16 @@ public static class WifiCollector
         }
 
         return result;
+    }
+
+    /// <summary>An SSID's bytes (as hex) as text; most are UTF-8. Empty is a hidden network.</summary>
+    internal static string SsidText(string hex)
+    {
+        if (hex.Length == 0)
+            return "(hidden network)";
+        var bytes = Convert.FromHexString(hex);
+        var text = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false).GetString(bytes);
+        return text.Contains('�', StringComparison.Ordinal) ? $"hex:{hex}" : text;
     }
 
     // ----- channels -----

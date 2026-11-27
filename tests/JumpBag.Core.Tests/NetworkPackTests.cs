@@ -99,16 +99,16 @@ public sealed class NetworkPackTests : IDisposable
     }
 
     [Fact]
-    public void PackScriptsStayConstrainedAfterWindowsModulesLoad()
+    public void PackScriptsUseWindowsModulesAndDotNetTogether()
     {
         Directory.CreateDirectory(scratch);
         var script = Path.Combine(scratch, "probe.ps1");
         File.WriteAllText(script, "function Probe {\n    Get-NetIPInterface -ErrorAction SilentlyContinue | Out-Null\n    [System.IO.Path]::GetTempPath()\n}\n");
         using var session = new ScriptSession();
 
-        var error = Assert.Throws<ScriptFailedException>(() => session.Invoke(script, "Probe", new Dictionary<string, object?>(), ["Get-NetIPInterface", "Out-Null"]));
+        var result = session.Invoke(script, "Probe", new Dictionary<string, object?>(), ["Get-NetIPInterface", "Out-Null"]);
 
-        Assert.Contains("language mode", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Path.GetTempPath(), Assert.Single(result));
     }
 
     [Fact]

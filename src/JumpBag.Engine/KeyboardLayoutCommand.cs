@@ -9,7 +9,7 @@ namespace JumpBag.Engine;
 /// <summary>
 /// Edit-KeyboardLayout: adds or removes one keyboard layout in the user's language list, or puts a saved
 /// list back. Windows' International module does the writing (Set-WinUserLanguageList), but its list
-/// objects can't be changed from ConstrainedLanguage, so this cmdlet edits them. The order of languages
+/// objects are awkward to edit in place, so this cmdlet edits them. The order of languages
 /// is never changed (the first is the preferred display language), and the last keyboard of the first
 /// language, or the last keyboard overall, is never removed.
 /// </summary>

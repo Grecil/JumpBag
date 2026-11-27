@@ -3,7 +3,7 @@ version: 0.1.0
 title: Printers
 description: >-
   Clear a stuck print queue, and set the default printer with undo. Spool files under System32
-  are never deleted directly (Never list); jobs are removed through Windows' print cmdlets.
+  are never deleted directly; jobs are removed through Windows' print cmdlets.
 maintainers:
   - project-maintainers
 min_windows_build: 19045

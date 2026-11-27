@@ -42,12 +42,14 @@ public sealed class PermissionsTests : IDisposable
             .ToList();
 
     [Fact]
-    public void RefusesSystemLocations()
+    public void SystemLocationsAndOtherProfilesAreHazards()
     {
-        Assert.True(ItemSecurityCommand.IsProtected(@"C:\"));
-        Assert.True(ItemSecurityCommand.IsProtected(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32")));
-        Assert.True(ItemSecurityCommand.IsProtected(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)));
-        Assert.False(ItemSecurityCommand.IsProtected(Path.GetTempPath()));
+        Assert.Equal("system-files", JumpBag.Core.Safety.Hazards.Path(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32"))?.Kind);
+        Assert.Equal("system-files", JumpBag.Core.Safety.Hazards.Path(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))?.Kind);
+        var users = Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))!;
+        Assert.Equal("other-account", JumpBag.Core.Safety.Hazards.Path(Path.Combine(users, "someone-else-7c1e", "Documents"))?.Kind);
+        Assert.Null(JumpBag.Core.Safety.Hazards.Path(Path.Combine(users, "Public", "Documents")));
+        Assert.Null(JumpBag.Core.Safety.Hazards.Path(Path.GetTempPath()));
     }
 
     [Fact]
@@ -111,14 +113,19 @@ public sealed class PermissionsTests : IDisposable
     }
 
     [Fact]
-    public void RefusesSystemFoldersBeforeAnythingChanges()
+    public void ASystemFolderIsNamedAsAHazardAndWaitsForApproval()
     {
         var engine = new TransactionEngine(ActionCatalog.Load(Packs()), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+        var parameters = new Dictionary<string, string> { ["path"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") };
 
-        var run = engine.Run("permissions.ownership.take", new Dictionary<string, string> { ["path"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") }, new RunRequest { Approved = true });
+        var plan = engine.Plan("permissions.ownership.take", parameters);
+        Assert.True(plan.CanRun);
+        Assert.Contains(plan.Hazards, h => h.Kind == "system-files");
 
-        Assert.Equal(Outcomes.PreconditionFailed, run.Outcome);
-        Assert.True(run.Error!.Contains("system folder", StringComparison.Ordinal), run.Error);
+        // Never approved here: it would change the real folder's owner.
+        var run = engine.Run("permissions.ownership.take", parameters, new RunRequest());
+        Assert.Equal(Outcomes.Refused, run.Outcome);
+        Assert.Empty(run.Captured);
     }
 
     [Fact]

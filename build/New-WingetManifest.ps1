@@ -71,8 +71,8 @@ PackageName: JumpBag
 PackageUrl: https://github.com/$owner/$project
 License: Apache-2.0
 LicenseUrl: https://github.com/$owner/$project/blob/main/LICENSE
-ShortDescription: Let your AI agent fix Windows without giving it admin.
-Description: Read-only tools that explain why something on a Windows PC broke, and reversible changes that save an undo first. Changes that need administrator rights are approved in a Windows dialog the agent can't click. Run "jumpbag setup <client>" after installing to register it with Claude Code, Claude Desktop, Cursor, VS Code or Codex.
+ShortDescription: Give your AI agent admin on Windows. Keep the undo.
+Description: Diagnosis tools that explain why something on a Windows PC broke, with nothing masked, and reversible changes that save an undo first. Risky changes are named in the plan and wait for your yes. Run "jumpbag setup <client>" after installing to register it with Claude Code, Claude Desktop, Cursor, VS Code or Codex.
 Tags:
   - windows
   - diagnostics

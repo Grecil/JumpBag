@@ -1,12 +1,12 @@
 id: services.start-type.set
-version: 1.2.0
+version: 1.3.0
 title: Change how a service starts
 description: >-
   Sets a service to start automatically, automatically after a delay, manually (only when
-  something needs it), or not at all. The previous start type is saved for undo. Essential
-  and security services can only be turned further on than they are now (Disabled, then Manual, then AutomaticDelayed, then Automatic), for
-  example Windows Update after a "debloat" tool disabled it; changing them any other way is
-  refused. Takes effect at the next boot.
+  something needs it), or not at all. The previous start type is saved for undo. Turning an essential
+  or security service down or off (DHCP, Windows Update, Defender...) is a hazard: the plan names what
+  Windows loses and needs a yes. Turning one back on (Windows Update after a "debloat" tool) isn't.
+  Takes effect at the next boot.
 
 tier: confirm
 elevation: required

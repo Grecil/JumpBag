@@ -15,16 +15,9 @@
     Claude desktop app. Run it again to update; it only ever replaces its own earlier install.
     -SkipMcp leaves the MCP server alone.
 
-    -Service also installs (or updates) the JumpBag service. Its watcher turns event log events into explained
-    findings; its action server makes changes that need administrator rights once a person approves each in a
-    dialog at the desktop, so Claude Code needn't run elevated. It runs as LocalSystem, so it and the packs it reads go to Program Files, which
-    only administrators can change. Needs an elevated prompt. -RemoveService stops and removes it,
-    with its program folder and findings.
-
-    -Machine (elevated) also publishes the CLI and packs to %ProgramFiles%\JumpBag, for changes that need
-    administrator rights: an elevated jumpbag.exe refuses to run from, or load packs or a journal from,
-    folders a normal account can change. -Service includes it, and an elevated install keeps an
-    existing machine install current. -RemoveMachine removes it (the journal is kept for undo).
+    -Service also installs (or updates) the JumpBag watcher service, which turns event log events into explained
+    findings as they happen. It runs as LocalSystem from Program Files, with the packs its rules come from.
+    Needs an elevated prompt. -RemoveService stops and removes it, with its program folder and findings.
 
     This script is for development builds. Releases install with "jumpbag setup" from the unzipped release.
     Run it from a normal terminal: in a packaged app's terminal (the Claude desktop app's), new AppData
@@ -40,9 +33,7 @@ param(
     [switch] $Service,
     [switch] $RemoveService,
     [switch] $Tray,
-    [switch] $RemoveTray,
-    [switch] $Machine,
-    [switch] $RemoveMachine
+    [switch] $RemoveTray
 )
 
 $ErrorActionPreference = 'Stop'
@@ -185,29 +176,14 @@ function Test-Elevated {
 
 function Assert-Elevated {
     if (-not (Test-Elevated)) {
-        throw 'The machine install (CLI, packs and watcher service in Program Files) needs an elevated (administrator) prompt.'
+        throw 'The watcher service (in Program Files) needs an elevated (administrator) prompt.'
     }
 }
 
-# The machine install: the CLI and packs where only administrators can change them. Elevated runs
-# refuse anything else, because a normal account's programs could swap files in its own folders.
-function Install-MachineFiles {
-    $machineCli = Join-Path $serviceRoot 'cli'
-    Write-Host "Publishing the CLI for elevated use to $machineCli"
-    Invoke-Native { dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --output $machineCli --nologo --disable-build-servers } | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the machine CLI failed.' }
-
-    $machinePacks = Join-Path $serviceRoot 'packs'
-    Write-Host "Copying packs to $machinePacks"
-    if (Test-Path $machinePacks) { Remove-Item -LiteralPath $machinePacks -Recurse -Force }
-    Copy-Item -Path (Join-Path $repo 'packs') -Destination $machinePacks -Recurse
-    Protect-MachineFolder
-}
-
-# Files keep the owner of whatever process wrote them (a reused build server can run without admin
-# rights), and an owner can change a file's permissions. So the whole machine folder is given to
-# Administrators and reset to inherit Program Files' permissions, which only administrators can change.
-function Protect-MachineFolder {
+# The service runs as LocalSystem from Program Files and reads its rules from the packs beside it. Files keep the
+# owner of whatever process wrote them (a reused build server can run without admin rights), so the folder is given
+# to Administrators and reset to inherit Program Files' permissions, like any installed program.
+function Protect-ServiceFolder {
     Invoke-Native { icacls.exe $serviceRoot /setowner '*S-1-5-32-544' /T /C /Q } | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Couldn't give $serviceRoot to Administrators." }
     Invoke-Native { icacls.exe $serviceRoot /reset /T /C /Q } | Out-Null
@@ -223,26 +199,24 @@ function Stop-Watcher {
     return $existing
 }
 
-if ($RemoveService -or $RemoveMachine) {
+if ($RemoveService) {
     Assert-Elevated
-    # A dead-man's switch task finishes or reverts its change with the machine CLI and packs.
-    $pendingDeadman = @(Get-ScheduledTask -TaskPath '\JumpBag\' -ErrorAction SilentlyContinue | Where-Object TaskName -like 'deadman-*')
-    if ($RemoveMachine -and $pendingDeadman.Count -gt 0) {
-        throw "A change is still in its dead-man's switch window ($($pendingDeadman.TaskName -join ', ')): its task needs the machine install. Wait a few minutes, then run this again. Nothing was removed."
-    }
     if (Stop-Watcher) {
         Invoke-Native { sc.exe delete $serviceName } | Write-Host
     }
-    $remove = if ($RemoveMachine) { @($serviceRoot, $serviceFindings) } else { @((Join-Path $serviceRoot 'service'), $serviceFindings) }
-    foreach ($folder in $remove) {
+    foreach ($folder in @($serviceRoot, $serviceFindings)) {
         if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
     }
-    Write-Host ($(if ($RemoveMachine) { 'Removed the machine install (CLI, packs, watcher service and its findings). The journal in ProgramData\JumpBag\journal is kept as a record; undoing its changes needs the machine install back (-Machine).' } else { 'Removed the watcher service and its findings.' }))
+    Write-Host 'Removed the watcher service, its packs and its findings.'
 }
 elseif ($Service) {
     Assert-Elevated
     $existing = Stop-Watcher
-    Install-MachineFiles
+    $servicePacks = Join-Path $serviceRoot 'packs'
+    Write-Host "Copying packs to $servicePacks"
+    if (Test-Path $servicePacks) { Remove-Item -LiteralPath $servicePacks -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $serviceRoot | Out-Null
+    Copy-Item -Path (Join-Path $repo 'packs') -Destination $servicePacks -Recurse
     $serviceBin = Join-Path $serviceRoot 'service'
     Write-Host "Publishing the watcher service to $serviceBin"
     Invoke-Native { dotnet publish (Join-Path $repo 'src\JumpBag.Service') --configuration Release --output $serviceBin --nologo --disable-build-servers } | Write-Host
@@ -254,20 +228,11 @@ elseif ($Service) {
         if ($LASTEXITCODE -ne 0) { throw 'Creating the watcher service failed.' }
         Invoke-Native { sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000// } | Out-Null
     }
-    Invoke-Native { sc.exe description $serviceName 'JumpBag: turns event log events into explained findings, and makes changes that need administrator rights once you approve each in a dialog at the desktop.' } | Out-Null
+    Invoke-Native { sc.exe description $serviceName 'JumpBag: turns event log events into explained findings as they happen. It only reads, and writes its findings.' } | Out-Null
 
-    Protect-MachineFolder
+    Protect-ServiceFolder
     Start-Service -Name $serviceName
-    Write-Host "The JumpBag service is running. Findings: $serviceFindings (jumpbag findings shows them). Changes that need administrator rights are approved in a dialog at the desktop."
-}
-elseif ($Machine -or ((Test-Elevated) -and (Test-Path (Join-Path $serviceRoot 'cli')))) {
-    # -Machine, or an elevated run with a machine install already there: keep it current.
-    Assert-Elevated
-    $running = Get-Service -Name $serviceName -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running'
-    if ($running) { Stop-Watcher | Out-Null }
-    Install-MachineFiles
-    if ($running) { Start-Service -Name $serviceName }
-    Write-Host "Elevated changes run with $(Join-Path $serviceRoot 'cli\jumpbag.exe')."
+    Write-Host "The JumpBag watcher service is running. Findings: $serviceFindings (jumpbag findings shows them)."
 }
 
 $trayDir = Join-Path $InstallDir 'tray'

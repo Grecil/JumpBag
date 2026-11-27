@@ -67,13 +67,14 @@ public sealed class DoctorsTests
     }
 
     [Fact]
-    public void DisabledUpdateServicesAreLeftToThePerson()
+    public void DisabledUpdateServicesAreTurnedBackOnToWindowsOwnStartType()
     {
-        // Windows Update's services are protected: the agent explains, it doesn't change them.
-        var report = Doctors.Repair(Repair(services: new() { ["wuauserv"] = "Stopped, start Disabled" }));
+        var report = Doctors.Repair(Repair(services: new() { ["wuauserv"] = "Stopped, start Disabled", ["UsoSvc"] = "Stopped, start Disabled" }));
 
-        Assert.Empty(report.Fixes);
-        Assert.Contains("services.msc", report.Advice, StringComparison.Ordinal);
+        Assert.Equal(2, report.Fixes.Count);
+        Assert.All(report.Fixes, f => Assert.Equal("services.start-type.set", f.Action));
+        Assert.Contains(report.Fixes, f => f.Parameters["name"] == "wuauserv" && f.Parameters["start_type"] == "Manual");
+        Assert.Contains(report.Fixes, f => f.Parameters["name"] == "UsoSvc" && f.Parameters["start_type"] == "AutomaticDelayed");
     }
 
     [Fact]

@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 
 namespace JumpBag.Mcp;
 
-/// <summary>Read-only insight tools. Each returns JSON with personal details masked.</summary>
+/// <summary>Read-only insight tools. Each returns JSON with what it found, nothing masked.</summary>
 [McpServerToolType]
 public static class InsightTools
 {

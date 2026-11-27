@@ -468,7 +468,7 @@ public static class WslCollector
             if (v.RestartPending)
                 findings.Add("Virtualization features are on but the hypervisor isn't running yet: a restart is pending, and they start after it.");
             else if (v.HypervisorLaunchType is { } launch && launch.Equals("Off", StringComparison.OrdinalIgnoreCase))
-                findings.Add("The boot configuration turns the hypervisor off (hypervisorlaunchtype Off), so WSL 2 and Docker can't start. To turn it back on, run bcdedit /set hypervisorlaunchtype auto in an admin terminal and restart; the agent never edits boot configuration.");
+                findings.Add("The boot configuration turns the hypervisor off (hypervisorlaunchtype Off), so WSL 2 and Docker can't start. To turn it back on, run bcdedit /set hypervisorlaunchtype auto from an elevated terminal (a boot change: the agent says so and asks first) and restart.");
             else
                 findings.Add("Virtualization features are on but no hypervisor is running. The usual cause is the boot configuration (bcdedit /enum shows hypervisorlaunchtype; run this tool as administrator to check it).");
         }

@@ -10,7 +10,7 @@
   - `audio.default.set device="<name>" direction=playback|recording role=all|apps|calls`: Auto + undo.
   - `printers.default.set printer="<name>"`: Auto + undo; it also stops Windows from switching the default by itself.
   - `printers.queue.clear [printer="<name>"]`: Confirm, irreversible (the documents have to be printed again).
-- Use names exactly as the tools show them. Device and document names aren't collected beyond what the tools report.
+- Use names exactly as the tools show them.
 
 ## Displays
 
@@ -65,7 +65,7 @@ Apps can also choose their own device: Settings, System, Sound, Volume mixer. `g
 
 ## Bluetooth
 
-`get_bluetooth` shows the adapter, whether Bluetooth is on (as Quick Settings shows it), airplane mode, the support service, and paired devices with connection and battery. Personal names in device names are masked; addresses aren't collected.
+`get_bluetooth` shows the adapter, whether Bluetooth is on (as Quick Settings shows it), airplane mode, the support service, and paired devices with their names, addresses, connection and battery.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |

@@ -4,7 +4,7 @@
 
 ## Rules
 
-- **Look first:** `get_accounts`. It's read-only and shows local accounts (local or Microsoft, admin, password, last sign-in), sign-in settings, UAC and profiles. **Passwords and PINs are never read, set or reset by the agent.** Resetting them is always the user's own step.
+- **Look first:** `get_accounts`. It's read-only and shows local accounts (local or Microsoft, admin, password, last sign-in), sign-in settings, UAC and profiles. Passwords and PINs can't be read. A local account's password can be reset from an elevated shell (`net user <name> *`) when the user asks; a Microsoft account's goes through account.microsoft.com.
 - **Changes go through the accounts pack** (Confirm tier, undo):
   - `accounts.hello-only.disable`: turns off "only allow Windows Hello sign-in for Microsoft accounts", so the PIN can be removed and the password option comes back.
   - `accounts.admin.grant name="<account>"` and `accounts.admin.revoke name="<account>"`. Revoking is refused for the signed-in account and the last enabled admin. Built-in accounts aren't touched. Takes effect at that account's next sign-in.
@@ -43,5 +43,5 @@
 
 ## Profiles
 
-- **Temporary profile** ("You've been signed in with a temporary profile"): files saved there vanish at sign-out. Usually the profile's registry entry (`HKLM\...\ProfileList\<SID>` with a `.bak` twin) or a disk error. Steps: restart once; check the disk (repair playbook, chkdsk); if it persists, the fix is renaming the `.bak` entry in ProfileList. That key is protected from the agent, so guide the user through regedit, with a backup export first.
-- **Leftover folders** (`defaultuser0`, `defaultuser100000` from Setup, or deleted accounts): `get_accounts` lists profiles with no account. Copy out anything wanted, then remove them in System Properties, Advanced, User Profiles, Settings, Delete, which also removes the registry entry. Never delete a profile folder by hand.
+- **Temporary profile** ("You've been signed in with a temporary profile"): files saved there vanish at sign-out. Usually the profile's registry entry (`HKLM\...\ProfileList\<SID>` with a `.bak` twin) or a disk error. Steps: restart once; check the disk (repair playbook, chkdsk); if it persists, the fix is renaming the `.bak` entry in ProfileList. Export the key first (`reg export`), then rename it with the registry pack or `reg` from an elevated shell, after the user agrees.
+- **Leftover folders** (`defaultuser0`, `defaultuser100000` from Setup, or deleted accounts): `get_accounts` lists profiles with no account. Copy out anything wanted, then remove them in System Properties, Advanced, User Profiles, Settings, Delete, which also removes the registry entry. Deleting only the folder leaves its registry entry behind, which causes temporary profiles later.

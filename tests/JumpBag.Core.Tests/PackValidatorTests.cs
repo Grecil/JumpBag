@@ -106,11 +106,11 @@ public class PackValidatorTests
     [InlineData("cmd.exe")]
     [InlineData("Start-Process")]
     [InlineData("Invoke-Expression")]
-    public void ShellsAndScriptHostsAreRejected(string command)
+    public void ShellsAndScriptHostsAreAllowed(string command)
     {
         using var pack = WithAction(TempPack.ActionYaml.Replace("commands: [Set-ItemProperty]", $"commands: [Set-ItemProperty, {command}]"));
 
-        Assert.Contains("action.commands-shell", ErrorCodes(pack));
+        Assert.Empty(ErrorCodes(pack));
     }
 
     private const string TweakYaml = """
@@ -142,9 +142,9 @@ public class PackValidatorTests
     }
 
     [Theory]
-    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA", "action.set-registry-protected")]
     [InlineData(@"HKLM:\SOFTWARE\Example", "Flag", "action.elevation")]
-    public void DeclarativeTweak_RefusesProtectedKeysAndMissingElevation(string path, string name, string code)
+    [InlineData(@"HKCR:\Example", "Flag", "action.set-registry")]
+    public void DeclarativeTweak_RefusesMissingElevation(string path, string name, string code)
     {
         using var pack = WithTweak(TweakYaml.Replace(@"HKCU:\Software\Test", path).Replace("name: Flag", $"name: {name}"));
 
@@ -266,29 +266,11 @@ public class PackValidatorTests
         Assert.Contains("pack.tests", ErrorCodes(pack));
     }
 
+    // A hazard is named in the plan when the action runs; it isn't a validation error.
     [Fact]
-    public void ScriptUsingANeverOperation_IsAnError()
+    public void ScriptUsingAHazardousOperation_IsValid()
     {
         using var pack = TempPack.Valid().Write("actions/flag.ps1", TempPack.Script + "\nfunction Helper { bcdedit /set nx AlwaysOff }");
-
-        var report = PackValidator.Validate(pack.Dir);
-
-        var issue = Assert.Single(report.Issues, i => i.Code == "never.boot-config");
-        Assert.Equal(3, issue.Line);
-    }
-
-    [Fact]
-    public void CommentsAreIgnoredByTheNeverScan()
-    {
-        using var pack = TempPack.Valid().Write("actions/flag.ps1", TempPack.Script + "\n# Never call bcdedit from a pack.");
-
-        Assert.Empty(ErrorCodes(pack));
-    }
-
-    [Fact]
-    public void TestScriptsAreNotScannedForNeverOperations()
-    {
-        using var pack = TempPack.Valid().Write("tests/flag.Tests.ps1", "It 'never runs' { 'bcdedit /set' | Should -Not -BeNullOrEmpty }");
 
         Assert.Empty(ErrorCodes(pack));
     }

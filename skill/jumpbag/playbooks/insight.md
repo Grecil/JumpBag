@@ -8,9 +8,9 @@ The read-only tools from the `jumpbag` MCP server describe this PC and change no
 
 1. **Diagnose before changing.** Explain what the tools show first. Changes go through the topic's pack actions (the other playbooks name them), never ad-hoc commands that write the registry, services, files, apps or drivers.
 2. **When no action covers it, recommend.** Say what to change, why, and how big the effect is likely to be. If the user can do it safely in Windows settings or Task Manager, give the exact steps.
-3. **Never recommend weakening security** (turning off Defender, the firewall, UAC, Secure Boot or updates), even for performance.
+3. **Security is the user's call.** Don't suggest turning off Defender, the firewall, UAC, Secure Boot or updates as a first fix. When the user wants it (a benchmark, a game, a VM), say what it exposes and how to turn it back on, then help.
 4. **Use the tools, not guesses.** Prefer tool data over shell commands. If a tool can't answer, say so.
-5. **Respect masking.** `<user>`, `<computer>` and `<email>` are masked on purpose. Don't try to unmask them. Mention personal files (from the largest-files list) by size and type; name a file only when the user needs to find it.
+5. **Everything comes back as it is.** Names, paths, addresses and Wi-Fi networks aren't masked. Mention personal files (from the largest-files list) by size and type unless the user needs the name.
 
 ## Which tool answers what
 
@@ -53,7 +53,7 @@ Follow the matching playbook for the full method:
 
 - Every result has `notes`. Read them: they say what was missing and why. Most often it's "needs administrator rights".
 - If important data needs admin rights, tell the user once. They can get it by starting Claude Code from an elevated terminal (right-click Terminal, then "Run as administrator").
-- Changes that need admin rights go through the JumpBag service, approved in a dialog at the desktop, or run from an elevated terminal with `C:\Program Files\JumpBag\cli\jumpbag.exe` (SKILL.md, rules 3 and 4).
+- Changes that need admin rights need this client started elevated (SKILL.md, rule 5).
 - `partial: true` on disk results means the scan hit its time budget, so sizes are lower bounds. Call again with a larger `budget_seconds` (for example 90) if the answer depends on it.
 - Sizes come as bytes plus a readable `size`. Report them with units, rounded (for example "14.8 GB").
 

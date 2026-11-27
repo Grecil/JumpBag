@@ -6,7 +6,7 @@ File sharing between PCs and Remote Desktop have a read-only tool, `get_sharing_
 
 | Section | What it shows |
 | --- | --- |
-| `networks` | Each connected adapter's firewall profile (Public, Private, Domain) and connectivity. The network's name (often the Wi-Fi name) isn't collected |
+| `networks` | Each connected network's name (for Wi-Fi, its SSID), firewall profile (Public, Private, Domain) and connectivity |
 | `firewall` | The File and Printer Sharing, Network Discovery and Remote Desktop inbound rule groups: how many rules, how many are on, and for which profiles. Groups are matched by resource name (`@FirewallAPI.dll,-28502` and so on), so it works in any display language |
 | `services`, `shares`, `mappedDrives` | Server, Workstation, the discovery services and Remote Desktop's service; folders this PC shares (not the hidden admin shares); mapped drives |
 | `smb` | Whether this PC requires SMB signing and allows guest logons (why a NAS stops working on Windows 11 24H2), and SMB1 |
@@ -22,13 +22,13 @@ File sharing between PCs and Remote Desktop have a read-only tool, `get_sharing_
 | `sharing.rdp.enable` | Confirm | NLA kept on; firewall rules limited to Private and Domain (Windows ships them for every profile) |
 | `sharing.rdp.disable` | Auto + undo | Refused inside a Remote Desktop session |
 
-Every action saves each firewall rule's on/off state and profiles (sorted, so captures compare exactly) and the settings it changes. Undo puts them back. Because they touch the network, each has a 15-second safety net: if the router stops answering, the change is reverted. The NetConnection module (`Set-NetConnectionProfile`) joins the trusted Windows modules the engine imports for constrained scripts.
+Every action saves each firewall rule's on/off state and profiles (sorted, so captures compare exactly) and the settings it changes. Undo puts them back. Because they touch the network, each has a 15-second safety net: if the router stops answering, the change is reverted. The NetConnection module (`Set-NetConnectionProfile`) joins the Windows modules the engine imports for scripts.
 
 SMB1 is never turned on. Guest logons and SMB signing are explained, not changed: the skill steers to a user name and password on the NAS.
 
 Some Windows builds ship their File and Printer Sharing rules as single "Private, Public" rules, so turning them on as they are would open file sharing on Public networks too. Enabling narrows each rule to Private (discovery too), the check after the change names any rule that is off or open on Public, and `get_sharing_status` flags groups open on Public.
 
-Unit tests cover the findings and run the real capture functions in the constrained session against the machine's firewall (two reads must compare equal, which is what undo relies on).
+Unit tests cover the findings and run the real capture functions in the engine's script session against the machine's firewall (two reads must compare equal, which is what undo relies on).
 
 ## Accounts and sign-in
 

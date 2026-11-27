@@ -13,7 +13,6 @@ public static partial class PackValidator
     private const int MinDeadmanSeconds = 15;
     private const int MaxDeadmanSeconds = 600;
 
-    private static readonly string[] ScriptExtensions = [".ps1", ".psm1"];
 
     [GeneratedRegex(@"^[a-z][a-z0-9-]*$")]
     private static partial Regex PackNameRegex();
@@ -99,8 +98,6 @@ public static partial class PackValidator
         if (usesScripts)
             ValidateTestsExist(dir, issues);
 
-        ScanForNeverRules(dir, issues);
-
         return new ValidationReport(dir, pack.Name, actionFiles.Length, issues);
     }
 
@@ -160,7 +157,7 @@ public static partial class PackValidator
 
         // Tier, elevation, reboot
         if (action.Tier == "never")
-            issues.Add(Error("action.tier-never", file, "Packs cannot declare Never-tier actions. The Never list lives in the core (see docs/SAFETY.md)."));
+            issues.Add(Error("action.tier-never", file, "'never' isn't a tier: risky changes are hazards the engine names in the plan (see docs/SAFETY.md)."));
         else
             RequireOneOf(action.Tier, Vocabulary.Tiers, "action.tier", "tier", file, issues);
 
@@ -176,18 +173,12 @@ public static partial class PackValidator
         foreach (var area in action.Touches.Where(area => !Vocabulary.Areas.Contains(area)))
             issues.Add(Error("action.touches", file, $"Unknown area '{area}'. Known areas: {Join(Vocabulary.Areas)}."));
 
-        if (action.Commands.Count == 0 && !action.IsDeclarative)
-            issues.Add(Error("action.commands", file, "List the commands the action's scripts may run in commands. The engine allows only these."));
-
         if (action.Applies is { } applies && !Vocabulary.Applies.Contains(applies))
             issues.Add(Error("action.applies", file, $"applies '{applies}' must be one of: {Join(Vocabulary.Applies)}."));
 
+        // commands documents what the scripts run (the plan shows it); it doesn't limit them.
         foreach (var command in action.Commands.Where(command => !CommandRegex().IsMatch(command)))
             issues.Add(Error("action.commands", file, $"'{command}' is not a cmdlet name (Verb-Noun) or an .exe name."));
-
-        // A shell or script host would run arbitrary code outside the sandbox and its command list.
-        foreach (var command in action.Commands.Where(IsScriptHost))
-            issues.Add(Error("action.commands-shell", file, $"'{command}' runs arbitrary code outside the sandbox, so packs may not use it."));
 
         // Parameters
         foreach (var (name, spec) in action.Params)
@@ -310,12 +301,9 @@ public static partial class PackValidator
                 continue;
             }
 
-            var protectedReason = JumpBag.Core.Safety.ProtectedRegistry.Check(write.Path ?? "", write.Name);
-            if (JumpBag.Core.Safety.ProtectedRegistry.Check(write.Path ?? "", write.Name, action.Id) is { } refused)
-                issues.Add(Error("action.set-registry-protected", file, $"{where}: {refused}"));
-            else if (protectedReason is not null && action.Tier != "confirm")
-                issues.Add(Error("action.set-registry-protected", file, $"{where}: sanctioned writes to protected keys must be Confirm tier."));
-            else if (JumpBag.Core.Safety.ProtectedRegistry.Normalize(write.Path ?? "")!.StartsWith("HKLM", StringComparison.Ordinal) && action.Elevation != "required")
+            if (RegistryPaths.Normalize(write.Path ?? "") is not { } path)
+                issues.Add(Error("action.set-registry", file, $"{where}: '{write.Path}' is not a supported registry path. Use HKCU:\\... or HKLM:\\..."));
+            else if (path.StartsWith("HKLM", StringComparison.Ordinal) && action.Elevation != "required")
                 issues.Add(Error("action.elevation", file, $"{where} writes HKLM, so elevation must be required."));
 
             if (string.IsNullOrEmpty(write.Name))
@@ -504,38 +492,6 @@ public static partial class PackValidator
         if (!hasTests)
             issues.Add(Error("pack.tests", dir, "Packs with actions need Pester tests (tests/*.Tests.ps1) that run apply, verify and rollback."));
     }
-
-    private static void ScanForNeverRules(string dir, List<ValidationIssue> issues)
-    {
-        var testsPrefix = "tests" + Path.DirectorySeparatorChar;
-        var scripts = Directory
-            .EnumerateFiles(dir, "*", SearchOption.AllDirectories)
-            .Where(path => ScriptExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-            .Where(path => !Path.GetRelativePath(dir, path).StartsWith(testsPrefix, StringComparison.OrdinalIgnoreCase))
-            .Order(StringComparer.Ordinal);
-
-        foreach (var script in scripts)
-        {
-            var lines = File.ReadAllLines(script);
-            for (var i = 0; i < lines.Length; i++)
-            {
-                foreach (var rule in NeverList.Match(lines[i]))
-                {
-                    issues.Add(new ValidationIssue(Severity.Error, "never." + rule.Id, script,
-                        $"Uses an operation on the Never list: {rule.Description}.", i + 1));
-                }
-            }
-        }
-    }
-
-    private static readonly HashSet<string> ScriptHosts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "powershell", "pwsh", "powershell_ise", "cmd", "wscript", "cscript", "mshta", "rundll32", "regsvr32",
-        "bash", "wsl", "python", "python3", "node", "Invoke-Expression", "Invoke-Command", "Start-Process", "Add-Type",
-    };
-
-    internal static bool IsScriptHost(string command) =>
-        ScriptHosts.Contains(command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? command[..^4] : command);
 
     private static void RequireOneOf(string value, IReadOnlySet<string> allowed, string code, string field, string file, List<ValidationIssue> issues)
     {

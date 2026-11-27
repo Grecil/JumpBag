@@ -169,7 +169,7 @@ public static class AccountsCollector
             findings.Add($"{account.Name} can be signed in without a password. Fine on a PC nobody else touches; otherwise set one in Settings > Accounts.");
 
         if (r.Uac is { On: false })
-            findings.Add("User Account Control is off: every program runs with full admin rights, and Store apps may not start. The agent never changes UAC; turn it back on in Control Panel > User Accounts > Change User Account Control settings.");
+            findings.Add("User Account Control is off: every program runs with full admin rights, and Store apps may not start. Turn it back on in Control Panel > User Accounts > Change User Account Control settings, or set EnableLUA to 1 under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System with registry.machine-value.set (a hazard: the plan asks first), then restart.");
 
         foreach (var profile in r.Profiles.Where(p => p.Problem == "temporary"))
             findings.Add($"{profile.Account} is signed in with a temporary profile ({profile.Path}): files saved there disappear at sign-out. Usually a damaged profile in the registry (ProfileList) or a disk error; sign out and in once, then follow the temporary profile steps in the jumpbag skill's accounts playbook.");

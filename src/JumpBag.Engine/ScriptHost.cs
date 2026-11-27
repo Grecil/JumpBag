@@ -10,8 +10,9 @@ namespace JumpBag.Engine;
 public sealed class ScriptFailedException(string message) : Exception(message);
 
 /// <summary>
-/// One ConstrainedLanguage runspace, reused for all script calls within a transaction
-/// (starting a runspace takes seconds). Each script file is inspected and loaded once.
+/// One full-language PowerShell runspace, reused for all script calls within a transaction (starting a runspace
+/// takes seconds). Each script file is loaded once. Pack scripts are the user's code and run with everything
+/// PowerShell offers: any command, .NET, Add-Type, modules.
 /// </summary>
 public sealed class ScriptSession : IDisposable
 {
@@ -23,22 +24,15 @@ public sealed class ScriptSession : IDisposable
     {
         runspace = RunspaceFactory.CreateRunspace(CreateState());
         runspace.Open();
-        runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
     }
 
-    /// <summary>
-    /// The session's starting state. Module auto-loading is off: a command name a pack calls can never
-    /// pull in a module from PSModulePath, which includes folders a normal user can write (Documents),
-    /// so an elevated run can't be made to load someone's planted module. Packs use built-in cmdlets,
-    /// the engine's own, and the Windows modules imported from System32 by full path.
-    /// </summary>
+    /// <summary>The session's starting state: errors stop the script (so the engine can roll back), and the engine's own cmdlets.</summary>
     public static InitialSessionState CreateState()
     {
         var state = InitialSessionState.CreateDefault();
         state.Variables.Add(new SessionStateVariableEntry("ErrorActionPreference", ActionPreference.Stop, "Stop on the first error so the engine can roll back."));
-        state.Variables.Add(new SessionStateVariableEntry("PSModuleAutoLoadingPreference", PSModuleAutoLoadingPreference.None, "Never load modules by command name."));
 
-        // Engine-provided cmdlets; a script still has to list them in its manifest's commands to call them.
+        // Engine-provided cmdlets.
         state.Commands.Add(new SessionStateCmdletEntry("Invoke-WslManagement", typeof(WslManagementCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Edit-PathVariable", typeof(PathVariableCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Set-ItemSecurity", typeof(ItemSecurityCommand), null));
@@ -48,21 +42,20 @@ public sealed class ScriptSession : IDisposable
         return state;
     }
 
-    public IReadOnlyList<object?> Invoke(string scriptPath, string function, IDictionary<string, object?> parameters, IEnumerable<string> allowedCommands)
+    public IReadOnlyList<object?> Invoke(string scriptPath, string function, IDictionary<string, object?> parameters, IEnumerable<string> commands)
     {
-        var commands = allowedCommands.ToList();
-        var problems = ScriptHost.Inspect(scriptPath, commands, function);
+        var problems = ScriptHost.Inspect(scriptPath, function);
         if (problems.Count > 0)
             throw new ScriptFailedException(string.Join(" ", problems));
 
-        ImportTrustedModules(commands);
+        ImportWindowsModules(commands);
 
         // Scripts run as text, so $PSScriptRoot is empty; $PackFolder names the pack's own folder (for its data files).
         runspace.SessionStateProxy.SetVariable("PackFolder", Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(scriptPath))));
         using var shell = PowerShell.Create(runspace);
         if (loaded.Add(scriptPath))
         {
-            // AddScript runs the text, not the file, so execution policy doesn't apply; the inspection above does.
+            // AddScript runs the text, not the file, so execution policy doesn't apply.
             shell.AddScript(File.ReadAllText(scriptPath));
             ScriptHost.Run(shell, $"{Path.GetFileName(scriptPath)} (loading)");
             shell.Commands.Clear();
@@ -82,101 +75,51 @@ public sealed class ScriptSession : IDisposable
     public void Dispose() => runspace.Dispose();
 
     /// <summary>
-    /// Windows' own network modules are CDXML modules, which can't load in ConstrainedLanguage. The ones
-    /// an action's commands need are imported from System32 by full path (never from PSModulePath, which
-    /// a user could write to) while the session briefly allows it. Their functions keep running as the
-    /// trusted code they are; pack scripts, loaded afterwards, stay constrained.
+    /// Windows' own network and system modules are imported from System32 by full path for the commands an
+    /// action lists, since the engine's PowerShell doesn't find Windows PowerShell modules by itself. Scripts
+    /// can import anything else they need.
     /// </summary>
-    private void ImportTrustedModules(IEnumerable<string> commands)
+    private void ImportWindowsModules(IEnumerable<string> commands)
     {
-        var needed = commands.Select(ScriptHost.TrustedModuleFor).OfType<string>().Where(m => !importedModules.Contains(m)).Distinct().ToList();
-        if (needed.Count == 0)
-            return;
-
-        runspace.SessionStateProxy.LanguageMode = PSLanguageMode.FullLanguage;
-        try
+        var needed = commands.Select(ScriptHost.WindowsModuleFor).OfType<string>().Where(m => !importedModules.Contains(m)).Distinct().ToList();
+        foreach (var module in needed)
         {
-            foreach (var module in needed)
-            {
-                var manifest = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules", module, $"{module}.psd1");
-                using var shell = PowerShell.Create(runspace);
-                shell.AddCommand("Import-Module").AddParameter("Name", manifest).AddParameter("Global").AddParameter("SkipEditionCheck");
-                ScriptHost.Run(shell, $"importing Windows module {module}");
-                importedModules.Add(module);
-            }
-        }
-        finally
-        {
-            runspace.SessionStateProxy.LanguageMode = PSLanguageMode.ConstrainedLanguage;
+            var manifest = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules", module, $"{module}.psd1");
+            using var shell = PowerShell.Create(runspace);
+            shell.AddCommand("Import-Module").AddParameter("Name", manifest).AddParameter("Global").AddParameter("SkipEditionCheck");
+            ScriptHost.Run(shell, $"importing Windows module {module}");
+            importedModules.Add(module);
         }
     }
 }
 
 /// <summary>
-/// Runs pack scripts. Two layers keep a script to what its manifest declares:
-/// 1. Before running, the script is parsed and every command it calls must be in the manifest's
-///    commands list (or a function the script defines). Commands called by a computed name are refused.
-/// 2. It runs in PowerShell's ConstrainedLanguage mode, which blocks arbitrary .NET calls,
-///    Add-Type and other ways around the list.
+/// Runs pack scripts, and reads them before they run: syntax errors and missing functions stop an action, and
+/// hazards (see <see cref="Hazards"/>) are found so the plan can name them and ask for approval.
 /// </summary>
 public static partial class ScriptHost
 {
     /// <summary>
-    /// Checks the code that can run: top-level statements, plus <paramref name="entry"/> and every
-    /// function it calls (all functions when no entry is given). Several actions can share one script
-    /// file, each with its own commands list.
+    /// Problems that stop the code from running at all: syntax errors, and an entry function that isn't defined.
     /// </summary>
-    public static List<string> Inspect(string scriptPath, IEnumerable<string> allowedCommands, string? entry = null)
-    {
-        var (problems, reachable, defined) = Analyze(scriptPath, entry);
-        var allowed = new HashSet<string>(allowedCommands.Select(Normalize), StringComparer.OrdinalIgnoreCase);
-
-        foreach (var command in reachable)
-        {
-            var line = command.Extent.StartLineNumber;
-            var name = command.GetCommandName();
-            if (name is null)
-                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: calls a command by a computed name, which is not allowed.");
-            else if (!allowed.Contains(Normalize(name)) && !defined.Contains(name))
-                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: uses '{name}', which is not in the action's commands list.");
-
-            // Literal registry paths are checked against the protected list here, before anything runs.
-            if (name is not null && (PropertyWriters.Contains(name) || ItemWriters.Contains(name))
-                && PathArgument(command) is { Literal: true, Path: { } path } target
-                && IsRegistryPath(path)
-                && ProtectedRegistry.Check(path, target.Name) is { } refused)
-            {
-                problems.Add($"{Path.GetFileName(scriptPath)}:{line}: {refused}");
-            }
-        }
-
-        // The Never list on parsed commands: split lines and splatted parameters can't hide an operation,
-        // and comments or strings that only mention one don't count.
-        problems.AddRange(NeverCheck.Problems(scriptPath));
-        return problems;
-    }
+    public static List<string> Inspect(string scriptPath, string? entry = null) => Analyze(scriptPath, entry).Problems;
 
     /// <summary>
-    /// True when the reachable code writes the registry at a path computed at run time: registry values
-    /// (Set-ItemProperty and the like) at any computed path, and keys (New-Item, Remove-Item and the
-    /// like) at a computed path that starts with a registry drive. Such actions must declare a
-    /// registry_write_allowed precondition, because the path can't be checked against the protected
-    /// list ahead of time.
+    /// The hazards in the code that can run: top-level statements, plus <paramref name="entry"/> and every
+    /// function it calls (all functions when no entry is given).
     /// </summary>
-    public static bool WritesComputedRegistryPaths(string scriptPath, string? entry)
-    {
-        var (_, reachable, _) = Analyze(scriptPath, entry);
-        return reachable.Any(command =>
-            command.GetCommandName() is { } name
-            && PathArgument(command) is { Literal: false } target
-            && (PropertyWriters.Contains(name) || (ItemWriters.Contains(name) && target.Text is { } text && RegistryPrefix().IsMatch(text))));
-    }
+    public static List<Hazard> Hazards(string scriptPath, string? entry = null) =>
+        ScriptHazards.Find(Path.GetFileName(scriptPath), Analyze(scriptPath, entry).Reachable);
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^[""']?(HK(LM|CU|CR|U|CC):|HKEY_|Registry::)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex RegistryPrefix();
+    /// <summary>A registry write (Set-ItemProperty, New-Item and the like) to a literal registry path, with its value name.</summary>
+    internal static (string Path, string? Name)? LiteralRegistryWrite(CommandAst command) =>
+        command.GetCommandName() is { } name && (PropertyWriters.Contains(name) || ItemWriters.Contains(name))
+        && PathArgument(command) is { Literal: true, Path: { } path } target && IsRegistryPath(path)
+            ? (path, target.Name)
+            : null;
 
-    /// <summary>The in-box Windows module a command comes from, for the modules packs may use; null for others.</summary>
-    internal static string? TrustedModuleFor(string command)
+    /// <summary>The in-box Windows module a command comes from; null for others.</summary>
+    internal static string? WindowsModuleFor(string command)
     {
         var noun = command.Split('-', 2) is [_, var n] ? n : "";
         if (noun.StartsWith("DnsClient", StringComparison.OrdinalIgnoreCase) || command.Equals("Resolve-DnsName", StringComparison.OrdinalIgnoreCase))
@@ -316,10 +259,10 @@ public static partial class ScriptHost
     }
 
     /// <summary>Runs one function in a fresh session. The engine reuses a session per transaction instead.</summary>
-    public static IReadOnlyList<object?> Invoke(string scriptPath, string function, IDictionary<string, object?> parameters, IEnumerable<string> allowedCommands)
+    public static IReadOnlyList<object?> Invoke(string scriptPath, string function, IDictionary<string, object?> parameters, IEnumerable<string> commands)
     {
         using var session = new ScriptSession();
-        return session.Invoke(scriptPath, function, parameters, allowedCommands);
+        return session.Invoke(scriptPath, function, parameters, commands);
     }
 
     internal static List<PSObject?> Run(PowerShell shell, string what)
@@ -346,9 +289,6 @@ public static partial class ScriptHost
 
         return null;
     }
-
-    private static string Normalize(string command) =>
-        command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? command[..^4] : command;
 
     /// <summary>Converts captured JSON into the hashtables and arrays a script receives.</summary>
     public static object? ToPowerShell(JsonNode? node) => node switch

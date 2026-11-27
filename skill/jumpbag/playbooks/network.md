@@ -12,15 +12,15 @@
   - `network.ip.automatic`, `network.adapter.restart`, `network.firewall.block-rule.disable` and `network.proxy.winhttp-reset` (a stale machine-wide proxy breaking Windows Update and the Store; ask first whether an employer set it) are Confirm: show `jumpbag plan <action> ...`, get the user's approval, then run with `--yes`.
 - **Warn first:** a network change can drop this session's connection to the model for a few seconds. If the network stays broken, the dead-man's switch puts the old setting back by itself, without the model.
 - **Prepare the user for being offline.** You run in the cloud, so you can't help once the internet is down. Before any Confirm-tier network change, and whenever the user mentions flaky internet, tell them the two ways to fix it without you (see "When the internet is down" below).
-- **Never turn off the firewall** (Never list), even "to test". Turning off one block rule is as far as it goes.
-- **Packet capture only with consent.** Ask the user first, then run `jumpbag network capture --seconds 30 --consent` from an administrator terminal while they reproduce the problem. It counts packets and drops per component and keeps no packet contents.
-- **Privacy:** Wi-Fi network names and MAC addresses are never collected. Don't print saved Wi-Fi passwords (`key=clear`) unless the user asks for their own network's password.
+- **Turning off the firewall is a hazard**, not a fix. Prefer turning off the one block rule; if the user wants the whole firewall off to test, say what's exposed, and turn it back on right after.
+- **Packet capture:** ask first, then run `jumpbag network capture --seconds 30 --consent` from an administrator terminal while they reproduce the problem (packet and drop counts per component). For full packets, `pktmon start --capture --pkt-size 0` and `pktmon etl2pcap` from your shell.
+- **Wi-Fi names, access point addresses and MAC addresses come back from the tools.** Saved Wi-Fi passwords (`netsh wlan show profile name=<name> key=clear`) are there too when the user asks.
 
 ## When the internet is down
 
 The model can't be reached then, but the tools are local. Tell the user, in plain words:
 
-1. **`jumpbag network fix`** in a terminal. With the JumpBag service installed, a normal terminal is enough: fixes that need administrator rights are approved in a dialog on the desktop; without it, use an elevated terminal. It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `jumpbag undo <id>`, also offline.
+1. **`jumpbag network fix`** in a terminal, an elevated one for fixes that need administrator rights. It works offline: it checks each layer, explains what's wrong, shows the fix, and asks before changing anything. Confirm-tier fixes need "yes" typed out. Every change can be undone with `jumpbag undo <id>`, also offline.
 2. **A phone hotspot** (or tethering over USB) gets this session back online. The diagnosis then looks at the real adapter: run `diagnose_network` and read the adapter that isn't the hotspot. Fixes are made to that adapter by name.
 
 Changes made through this skill already protect the user: if one breaks the connection, the dead-man's switch reverts it within half a minute with no model involved, and the command reports why.

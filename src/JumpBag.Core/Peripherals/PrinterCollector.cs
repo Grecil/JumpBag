@@ -5,6 +5,9 @@ namespace JumpBag.Core.Peripherals;
 
 public sealed record PrinterInfo(string Name, bool Default, bool Network, bool Offline, string Status, string? Driver, int Jobs, int StuckJobs);
 
+/// <summary>A queued print job: its printer, document, owner and status.</summary>
+public sealed record PrintJobInfo(string Printer, string? Document, string? Owner, string Status, bool Stuck);
+
 public sealed record PrintersReport
 {
     public string? Spooler { get; init; }
@@ -13,6 +16,7 @@ public sealed record PrintersReport
     public bool? WindowsManagesDefault { get; init; }
 
     public List<PrinterInfo> Printers { get; init; } = [];
+    public List<PrintJobInfo> Jobs { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -26,9 +30,9 @@ public static class PrinterCollector
         var spooler = Wmi.Query(Wmi.Cimv2, "SELECT State, StartMode FROM Win32_Service WHERE Name = 'Spooler'", notes, "Print spooler")
             .Select(s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}").FirstOrDefault();
 
-        // Job names are "printer, id"; documents' names are personal and aren't collected.
-        var jobs = Wmi.Query(Wmi.Cimv2, "SELECT Name, JobStatus, Status FROM Win32_PrintJob", notes, "Print jobs")
-            .Select(j => (Printer: (Wmi.Str(j, "Name") ?? "").Split(',')[0].Trim(), Status: $"{Wmi.Str(j, "JobStatus")} {Wmi.Str(j, "Status")}"))
+        // Job names are "printer, id"; the document and its owner are their own properties.
+        var jobs = Wmi.Query(Wmi.Cimv2, "SELECT Name, Document, Owner, JobStatus, Status FROM Win32_PrintJob", notes, "Print jobs")
+            .Select(j => (Printer: (Wmi.Str(j, "Name") ?? "").Split(',')[0].Trim(), Document: Wmi.Str(j, "Document"), Owner: Wmi.Str(j, "Owner"), Status: $"{Wmi.Str(j, "JobStatus")} {Wmi.Str(j, "Status")}"))
             .ToList();
 
         var printers = Wmi.Query(Wmi.Cimv2, "SELECT Name, Default, Network, WorkOffline, PrinterStatus, DriverName FROM Win32_Printer", notes, "Printers")
@@ -56,6 +60,7 @@ public static class PrinterCollector
             Spooler = spooler,
             WindowsManagesDefault = legacy is null ? true : legacy == 0,
             Printers = printers,
+            Jobs = [.. jobs.Select(j => new PrintJobInfo(j.Printer, j.Document, j.Owner, j.Status.Trim(), IsStuck(j.Status)))],
             Findings = Findings(spooler, printers),
             Notes = notes,
         };

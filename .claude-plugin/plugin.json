@@ -1,7 +1,7 @@
 {
   "name": "jumpbag",
   "displayName": "JumpBag",
-  "description": "Let your AI agent fix Windows without giving it admin: read-only diagnosis tools, and reversible changes approved in a dialog the agent can't click.",
+  "description": "Give your AI agent admin on Windows, and keep the undo: deep diagnosis tools with nothing masked, and reversible changes that name their hazards and wait for your yes.",
   "author": { "name": "Grecil" },
   "homepage": "https://github.com/Grecil/jumpbag",
   "repository": "https://github.com/Grecil/jumpbag",

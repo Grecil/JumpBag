@@ -1,5 +1,5 @@
-# Registry editing. The core refuses protected keys before these functions run
-# (registry_write_allowed); these functions convert values and restore the saved state.
+# Registry editing. The core names hazard keys in the plan before these functions run
+# (registry_write_allowed, approved with --yes); these functions convert values and restore the saved state.
 #
 # Value formats, matching what verify compares:
 #   String, ExpandString   text as given (ExpandString keeps %VARIABLES% unexpanded)

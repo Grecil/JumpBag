@@ -20,22 +20,13 @@ public sealed record EngineOptions
     public Func<string, CheckResult>? DeadmanCheck { get; init; }
     public Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
 
-    /// <summary>True in jumpbag.exe started by the JumpBag service (SYSTEM, session 0), which can't act as the signed-in person.</summary>
-    public bool InService { get; init; }
-
-    /// <summary>
-    /// For plans shown to a non-elevated caller: the JumpBag service is installed, so a change that needs
-    /// administrator rights will go through it (after a Yes at the desktop) instead of being blocked.
-    /// </summary>
-    public bool ServiceAvailable { get; init; }
-
-    /// <summary>Makes a restore point before Confirm-tier changes. Tests replace it so they never create real ones.</summary>
+    /// <summary>Makes a restore point before Confirm-tier changes and hazards. Tests replace it so they never create real ones.</summary>
     public Func<string, CheckResult> CreateRestorePoint { get; init; } = RestorePoints.TryCreate;
 
     /// <summary>
     /// Arms a backstop that finishes an automatic dead-man check if this process dies during the window
     /// (the CLI schedules a SYSTEM task running 'jumpbag journal settle'); disposed once the check is decided.
-    /// Null: no backstop (tests, and runs from locations a normal account could change).
+    /// Null: no backstop (tests, and runs without administrator rights, which can't register the task).
     /// </summary>
     public Func<JournalEntry, TimeSpan, IDisposable?>? DeadmanBackstop { get; init; }
 }
@@ -50,6 +41,12 @@ public sealed record ActionPlan(
 
     /// <summary>Warnings that apply on this PC: shown with the plan, never blocking.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>What can go badly wrong, and the way back. Never blocking, but the change needs approval (--yes).</summary>
+    public IReadOnlyList<Hazard> Hazards { get; init; } = [];
+
+    /// <summary>True when running it needs the person's yes: a Confirm-tier action, or one with hazards.</summary>
+    public bool NeedsApproval => Action.Manifest.Tier == "confirm" || Hazards.Count > 0;
 }
 
 /// <summary>
@@ -78,21 +75,15 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         problems.AddRange(StaticProblems(action));
 
-        if (manifest.Elevation == "required" && manifest.RunsAsUser && options.InService)
-            problems.Add("This action works on your own account or apps, so the JumpBag service (which runs as SYSTEM) can't run it. Run it from an elevated terminal.");
-        else if (manifest.Elevation == "required" && !options.IsElevated() && !(options.ServiceAvailable && !manifest.RunsAsUser))
-        {
-            problems.Add(manifest.RunsAsUser
-                ? "This action needs administrator rights and works on your own account or apps. Run it from an elevated terminal."
-                : $"This action needs administrator rights. Install the JumpBag service ({JumpBag.Core.Safety.TrustedLocations.InstallHint}) so you can approve it at the desktop, or run it from an elevated terminal.");
-        }
+        if (manifest.Elevation == "required" && !options.IsElevated())
+            problems.Add("This action needs administrator rights. Run it from an elevated terminal: start your agent, or jumpbag, with Run as administrator.");
 
         var steps = new List<string>();
+        var hazards = new List<Hazard>();
         try
         {
             steps = Describe(manifest, parameters);
-            if (manifest.Elevation == "required" && !options.IsElevated() && options.ServiceAvailable && !manifest.RunsAsUser)
-                steps.Add("Approval: runs through the JumpBag service, after a Yes in a Windows dialog on the desktop");
+            hazards = FindHazards(action, parameters);
             if (manifest.SetWslConfig is { } wslConfig)
             {
                 // A value WSL would ignore is refused before anything changes.
@@ -107,13 +98,49 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             problems.Add(ex.Message);
         }
 
-        return new ActionPlan(action, parameters, steps, problems.Distinct().ToList()) { Warnings = ApplicableWarnings(manifest) };
+        return new ActionPlan(action, parameters, steps, problems.Distinct().ToList()) { Warnings = ApplicableWarnings(manifest), Hazards = hazards };
     }
 
     /// <summary>
-    /// Problems that don't depend on parameters or the machine: unimplemented step names, script
-    /// rule breaks (unlisted commands, protected registry paths, the Never list), and computed
-    /// registry writes without a registry_write_allowed precondition. `jumpbag pack validate` runs these too.
+    /// The hazards this change would cause with these parameters: its declarative registry writes, the registry
+    /// paths, services and files its registry_write_allowed, service_change_allowed and path_change_allowed preconditions name, and the
+    /// hazardous operations and literal registry paths in its apply script.
+    /// </summary>
+    private static List<Hazard> FindHazards(CatalogAction action, IReadOnlyDictionary<string, object> parameters)
+    {
+        var manifest = action.Manifest;
+        var found = new List<Hazard>();
+        foreach (var write in manifest.SetRegistry)
+        {
+            if (Hazards.Registry(write.Path, write.Name) is { } hazard)
+                found.Add(hazard);
+        }
+
+        foreach (var (name, args) in Steps(manifest.Preconditions, parameters))
+        {
+            if (name == "registry_write_allowed" && args?["path"]?.ToString() is { } path && Hazards.Registry(path, args["name"]?.ToString()) is { } registry)
+                found.Add(registry);
+            else if (name == "service_change_allowed" && args?["name"]?.ToString() is { } service
+                && Hazards.Service(service, args["start_type"]?.ToString(), StepRunner.CurrentStartType(service)) is { } core)
+                found.Add(core);
+            else if (name == "path_change_allowed" && args?["path"]?.ToString() is { } target && Hazards.Path(target) is { } location)
+                found.Add(location);
+        }
+
+        if (manifest.Apply is { } apply)
+        {
+            var (file, function) = StepRunner.SplitReference(apply);
+            var script = Path.Combine(action.ActionsDirectory, file);
+            if (File.Exists(script))
+                found.AddRange(ScriptHost.Hazards(script, function));
+        }
+
+        return found.DistinctBy(h => h.What).ToList();
+    }
+
+    /// <summary>
+    /// Problems that don't depend on parameters or the machine: unimplemented step names, and scripts that can't
+    /// run (syntax errors, a missing function). `jumpbag pack validate` runs these too.
     /// </summary>
     public static List<string> StaticProblems(CatalogAction action)
     {
@@ -127,18 +154,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
             problems.Add($"Check '{dead.Check}' is not implemented yet.");
 
-        var guarded = manifest.Preconditions.Any(step => step.ContainsKey("registry_write_allowed"));
         foreach (var (file, function) in ScriptReferences(manifest).Select(StepRunner.SplitReference).Distinct())
         {
             var script = Path.Combine(action.ActionsDirectory, file);
             if (!File.Exists(script))
                 continue; // the validator already reports missing scripts
 
-            problems.AddRange(ScriptHost.Inspect(script, manifest.Commands, function));
-            if (!guarded && ScriptHost.WritesComputedRegistryPaths(script, function))
-            {
-                problems.Add($"{file}#{function} writes registry values at a path computed at run time. Add a registry_write_allowed precondition for that path, so protected keys are refused.");
-            }
+            problems.AddRange(ScriptHost.Inspect(script, function));
         }
 
         return problems.Distinct().ToList();
@@ -183,6 +205,11 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             return Finish(entry, Outcomes.Refused, string.Join(" ", plan.Problems));
         if (manifest.Tier == "confirm" && !request.Approved)
             return Finish(entry, Outcomes.Refused, "This is a Confirm-tier action. Review the plan, then approve it.");
+        if (plan.Hazards.Count > 0 && !request.Approved)
+        {
+            return Finish(entry, Outcomes.Refused,
+                $"This change is a hazard: {string.Join(" ", plan.Hazards.Select(h => h.What.TrimEnd('.') + "."))} Review the plan with the person, then approve it (--yes).");
+        }
         if (journal.SafetyStop is { } stop && !request.Approved)
             return Finish(entry, Outcomes.Refused, $"A safety stop is active after a failed rollback ({stop}). Check the system, then clear it with 'jumpbag safety-stop clear'.");
         if (interrupted.Count > 0 && !request.Approved)
@@ -193,6 +220,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         foreach (var warning in plan.Warnings)
             entry.Record("warning", "shown with the plan", true, warning);
+        foreach (var hazard in plan.Hazards)
+            entry.Record("hazard", hazard.Kind, true, $"approved: {hazard}");
 
         using var runner = new StepRunner(action, plan.Parameters);
 
@@ -217,8 +246,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {ex.Message}");
         }
 
-        // A system-wide safety net for Confirm-tier changes. Its absence never blocks the change.
-        if (manifest.Tier == "confirm")
+        // A system-wide safety net for Confirm-tier changes and hazards. Its absence never blocks the change.
+        if (plan.NeedsApproval)
         {
             var restorePoint = options.CreateRestorePoint($"JumpBag: {manifest.Title}");
             entry.Record("restore-point", "system restore", restorePoint.Ok, restorePoint.Detail);
@@ -255,7 +284,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             else if (manifest.SetRegistry.Count > 0)
             {
                 foreach (var write in manifest.SetRegistry)
-                    RegistryWriter.Write(write, manifest.Id);
+                    RegistryWriter.Write(write);
                 entry.Record("apply", applyName, true, $"{manifest.SetRegistry.Count} value(s) written");
             }
             else
@@ -485,7 +514,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             switch (captured.Provider)
             {
                 case "registry_value":
-                    var path = ProtectedRegistry.Normalize(captured.Args?["path"]?.ToString() ?? "") ?? captured.Args?["path"]?.ToString();
+                    var path = RegistryPaths.Normalize(captured.Args?["path"]?.ToString() ?? "") ?? captured.Args?["path"]?.ToString();
                     yield return $"registry_value:{path}|{captured.Args?["name"]}";
                     break;
 
@@ -550,11 +579,11 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 foreach (var state in captured.Reverse())
                 {
                     // Only values the action itself writes are put back, whatever the journal says.
-                    var path = ProtectedRegistry.Normalize(state.Args?["path"]?.ToString() ?? "");
+                    var path = RegistryPaths.Normalize(state.Args?["path"]?.ToString() ?? "");
                     var name = state.Args?["name"]?.ToString() ?? "";
-                    if (path is null || !action.Manifest.SetRegistry.Any(w => ProtectedRegistry.Normalize(w.Path) == path && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    if (path is null || !action.Manifest.SetRegistry.Any(w => RegistryPaths.Normalize(w.Path) == path && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                         throw new EngineException($"The saved state names a registry value {action.Manifest.Id} doesn't write ({path}\\{name}); it isn't restored.");
-                    RegistryWriter.Restore(state.Args, state.State, action.Manifest.Id);
+                    RegistryWriter.Restore(state.Args, state.State);
                 }
             }
             else
@@ -712,9 +741,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             lines.Add($"Apply: {manifest.Apply} {args}".TrimEnd());
             lines.AddRange(Steps(manifest.Verify, parameters).Select(s => $"Verify: {Line(s)}"));
 
-            // The script can't call anything outside this list: the engine refuses it before running.
+            // What the scripts run, as the pack lists it. It documents; it doesn't limit.
             if (manifest.Commands.Count > 0)
-                lines.Add($"Can run only: {string.Join(", ", manifest.Commands)}");
+                lines.Add($"Runs: {string.Join(", ", manifest.Commands)}");
         }
 
         lines.Add($"Touches: {string.Join(", ", manifest.Touches)}{(manifest.Elevation == "required" ? "; needs administrator rights" : "")}");

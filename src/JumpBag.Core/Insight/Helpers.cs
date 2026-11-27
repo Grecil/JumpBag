@@ -255,3 +255,19 @@ public static class Elevation
     [System.Runtime.InteropServices.DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
 }
+
+/// <summary>Hardware addresses as people and Windows write them: AA-BB-CC-DD-EE-FF.</summary>
+public static class HardwareAddress
+{
+    /// <summary>The address, or null when there is none (all zeros, or not 6 or 8 bytes).</summary>
+    public static string? Format(System.Net.NetworkInformation.PhysicalAddress? address) => address is null ? null : Format(address.GetAddressBytes());
+
+    public static string? Format(byte[]? bytes) =>
+        bytes is { Length: 6 or 8 } && bytes.Any(b => b != 0)
+            ? string.Join('-', bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture)))
+            : null;
+
+    /// <summary>A 48-bit address held in a number (Bluetooth APIs give it as a ulong).</summary>
+    public static string? Format(ulong address) =>
+        address == 0 ? null : Format(Enumerable.Range(0, 6).Select(i => (byte)(address >> (8 * (5 - i)))).ToArray());
+}

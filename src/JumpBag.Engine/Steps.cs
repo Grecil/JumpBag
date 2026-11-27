@@ -20,7 +20,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public void Dispose() => session?.Dispose();
 
-    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "hibernation_supported", "script");
+    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "path_change_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "hibernation_supported", "script");
 
     public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "audio_defaults", "windows_feature", "wsl_config", "wsl_distro", "script");
 
@@ -124,9 +124,14 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "hibernation_supported" => JumpBag.Core.Insight.PowerCollector.HibernationSupported() is { } supported && !supported
                     ? new CheckResult(false, "this PC can't hibernate (its firmware or the virtual machine doesn't offer it, or hibernation is already off)")
                     : new CheckResult(true, "hibernation is available"),
-                "service_change_allowed" => JumpBag.Core.Safety.ProtectedServices.Check(Arg(args, "name"), OptionalArg(args, "start_type"), CurrentStartType(Arg(args, "name"))) is { } refused
-                    ? new CheckResult(false, refused)
+                // A core service turned down is a hazard: the plan named it and the person approved it.
+                "service_change_allowed" => JumpBag.Core.Safety.Hazards.Service(Arg(args, "name"), OptionalArg(args, "start_type"), CurrentStartType(Arg(args, "name"))) is { } hazard
+                    ? new CheckResult(true, $"approved hazard: {hazard.What}")
                     : new CheckResult(true, $"service {Arg(args, "name")} may be reconfigured"),
+                // A system location or another account's profile is a hazard: named in the plan, approved by the person.
+                "path_change_allowed" => JumpBag.Core.Safety.Hazards.Path(Arg(args, "path")) is { } pathHazard
+                    ? new CheckResult(true, $"approved hazard: {pathHazard.What}")
+                    : new CheckResult(true, $"{Arg(args, "path")} may be changed"),
                 "service_exists" => ServiceExists(Arg(args, "name")),
                 "adapter_exists" => AdapterExists(Arg(args, "name")),
                 "registry_value_equals" => RegistryValueEquals(Arg(args, "path"), Arg(args, "name"), Arg(args, "value")),
@@ -249,17 +254,20 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         return new CheckResult(key is not null, key is null ? $"{path} does not exist" : $"{path} exists");
     }
 
-    /// <summary>Refuses protected keys, and (with hive) keys outside the hive an action is meant for.</summary>
+    /// <summary>
+    /// Refuses paths outside HKCU and HKLM, and (with hive) keys outside the hive an action is meant for. A hazard
+    /// is noted, not refused: the plan named it and the person approved it.
+    /// </summary>
     private static CheckResult RegistryWriteAllowed(string path, string? name, string? hive)
     {
-        if (JumpBag.Core.Safety.ProtectedRegistry.Check(path, name) is { } reason)
-            return new CheckResult(false, reason);
-
-        var normalized = JumpBag.Core.Safety.ProtectedRegistry.Normalize(path)!;
+        if (JumpBag.Core.Safety.RegistryPaths.Normalize(path) is not { } normalized)
+            return new CheckResult(false, $"'{path}' is not a supported registry path. Use HKCU:\\... or HKLM:\\...");
         if (hive is not null && !normalized.StartsWith(hive + "\\", StringComparison.OrdinalIgnoreCase))
             return new CheckResult(false, $"This action only writes under {hive}:\\, not {path}.");
 
-        return new CheckResult(true, $"{normalized} may be written");
+        return JumpBag.Core.Safety.Hazards.Registry(path, name) is { } hazard
+            ? new CheckResult(true, $"approved hazard: {hazard.What}")
+            : new CheckResult(true, $"{normalized} may be written");
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -354,10 +362,10 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         return problems.Count == 0 ? new CheckResult(true, $"service {name} is as expected") : new CheckResult(false, $"service {name}: {string.Join("; ", problems)}");
     }
 
-    /// <summary>A protected service's start type now, or null when it doesn't exist (only those need it).</summary>
-    private static string? CurrentStartType(string name)
+    /// <summary>A core service's start type now, or null when it doesn't exist (only those need it).</summary>
+    internal static string? CurrentStartType(string name)
     {
-        if (!JumpBag.Core.Safety.ProtectedServices.IsProtected(name))
+        if (!JumpBag.Core.Safety.Hazards.IsCoreService(name))
             return null;
         var state = ServiceState(name);
         return state["exists"]?.GetValue<bool>() == true

@@ -82,13 +82,6 @@ public class ProxySettingsTests
         Assert.NotNull(parsed);
         Assert.Null(parsed.ScriptUrl);
     }
-
-    [Theory]
-    [InlineData("http://user:secret@proxy:8080", "http://<credentials>@proxy:8080")]
-    [InlineData("user:secret@proxy:8080", "<credentials>@proxy:8080")]
-    [InlineData("http=proxy:80;https=proxy:443", "http=proxy:80;https=proxy:443")]
-    public void MasksCredentials(string address, string expected) =>
-        Assert.Equal(expected, ProxySettings.Mask(address));
 }
 
 public class FirewallAndHostsTests

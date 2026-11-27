@@ -24,7 +24,7 @@ The tool reads only each dump's header (`DUMP_HEADER64`: the `PAGEDU64` signatur
 | `repair.sfc` | Confirm, irreversible | `sfc /scannow` | No "Cannot repair member file" in the CBS log in the last three hours |
 | `repair.wu-cache.reset` | Confirm, undo | Stops Windows Update, renames `SoftwareDistribution` to `SoftwareDistribution.agent-backup`, starts it with an empty cache | The backup exists and a new cache was created; undo puts the old one back |
 
-DISM and SFC only replace damaged files with good copies, so they are marked irreversible: there is nothing to undo. The cache reset leaves `catroot2` alone, because it lives in System32 and deleting from System32 is on the Never list.
+DISM and SFC only replace damaged files with good copies, so they are marked irreversible: there is nothing to undo. The cache reset leaves `catroot2` alone: it lives in System32, and changing it is a hazard the reset doesn't need.
 
 ## The drivers pack
 
@@ -44,7 +44,7 @@ Refused: Windows' own drivers, devices with no other driver on the PC, graphics 
 ## Testing
 
 - Unit tests cover the pnputil XML (older versions, fallbacks, extensions, newer-not-in-use), problem codes, the dump header, Kernel-Power and WER events, live report names, the CBS log, Windows Update error codes, and every finding.
-- Pack tests plan every action and run the read-only steps inside the engine's ConstrainedLanguage session; the drivers test asks every real device on the machine whether it can be rolled back and accepts only a yes or the expected reason.
+- Pack tests plan every action and run the read-only steps inside the engine's script session; the drivers test asks every real device on the machine whether it can be rolled back and accepts only a yes or the expected reason.
 - `tests/vm/run-in-sandbox.ps1 -Test repair` runs the repair pack in Windows Sandbox: the cache reset and its undo, SFC, and DISM RestoreHealth.
 - Driver rollbacks need real hardware with older drivers on it, so they aren't part of the automated tests.
 

@@ -82,7 +82,7 @@ internal static class Cli
             }
 
             case ["checkup", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Checkup.Checkup.Run(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Checkup.Checkup.Run()));
                 return 0;
 
             case ["scenario", "run", .. var rest]:
@@ -104,27 +104,27 @@ internal static class Cli
                 {
                     if (rest[i] == "--days" && i + 1 < rest.Length && int.TryParse(rest[i + 1], out var d))
                         (crashDays, i) = (Math.Clamp(d, 1, 365), i + 1);
-                    else if (rest[i] != "--no-redact")
+                    else
                     {
                         stderr.WriteLine($"Unknown crashes option: {rest[i]}");
                         return 2;
                     }
                 }
 
-                stdout.WriteLine(InsightJson.Serialize(CrashCollector.Collect(crashDays), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(CrashCollector.Collect(crashDays)));
                 return 0;
             }
 
             case ["displays", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.DisplayCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.DisplayCollector.Collect()));
                 return 0;
 
             case ["printers", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.PrinterCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.PrinterCollector.Collect()));
                 return 0;
 
             case ["audio", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.AudioCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.AudioCollector.Collect()));
                 return 0;
 
             case ["wsl", .. var rest]:
@@ -134,14 +134,14 @@ internal static class Cli
                 {
                     if (rest[i] == "--error" && i + 1 < rest.Length)
                         wslError = rest[++i];
-                    else if (rest[i] != "--no-redact")
+                    else
                     {
                         stderr.WriteLine($"Unknown wsl option: {rest[i]}");
                         return 2;
                     }
                 }
 
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Virtualization.WslCollector.Collect(wslError), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Virtualization.WslCollector.Collect(wslError)));
                 return 0;
             }
 
@@ -168,7 +168,6 @@ internal static class Cli
                             case "--contains": contains = Next(); break;
                             case "--max": max = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
                             case "--list": group = false; break;
-                            case "--no-redact": break;
                             default: stderr.WriteLine($"Unknown events option: {rest[i]}"); return 2;
                         }
                     }
@@ -181,7 +180,7 @@ internal static class Cli
 
                 try
                 {
-                    stdout.WriteLine(InsightJson.Serialize(EventLogCollector.Query(log, levels, provider, ids, days, contains, max, group), !rest.Contains("--no-redact")));
+                    stdout.WriteLine(InsightJson.Serialize(EventLogCollector.Query(log, levels, provider, ids, days, contains, max, group)));
                     return 0;
                 }
                 catch (ArgumentException ex)
@@ -192,82 +191,82 @@ internal static class Cli
             }
 
             case ["permissions", var permissionsPath, .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.PermissionsCollector.Collect(permissionsPath), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.PermissionsCollector.Collect(permissionsPath)));
                 return 0;
 
             case ["accounts", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.AccountsCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.AccountsCollector.Collect()));
                 return 0;
 
             case ["sharing", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Sharing.SharingCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Sharing.SharingCollector.Collect()));
                 return 0;
 
             case ["watcher", "scan", .. var rest]:
             {
                 var days = rest.SkipWhile(a => a != "--days").Skip(1).FirstOrDefault() is { } d && int.TryParse(d, out var n) ? Math.Clamp(n, 1, 90) : JumpBag.Core.Watcher.Watcher.HistoryDays;
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Scan(ActionCommands.DefaultPacksRoot(), days), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Scan(ActionCommands.DefaultPacksRoot(), days)));
                 return 0;
             }
 
             case ["findings", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Read(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Read()));
                 return 0;
 
             case ["activity", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(ActivityCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(ActivityCollector.Collect()));
                 return 0;
 
             case ["power", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(PowerCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(PowerCollector.Collect()));
                 return 0;
 
             case ["policies", .. var rest]:
             {
                 var find = rest.SkipWhile(a => a != "--find").Skip(1).FirstOrDefault();
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.PolicyCollector.Collect(find), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.PolicyCollector.Collect(find)));
                 return 0;
             }
 
             case ["kernel-memory", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(KernelMemoryCollector.Collect(rest.Contains("--remember")), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(KernelMemoryCollector.Collect(rest.Contains("--remember"))));
                 return 0;
 
             case ["folders", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.UserFoldersCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.UserFoldersCollector.Collect()));
                 return 0;
 
             case ["bluetooth", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.BluetoothCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.BluetoothCollector.Collect()));
                 return 0;
 
             case ["camera", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.CameraCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.CameraCollector.Collect()));
                 return 0;
 
             case ["settings", .. var rest]:
             {
                 var find = rest.SkipWhile(a => a != "--find-layout").Skip(1).FirstOrDefault();
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.EverydaySettingsCollector.Collect(find), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.EverydaySettingsCollector.Collect(find)));
                 return 0;
             }
 
             case ["dev", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Developer.DevEnvironmentCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Developer.DevEnvironmentCollector.Collect()));
                 return 0;
 
             case ["repair-status", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect(), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect()));
                 return 0;
 
             case ["devices", .. var rest]:
-                if (rest.FirstOrDefault(o => o is not ("--windows-update" or "--no-redact")) is { } unknownDevicesOption)
+                if (rest.FirstOrDefault(o => o is not "--windows-update") is { } unknownDevicesOption)
                 {
                     stderr.WriteLine($"Unknown devices option: {unknownDevicesOption}");
                     return 2;
                 }
 
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Devices.DevicesCollector.Collect(rest.Contains("--windows-update")), !rest.Contains("--no-redact")));
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Devices.DevicesCollector.Collect(rest.Contains("--windows-update"))));
                 return 0;
 
             default:
@@ -355,7 +354,7 @@ internal static class Cli
         {
             var report = PackValidator.Validate(dir);
 
-            // The engine's script inspection too (commands list, protected registry paths, guards),
+            // The engine's script inspection too (syntax and missing functions),
             // so these show up in CI and not only when an action is planned.
             if (!report.HasErrors && report.PackName is { } packName)
             {
@@ -398,7 +397,7 @@ internal static class Cli
     {
         var sections = new List<string>();
         string? outFile = null;
-        var redact = true;
+        var redact = false;
         var diskBudget = 25;
 
         for (var i = 0; i < options.Length; i++)
@@ -415,8 +414,8 @@ internal static class Cli
                     diskBudget = seconds;
                     i++;
                     break;
-                case "--no-redact":
-                    redact = false;
+                case "--redact":
+                    redact = true;
                     break;
                 default:
                     stderr.WriteLine($"Unknown snapshot option: {options[i]}");
@@ -464,14 +463,14 @@ internal static class Cli
         writer.WriteLine($"agent {Version}");
         writer.WriteLine();
         writer.WriteLine("Usage:");
-        writer.WriteLine("  jumpbag registry <key> [--value N] [--depth 0-3] [--32]  Read a registry key. Read-only.");
+        writer.WriteLine("  jumpbag registry <key> [--value N] [--depth 0-5] [--32]  Read a registry key. Read-only.");
         writer.WriteLine("  jumpbag cim \"SELECT ...\" [--namespace NS] [--max N]  Run one WQL SELECT. Read-only.");
         writer.WriteLine("  jumpbag checkup                     The quick checks at once, causes first, and what wasn't checked. Read-only.");
         writer.WriteLine("  jumpbag snapshot [options]          Describe this PC as JSON. Read-only: changes nothing.");
         writer.WriteLine("      --only <sections>             Comma-separated: " + string.Join(",", Snapshot.Sections));
         writer.WriteLine("      --out <file>                  Write to a file instead of the console.");
         writer.WriteLine("      --disk-budget <seconds>       Time limit for the disk scan (default 25).");
-        writer.WriteLine("      --no-redact                   Keep user and computer names (off by default).");
+        writer.WriteLine("      --redact                      Mask user and computer names, emails and this PC's addresses, for posting in public.");
         writer.WriteLine("  jumpbag network fix                 Find what breaks the network and fix it, step by step.");
         writer.WriteLine("                                    Works offline; asks before every change.");
         writer.WriteLine("  jumpbag repair fix                  Restart, DISM, SFC and Windows Update problems, fixed in order, step by step.");
@@ -495,7 +494,7 @@ internal static class Cli
         writer.WriteLine("  jumpbag wsl [--error <text>]        WSL, distros, .wslconfig, virtualization and VM apps; with --error,");
         writer.WriteLine("                                    what a WSL error means here. Read-only; doesn't start WSL.");
         writer.WriteLine("  jumpbag events [--log L] [--level a,b] [--provider P] [--id 1,2] [--days N] [--contains T]");
-        writer.WriteLine("      [--max N] [--list]            Read an event log, repeats grouped. Read-only; not Security.");
+        writer.WriteLine("      [--max N] [--list]            Read any event log (Security needs admin), repeats grouped. Read-only.");
         writer.WriteLine("  jumpbag sharing                     File sharing, network discovery, SMB and Remote Desktop. Read-only.");
         writer.WriteLine("  jumpbag findings                    What the watcher service noticed, explained. Read-only.");
         writer.WriteLine("  jumpbag watcher scan [--days N]     Replay the event logs through the watcher rules. Read-only.");
@@ -515,19 +514,17 @@ internal static class Cli
         writer.WriteLine("  jumpbag devices [--windows-update]  Problem devices and drivers, with older and newer versions");
         writer.WriteLine("                                    in the driver store. Read-only.");
         writer.WriteLine("  jumpbag actions                     List the actions in valid packs.");
-        writer.WriteLine("  jumpbag plan <action> [name=value]  Show what an action would do. Changes nothing.");
+        writer.WriteLine("  jumpbag plan <action> [name=value]  Show what an action would do and any hazard. Changes nothing.");
         writer.WriteLine("  jumpbag run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");
-        writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). With the JumpBag service, a dialog at");
-        writer.WriteLine("                                    the desktop approves; without it, --yes approves Confirm tier.");
+        writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). --yes approves a hazard or a Confirm-tier");
+        writer.WriteLine("                                    action, after the person agreed. Admin actions need an elevated terminal.");
         writer.WriteLine("  jumpbag undo <entry> [--yes]        Restore the state saved before a change.");
         writer.WriteLine("  jumpbag undo --since <entry> [--yes]  Undo that change and every later one, newest first, after one approval.");
         writer.WriteLine("  jumpbag journal [entry] [--last N]  List changes, or show one in detail.");
         writer.WriteLine("  jumpbag journal resolve <entry>     Keep the state an interrupted change left.");
         writer.WriteLine("  jumpbag safety-stop [clear]         Show or clear the stop set after a failed rollback.");
         writer.WriteLine("      Common: --packs <folder>, --journal <folder>");
-        writer.WriteLine("      Elevated runs use only admin-only locations (Program Files packs,");
-        writer.WriteLine("      ProgramData journal); --allow-untrusted overrides that for pack development.");
-        writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the safety checklist.");
+        writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the pack checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
         writer.WriteLine("  jumpbag setup <client>... [--service]  Install this release and register it with claude-code, claude-desktop,");
         writer.WriteLine("                                    cursor, vscode or codex (or all); --remove undoes it.");

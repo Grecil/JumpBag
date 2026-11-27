@@ -15,19 +15,7 @@ function Assert-Target {
     $full = $Path.Trim().Trim('"').TrimEnd('\')
     if ($full -notmatch '^[A-Za-z]:\\.+') { throw "Give a full path to a folder or file, not a drive root ('$Path')." }
     if (-not (Test-Path -LiteralPath $full)) { throw "$full doesn't exist." }
-
-    $blocked = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData) | Where-Object { $_ }
-    foreach ($root in $blocked) {
-        if ($full -eq $root -or $full.StartsWith($root + '\', 'OrdinalIgnoreCase')) { throw "$full is a system folder; Windows depends on its permissions." }
-    }
-    if ($full -match '\\(System Volume Information|\$Recycle\.Bin)(\\|$)') { throw "$full belongs to Windows' own drive housekeeping." }
-
-    # Other people's profiles on this PC stay theirs; old profiles on another drive are fine.
-    $usersRoot = Split-Path -Parent $env:USERPROFILE
-    if ($full -eq $usersRoot) { throw 'That is the folder holding every profile on this PC.' }
-    if ($full.StartsWith($usersRoot + '\', 'OrdinalIgnoreCase') -and -not $full.StartsWith($env:USERPROFILE, 'OrdinalIgnoreCase') -and $full -notmatch '\\Users\\Public(\\|$)') {
-        throw "$full is in another account's profile on this PC. Ask that person to share it instead."
-    }
+    # System folders and other accounts' profiles are hazards: the plan names them (path_change_allowed) and asks first.
     return $full
 }
 

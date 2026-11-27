@@ -83,7 +83,6 @@ public sealed class WatcherTests : IDisposable
         Assert.Contains("title is required", problems, StringComparison.Ordinal);
         Assert.Contains("kind is events", problems, StringComparison.Ordinal);
         Assert.Contains("severity is", problems, StringComparison.Ordinal);
-        Assert.Contains("Security log isn't watched", problems, StringComparison.Ordinal);
         Assert.Contains("when.ids", problems, StringComparison.Ordinal);
     }
 

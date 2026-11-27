@@ -30,7 +30,7 @@ public static class RoundTrip
     /// something only an administrator can set: environment variables and a user name can be set by anyone (an
     /// agent included), and plenty of everyday PCs are virtual machines (Windows 365, Dev Box, Parallels).
     /// Windows Sandbox is recognized by its container execution service; any other VM by the HKLM marker, which
-    /// the registry pack can't write (it's a protected key). Release builds accept only Windows Sandbox, where
+    /// the registry pack writes only after a yes (it's a hazard). Release builds accept only Windows Sandbox, where
     /// Invoke-RoundTrips.ps1 -Release checks the release programs themselves before a tag.
     /// </summary>
     public static string? WhyNotDisposable(string? userName = null, Func<bool>? isVirtual = null, Func<bool>? hasSandboxService = null, Func<bool>? isMarked = null, bool? release = null)

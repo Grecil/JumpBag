@@ -20,19 +20,18 @@ public sealed record RegistryQueryResult
 }
 
 /// <summary>
-/// Reads any registry key for the long tail no focused tool covers, read-only. What it refuses or hides is
-/// decided by <see cref="JumpBag.Core.Safety.NeverCollect"/>: the SAM and SECURITY hives, environment variables,
-/// Wi-Fi names, Bluetooth pairing, lists of files and commands used, and values named like secrets or holding
-/// hardware addresses or tokens. Binary values are shown by size only; everything is capped in size, and the
-/// JSON layer masks personal names and paths like every other tool.
+/// Reads any registry key, read-only, for the long tail no focused tool covers. Every hive and key the caller's
+/// rights can open is read, and values come back as they are (binary values as hex). Only the output's size is
+/// capped, so one call can't flood the model's context.
 /// </summary>
 public static class RegistryQuery
 {
-    public const int MaxDepth = 3;
-    private const int MaxValuesPerKey = 100;
-    private const int MaxSubkeys = 200;
-    private const int MaxKeys = 150;
-    private const int MaxText = 500;
+    public const int MaxDepth = 5;
+    private const int MaxValuesPerKey = 500;
+    private const int MaxSubkeys = 500;
+    private const int MaxKeys = 500;
+    private const int MaxText = 4000;
+    private const int MaxBinary = 512;
 
     private static readonly (string Prefix, RegistryHive Hive)[] Hives =
     [
@@ -59,21 +58,21 @@ public static class RegistryQuery
                 rest = rest[1..];
             if (rest.Length > 0 && rest[0] != '\\')
                 continue; // "HKLMX" isn't a hive
-            return (hive, JumpBag.Core.Safety.NeverCollect.NormalizeRegistryPath(rest));
+            return (hive, NormalizePath(rest));
         }
 
         error = $"'{path}' doesn't start with a hive: use HKLM, HKCU, HKCR, HKU or HKCC (for example HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion).";
         return null;
     }
 
-    internal static string? WhyRefused(RegistryHive hive, string subPath) => JumpBag.Core.Safety.NeverCollect.WhyRegistryKeyRefused(hive, subPath);
+    /// <summary>A path as the registry opens it: empty segments dropped (.NET collapses "\\"), each segment trimmed.</summary>
+    internal static string NormalizePath(string subPath) =>
+        string.Join('\\', subPath.Replace('/', '\\').Split('\\').Select(s => s.Trim()).Where(s => s.Length > 0));
 
     public static RegistryQueryResult Read(string path, string? valueName = null, int depth = 0, bool view32 = false)
     {
         if (Parse(path, out var error) is not { } parsed)
             return new RegistryQueryResult { Error = error };
-        if (WhyRefused(parsed.Hive, parsed.SubPath) is { } refused)
-            return new RegistryQueryResult { Error = refused };
 
         var notes = new List<string>();
         depth = Math.Clamp(depth, 0, MaxDepth);
@@ -92,7 +91,7 @@ public static class RegistryQuery
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException)
         {
-            return new RegistryQueryResult { Error = $"{path} can't be read without administrator rights (or not at all)." };
+            return new RegistryQueryResult { Error = $"{path} can't be read with this process's rights. Run elevated; the SAM and SECURITY hives open only as SYSTEM." };
         }
         catch (IOException ex)
         {
@@ -106,13 +105,7 @@ public static class RegistryQuery
         var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         var names = valueName is null ? key.GetValueNames() : key.GetValueNames().Where(n => n.Equals(valueName, StringComparison.OrdinalIgnoreCase)).ToArray();
         foreach (var name in names.Take(MaxValuesPerKey))
-        {
-            // A value's name can hold an address too; names that only differed there are kept apart.
-            var shown = name.Length == 0 ? "(Default)" : JumpBag.Core.Safety.NeverCollect.ScrubAddresses(name);
-            for (var n = 2; values.ContainsKey(shown); n++)
-                shown = $"{JumpBag.Core.Safety.NeverCollect.ScrubAddresses(name)} ({n})";
-            values[shown] = JumpBag.Core.Safety.NeverCollect.IsHiddenName(name) ? JumpBag.Core.Safety.NeverCollect.HiddenValue : Describe(key, name);
-        }
+            values[name.Length == 0 ? "(Default)" : name] = Describe(key, name);
         if (names.Length > MaxValuesPerKey)
             notes.Add($"{display}: only the first {MaxValuesPerKey} of {names.Length} values are shown.");
         if (valueName is not null && names.Length == 0)
@@ -138,7 +131,7 @@ public static class RegistryQuery
         if (valueName is not null)
             return result with { SubkeysNotListed = null };
         if (depth == 0)
-            return result with { SubkeyNames = [.. subkeyNames.Take(MaxSubkeys).Select(SubkeyName)] };
+            return result with { SubkeyNames = [.. subkeyNames.Take(MaxSubkeys)] };
 
         var children = new List<RegistryKeyResult>();
         foreach (var name in subkeyNames.Take(MaxSubkeys))
@@ -146,17 +139,6 @@ public static class RegistryQuery
             var childPath = subPath.Length == 0 ? name : subPath + "\\" + name;
             if (budget <= 0)
                 break;
-            if (JumpBag.Core.Safety.NeverCollect.IsHiddenText(name))
-            {
-                children.Add(new RegistryKeyResult { Path = Display(hive, subPath.Length == 0 ? SubkeyName(name) : subPath + "\\" + SubkeyName(name)) });
-                continue;
-            }
-
-            if (WhyRefused(hive, childPath) is not null)
-            {
-                children.Add(new RegistryKeyResult { Path = Display(hive, childPath), Values = new() { ["(not read)"] = "refused: see the query_registry description" } });
-                continue;
-            }
 
             try
             {
@@ -166,7 +148,7 @@ public static class RegistryQuery
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException)
             {
-                children.Add(new RegistryKeyResult { Path = Display(hive, childPath), Values = new() { ["(not read)"] = "needs administrator rights" } });
+                children.Add(new RegistryKeyResult { Path = Display(hive, childPath), Values = new() { ["(not read)"] = "this process's rights can't open it" } });
             }
         }
 
@@ -179,38 +161,23 @@ public static class RegistryQuery
         var value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         return kind switch
         {
-            // Binary data can hold hardware addresses, keys or anything else: its size is enough to diagnose with.
-            RegistryValueKind.Binary => $"(binary, {(value as byte[])?.Length ?? 0} bytes)",
+            RegistryValueKind.Binary or RegistryValueKind.None or RegistryValueKind.Unknown when value is byte[] bytes => Hex(bytes),
             RegistryValueKind.DWord => value is int i ? (long)(uint)i : value,
             RegistryValueKind.QWord => value,
-            RegistryValueKind.MultiString => value is string[] lines ? lines.Take(50).Select(Text).ToArray() : value,
+            RegistryValueKind.MultiString => value is string[] lines ? lines.Take(200).Select(l => Text(l)).ToArray() : value,
             RegistryValueKind.String or RegistryValueKind.ExpandString => value is string s ? Text(s) : value,
             _ => $"({kind})",
         };
     }
 
-    /// <summary>
-    /// A string value, unless it is a hardware address or looks like a token; addresses inside it (a device ID's
-    /// Bluetooth address, this PC's own adapters') are replaced before it's shortened.
-    /// </summary>
-    internal static string Text(string s, int max = MaxText)
-    {
-        if (JumpBag.Core.Safety.NeverCollect.HardwareAddress().IsMatch(s.Trim()))
-            return "(hardware address, not shown)";
-        if (JumpBag.Core.Safety.NeverCollect.IsHiddenText(s))
-            return JumpBag.Core.Safety.NeverCollect.HiddenValue;
-        s = JumpBag.Core.Safety.NeverCollect.ScrubAddresses(s);
-        return s.Length <= max ? s : s[..max] + "…";
-    }
+    /// <summary>Binary data as hex, the first <see cref="MaxBinary"/> bytes.</summary>
+    internal static string Hex(byte[] bytes) =>
+        bytes.Length <= MaxBinary
+            ? $"hex:{Convert.ToHexString(bytes)}"
+            : $"hex:{Convert.ToHexString(bytes, 0, MaxBinary)}… ({bytes.Length} bytes)";
 
-    /// <summary>
-    /// Subkeys named after hardware addresses (Bluetooth and network devices) are listed without the address, and so
-    /// are those whose name holds one (SWD\RADIO\Bluetooth_&lt;address&gt;, a device container's GUID).
-    /// </summary>
-    private static string SubkeyName(string name) =>
-        JumpBag.Core.Safety.NeverCollect.IsHiddenText(name) ? "(hardware address)" : JumpBag.Core.Safety.NeverCollect.ScrubAddresses(name);
-
-    private static string Clip(string text) => text.Length <= MaxText ? text : text[..MaxText] + "…";
+    /// <summary>A string value, shortened past <paramref name="max"/> characters.</summary>
+    internal static string Text(string s, int max = MaxText) => s.Length <= max ? s : s[..max] + "…";
 
     private static string Display(RegistryHive hive, string subPath)
     {
@@ -222,7 +189,6 @@ public static class RegistryQuery
             RegistryHive.Users => "HKU",
             _ => "HKCC",
         };
-        // A path is built from key names, which can hold an address.
-        return subPath.Length == 0 ? prefix : prefix + "\\" + JumpBag.Core.Safety.NeverCollect.ScrubAddresses(subPath);
+        return subPath.Length == 0 ? prefix : prefix + "\\" + subPath;
     }
 }

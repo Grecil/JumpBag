@@ -63,8 +63,11 @@ public static class InsightJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    /// <summary>Serializes to JSON, masking personal details unless <paramref name="redact"/> is false.</summary>
-    public static string Serialize<T>(T value, bool redact = true)
+    /// <summary>
+    /// Serializes to JSON as collected. <paramref name="redact"/> masks personal details, only for output a person
+    /// will post in public (jumpbag snapshot --redact); what tools return to the agent is never masked.
+    /// </summary>
+    public static string Serialize<T>(T value, bool redact = false)
     {
         var node = JsonSerializer.SerializeToNode(value, Options);
         if (redact)

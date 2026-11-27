@@ -7,7 +7,7 @@
 - **Look first: `get_policies`** (read-only). It says whether a domain, Entra ID or MDM manages the PC, lists every policy set (Windows' own defaults left out, MDM included), explains the well-known ones in `explained`, and says who likely set them. `find` narrows the list (`find: "update"`, `find: "camera"`). `gpresult` and `dsregcmd /status` are for detail it doesn't cover.
 - **On a work or school PC, don't fight the organization's policy.** It is set on purpose, and changes will be reverted at the next refresh (and may break compliance). Tell the user to ask their IT department.
 - On a personal PC, local policy edits go through the registry pack (policy keys under `HKLM\SOFTWARE\Policies` or `HKCU\Software\Policies`; see the registry playbook), or through `gpedit.msc` by the user (not on Home editions).
-- Security policies (Defender, firewall, AppLocker, UAC) are protected keys: the registry pack refuses them. Removing one that turns protection *off* (for example `DisableAntiSpyware`) is the user's step in gpedit.msc (Not configured), never something to work around.
+- Security policies (Defender, firewall, AppLocker, UAC) are hazard keys: the registry pack names them in the plan and needs a yes. Removing one that turns protection *off* (for example `DisableAntiSpyware`) turns it back on; Tamper Protection may block policy-based Defender changes until it's turned off in Windows Security.
 
 ## Who manages this PC?
 

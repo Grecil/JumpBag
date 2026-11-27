@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.RegularExpressions;
 using JumpBag.Core.Insight;
 using Microsoft.Win32;
 
@@ -23,8 +22,8 @@ public sealed record ProxyReport
     public Dictionary<string, string> EnvironmentVariables { get; init; } = [];
 }
 
-/// <summary>Reads proxy settings. Credentials embedded in proxy addresses are masked.</summary>
-public static partial class ProxySettings
+/// <summary>Reads proxy settings, credentials embedded in proxy addresses included.</summary>
+public static class ProxySettings
 {
     internal const string InternetSettings = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
@@ -43,10 +42,10 @@ public static partial class ProxySettings
         {
             return new UserProxy(
                 (parsed.Flags & ProxyFlag) != 0,
-                Mask(parsed.Server),
+                parsed.Server,
                 parsed.Bypass,
                 (parsed.Flags & ScriptFlag) != 0,
-                Mask(parsed.ScriptUrl),
+                parsed.ScriptUrl,
                 (parsed.Flags & AutoDetectFlag) != 0);
         }
 
@@ -54,10 +53,10 @@ public static partial class ProxySettings
         var script = Reg.Str(RegistryHive.CurrentUser, InternetSettings, "AutoConfigURL");
         return new UserProxy(
             Reg.Int(RegistryHive.CurrentUser, InternetSettings, "ProxyEnable") == 1,
-            Mask(server),
+            server,
             Reg.Str(RegistryHive.CurrentUser, InternetSettings, "ProxyOverride"),
             !string.IsNullOrEmpty(script),
-            Mask(script),
+            script,
             AutoDetect: true);
     }
 
@@ -67,7 +66,7 @@ public static partial class ProxySettings
             return null;
 
         return ParseConnectionSettings(blob) is { } parsed && (parsed.Flags & ProxyFlag) != 0 && !string.IsNullOrEmpty(parsed.Server)
-            ? Mask(parsed.Server)
+            ? parsed.Server
             : null;
     }
 
@@ -77,7 +76,7 @@ public static partial class ProxySettings
         foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY" })
         {
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
-                result[name] = Mask(value)!;
+                result[name] = value!;
         }
 
         return result;
@@ -122,11 +121,4 @@ public static partial class ProxySettings
         offset += length;
         return text.Length == 0 ? null : text;
     }
-
-    /// <summary>Masks a user name and password in an address such as http://user:pass@proxy:8080.</summary>
-    internal static string? Mask(string? address) =>
-        address is null ? null : Credentials().Replace(address, "${scheme}<credentials>@");
-
-    [GeneratedRegex(@"(?<scheme>^|//|=|;)[^/@;=\s]+@")]
-    private static partial Regex Credentials();
 }

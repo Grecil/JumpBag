@@ -21,7 +21,7 @@ public sealed class RegistryRestoreTests : IDisposable
         var saved = StepRunner.RegistryValueState(write.Path, write.Name);
         Assert.Equal("Software", saved["existingParent"]!.ToString());
 
-        RegistryWriter.Write(write, "test.policy");
+        RegistryWriter.Write(write);
         RegistryWriter.Restore(new System.Text.Json.Nodes.JsonObject { ["path"] = write.Path, ["name"] = write.Name }, saved);
 
         using var left = Registry.CurrentUser.OpenSubKey(root);
@@ -36,7 +36,7 @@ public sealed class RegistryRestoreTests : IDisposable
         var write = Write($@"{root}\Kept\New\Deeper");
         var saved = StepRunner.RegistryValueState(write.Path, write.Name);
 
-        RegistryWriter.Write(write, "test.policy");
+        RegistryWriter.Write(write);
         RegistryWriter.Restore(new System.Text.Json.Nodes.JsonObject { ["path"] = write.Path, ["name"] = write.Name }, saved);
 
         using var kept = Registry.CurrentUser.OpenSubKey($@"{root}\Kept");
@@ -82,7 +82,7 @@ public sealed class RegistryRestoreTests : IDisposable
         var write = Write($@"{root}\Old\Key");
         var saved = new System.Text.Json.Nodes.JsonObject { ["keyExists"] = false, ["valueExists"] = false };
 
-        RegistryWriter.Write(write, "test.policy");
+        RegistryWriter.Write(write);
         RegistryWriter.Restore(new System.Text.Json.Nodes.JsonObject { ["path"] = write.Path, ["name"] = write.Name }, saved);
 
         using var parent = Registry.CurrentUser.OpenSubKey($@"{root}\Old");

@@ -8,8 +8,8 @@ namespace JumpBag.Core.Peripherals;
 
 public sealed record BluetoothAdapter(string Name, string State, string? Problem);
 
-/// <summary>A paired device. Bluetooth addresses are never collected.</summary>
-public sealed record BluetoothDevice(string Name, string Kind, bool? Connected, int? BatteryPercent, string? Problem);
+/// <summary>A paired device, with its Bluetooth address read from its device ID.</summary>
+public sealed record BluetoothDevice(string Name, string Kind, bool? Connected, int? BatteryPercent, string? Problem, string? Address = null);
 
 public sealed record BluetoothReport
 {
@@ -53,7 +53,7 @@ public static partial class BluetoothCollector
             if (IsPairedDevice(id))
             {
                 var (connected, battery) = Properties(e);
-                devices.Add(new BluetoothDevice(MaskOwner(name), id.StartsWith("BTHLE", StringComparison.OrdinalIgnoreCase) ? "low energy" : "classic", connected, battery, problem));
+                devices.Add(new BluetoothDevice(name, id.StartsWith("BTHLE", StringComparison.OrdinalIgnoreCase) ? "low energy" : "classic", connected, battery, problem, DeviceAddress(id)));
             }
             else if (IsAdapter(id))
             {
@@ -111,10 +111,15 @@ public static partial class BluetoothCollector
     }
 
     /// <summary>"Alex's AirPods" becomes "&lt;name&gt;'s AirPods": device names often carry a person's name.</summary>
-    internal static string MaskOwner(string name) => OwnerPattern().Replace(name, "<name>$1");
+    /// <summary>
+    /// A paired device's address from its device ID (BTHLE\DEV_&lt;address&gt;\..., BTHENUM\...&amp;0&amp;&lt;address&gt;_C00000000,
+    /// BTHLEDEVICE\..._&lt;address&gt;\...), as AA-BB-CC-DD-EE-FF; null when the ID holds none.
+    /// </summary>
+    internal static string? DeviceAddress(string deviceId) =>
+        DeviceAddressPattern().Match(deviceId) is { Success: true } match ? HardwareAddress.Format(Convert.FromHexString(match.Groups[1].Value)) : null;
 
-    [GeneratedRegex(@"^[^\s']+(\s?['’]s\s)", RegexOptions.CultureInvariant)]
-    private static partial Regex OwnerPattern();
+    [GeneratedRegex(@"(?:\bDEV_|&0&|_)([0-9A-F]{12})(?=_C|\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeviceAddressPattern();
 
     /// <summary>Airplane mode: RadioManagement's SystemRadioState is 1 while it's on.</summary>
     private static bool AirplaneModeOn()

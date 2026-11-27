@@ -8,7 +8,6 @@ using JumpBag.Core.Devices;
 using JumpBag.Core.Insight;
 using JumpBag.Core.Network;
 using JumpBag.Core.Peripherals;
-using JumpBag.Core.Safety;
 using JumpBag.Core.Settings;
 using JumpBag.Core.Sharing;
 using JumpBag.Core.Virtualization;
@@ -147,11 +146,11 @@ public static partial class Checkup
     /// <summary>Through the same JSON the tools return, so names and paths are masked the same way.</summary>
     private static JsonNode Serialize(object report) => JsonNode.Parse(InsightJson.Serialize(report))!;
 
-    /// <summary>The safety stop of this user's journal and of the service's, when set.</summary>
+    /// <summary>The safety stop of this user's journal, when set.</summary>
     internal static List<string> ReadSafetyStops()
     {
         var stops = new List<string>();
-        foreach (var journal in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "journal"), TrustedLocations.MachineJournal })
+        foreach (var journal in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "journal") })
         {
             try
             {

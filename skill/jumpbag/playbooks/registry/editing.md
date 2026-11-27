@@ -2,7 +2,7 @@
 
 ## What the registry pack does for every edit
 
-1. **Refuses protected keys** before reading or saving anything (`registry_write_allowed`). User actions also refuse anything outside HKCU, and machine actions anything outside HKLM.
+1. **Names hazard keys** before reading or saving anything (`registry_write_allowed`): the plan shows `HAZARD:` and the run needs `--yes`. User actions refuse anything outside HKCU, and machine actions anything outside HKLM.
 2. **Saves** the current value, its type, and whether the key existed.
 3. **Writes** the value, creating the key if needed.
 4. **Verifies** that the value now reads back as requested. If not, it rolls back.
@@ -45,13 +45,13 @@ jumpbag undo <entry-id>
 
 When a tweak needs several values (for example, all three mouse values), run one action per value. Each becomes its own journal entry, so each can be undone separately. Tell the user they belong together, and undo them together if the result isn't wanted.
 
-## Never
+## Avoid
 
-- Write with `regedit`, `reg add`, `reg import`, `Set-ItemProperty` or `New-ItemProperty`. These skip the saved state, the protected list and the journal.
-- Import `.reg` files, especially from the internet. Read them, then apply the values you understand one by one.
-- Take ownership of keys owned by TrustedInstaller, or change key permissions.
-- Use "registry cleaners." They delete keys based on guesses and gain nothing measurable.
-- Edit protected keys some other way after the pack refuses them.
+- Writing with `regedit`, `reg add` or `Set-ItemProperty` when the pack covers it: they skip the saved state and the journal. When they're the right tool, `reg export` the key first.
+- Importing `.reg` files you haven't read. Read them, then apply the values you understand one by one.
+- Taking ownership of TrustedInstaller keys without saving their permissions first (`Get-Acl`), so they can be put back.
+- Using "registry cleaners." They delete keys based on guesses and gain nothing measurable.
+- Running a hazard without telling the user what can go wrong and the way back.
 
 ## Troubleshooting
 
@@ -60,7 +60,7 @@ When a tweak needs several values (for example, all three mouse values), run one
 | The value changed but nothing happened | Not reloaded yet | Check [when it applies](structure.md#when-a-change-takes-effect): Explorer restart, sign-out or reboot |
 | Nothing happens, even after a reboot | Wrong type (String versus DWord) | Read an existing value of that name, or the map; undo and write the right type |
 | A setting reverts by itself | Group Policy or MDM, or the app rewrites it on exit | `gpresult /r` (read-only); close the app before editing |
-| "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings. Don't take ownership |
+| "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings, or take ownership after saving the key's permissions; UCPD-protected keys can't be written while the driver runs |
 | A 32-bit app ignores an HKLM setting | 32-bit registry view | The app reads `HKLM\SOFTWARE\WOW6432Node\...` |
-| `jumpbag plan` says the key is protected | It's on the core protected list | Explain the risk; don't look for another way in |
+| `jumpbag plan` shows `HAZARD:` | The key is on the hazard list | Tell the user what can go wrong and the way back; run with `--yes` once they agree |
 | The edit broke something | – | `jumpbag journal`, then `jumpbag undo <entry-id>`, then apply it again (Explorer restart, sign-out or reboot) |

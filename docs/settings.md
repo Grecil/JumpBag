@@ -27,7 +27,7 @@ Single settings people often ask about: Windows restarting on its own for update
 | `keyboard.layout.remove layout [language]` | Auto + undo | Never the first language's last keyboard or the last keyboard |
 | `keyboard.print-screen.snipping.disable` / `.enable` | Auto + undo | Takes effect at the next sign-in |
 
-Keyboard changes go through Windows' International module (`Get-WinUserLanguageList`, `Set-WinUserLanguageList`), which joins the trusted modules the engine imports. Its list objects can't be changed from the ConstrainedLanguage session, so the engine provides `Edit-KeyboardLayout`: it works out the change (refusing the cases above), keeps each language's other settings, and puts a saved list back exactly on undo, including input methods such as Japanese.
+Keyboard changes go through Windows' International module (`Get-WinUserLanguageList`, `Set-WinUserLanguageList`), which joins the Windows modules the engine imports. The engine provides `Edit-KeyboardLayout`: it works out the change (refusing the cases above), keeps each language's other settings, and puts a saved list back exactly on undo, including input methods such as Japanese.
 
 Update and clock settings are written where Settings keeps them (`HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`, the tzautoupdate and W32Time service keys); captures save the values by name, and undo removes the ones that didn't exist before.
 

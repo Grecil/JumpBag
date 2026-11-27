@@ -255,8 +255,8 @@ public static class PolicyCollector
         K(@"Microsoft\Windows\WindowsUpdate", "DoNotConnectToWindowsUpdateInternetLocations", "1", "Windows Update and the Microsoft Store can't reach Microsoft's servers (only a WSUS server)."),
         K(@"Microsoft\Windows\WindowsUpdate", "ExcludeWUDriversInQualityUpdate", "1", "Windows Update doesn't install drivers."),
         // Defender and SmartScreen
-        K(@"Microsoft\Windows Defender", "DisableAntiSpyware", "1", "Microsoft Defender was told to turn off by policy (ignored by current Windows while Tamper Protection is on, but a sign of a tweak tool or malware). Defender's keys are protected, so the agent won't edit them: set it to Not configured in gpedit.msc, or let Defender's own repair remove it."),
-        K(@"Microsoft\Windows Defender\Real-Time Protection", "DisableRealtimeMonitoring", "1", "Defender's real-time protection is turned off by policy. Defender's keys are protected, so the agent won't edit them: set it to Not configured in gpedit.msc."),
+        K(@"Microsoft\Windows Defender", "DisableAntiSpyware", "1", "Microsoft Defender was told to turn off by policy (ignored by current Windows while Tamper Protection is on, but a sign of a tweak tool or malware). Remove it with registry.machine-value.delete (a hazard: the plan asks first), set it to Not configured in gpedit.msc, or let Defender's own repair remove it."),
+        K(@"Microsoft\Windows Defender\Real-Time Protection", "DisableRealtimeMonitoring", "1", "Defender's real-time protection is turned off by policy. Remove it with registry.machine-value.delete (a hazard: the plan asks first; Tamper Protection may block it until turned off in Windows Security), or set it to Not configured in gpedit.msc."),
         K(@"Microsoft\Windows\System", "EnableSmartScreen", "0", "SmartScreen (warnings for unknown downloads and apps) is turned off by policy."),
         // Store, OneDrive, apps
         K(@"Microsoft\WindowsStore", "RemoveWindowsStore", "1", "The Microsoft Store is blocked by policy."),
@@ -330,7 +330,7 @@ public static class PolicyCollector
         else
         {
             var local = m.GroupPolicyObjects.Count > 0 ? " Local Group Policy (gpedit.msc) or" : "";
-            findings.Add($"No organisation manages this PC (no domain, Entra ID or MDM), yet {(entries.Count == 1 ? "1 policy is" : $"{entries.Count} policies are")} set. They came from{local} a program writing them directly: privacy or \"debloat\" tools, some installers, or adware. They are what makes Settings say \"Some settings are managed by your organization\". Ones you don't want can be removed with registry.machine-value.delete or registry.user-value.delete (Defender, firewall and AppLocker policies are protected keys: gpedit.msc, Not configured).");
+            findings.Add($"No organisation manages this PC (no domain, Entra ID or MDM), yet {(entries.Count == 1 ? "1 policy is" : $"{entries.Count} policies are")} set. They came from{local} a program writing them directly: privacy or \"debloat\" tools, some installers, or adware. They are what makes Settings say \"Some settings are managed by your organization\". Ones you don't want can be removed with registry.machine-value.delete or registry.user-value.delete (Defender, firewall and AppLocker policies are hazards: the plan says so and asks first).");
         }
 
         foreach (var browser in entries.Select(e => BrowserArea(e.Area)).Where(b => b is not null).Distinct())

@@ -7,7 +7,7 @@
     (setup only writes to clients whose folder exists), then runs, from the release folder:
       jumpbag setup vscode cursor codex --service
     and checks each settings file names the installed server, the CLI and packs are installed, the service runs,
-    and a plan from a non-elevated process goes through the service. Then
+    and a plan from a non-elevated process asks for an elevated terminal. Then
       jumpbag setup --remove vscode cursor codex --service
     and checks the registrations, the service and the program folder are gone. Results go to results\setup.txt.
 
@@ -80,9 +80,10 @@ Check 'Codex names the server' ($codex -match [regex]::Escape("command = '$serve
 
 $service = Get-Service JumpBag -ErrorAction SilentlyContinue
 Check "service running ($($service.Status))" ($service.Status -eq 'Running')
-Check 'machine CLI installed' (Test-Path (Join-Path $env:ProgramFiles 'JumpBag\cli\jumpbag.exe'))
-$owner = (Get-Acl (Join-Path $env:ProgramFiles 'JumpBag\cli\jumpbag.exe')).Owner
-Check "machine files owned by Administrators ($owner)" ($owner -like '*Administrators')
+Check 'service packs installed' (Test-Path (Join-Path $env:ProgramFiles 'JumpBag\packs\network\pack.yaml'))
+Check 'no machine CLI any more' (-not (Test-Path (Join-Path $env:ProgramFiles 'JumpBag\cli')))
+$owner = (Get-Acl (Join-Path $env:ProgramFiles 'JumpBag\service\jumpbag-service.exe')).Owner
+Check "service files owned by Administrators ($owner)" ($owner -like '*Administrators')
 
 # The MCP server answers a plain client.
 $init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
@@ -97,13 +98,13 @@ $p.Kill()
 $tools = if ($lines.Count -ge 2) { (($lines[1] | ConvertFrom-Json).result.tools).Count } else { 0 }
 Check "MCP server lists its tools ($tools)" ($tools -ge 35)
 
-# A plan from a non-elevated process goes through the service.
+# A plan from a non-elevated process says admin actions need an elevated terminal.
 $planOut = 'C:\test\results\plan.txt'
 & runas.exe /trustlevel:0x20000 "cmd /c `"$env:LOCALAPPDATA\JumpBag\cli\jumpbag.exe`" plan repair.sfc > `"$planOut`" 2>&1"
 Start-Sleep -Seconds 15
 $plan = Get-Content $planOut -Raw -ErrorAction SilentlyContinue
 Log "   plan: $plan"
-Check 'non-elevated plan goes through the service' ($plan -match 'runs through the JumpBag service')
+Check 'non-elevated plan asks for an elevated terminal' ($plan -match 'elevated terminal')
 
 Log '== jumpbag setup --remove vscode cursor codex --service'
 & (Join-Path $env:LOCALAPPDATA 'JumpBag\cli\jumpbag.exe') setup --remove vscode cursor codex --service *>&1 | ForEach-Object { Log "   $_" }

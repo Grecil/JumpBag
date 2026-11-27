@@ -2,7 +2,7 @@ id: registry.user-value.delete
 version: 1.0.0
 title: Delete a registry value (current user, HKCU)
 description: >-
-  Deletes one value. Its data and type are saved first so it can be restored. Protected keys are refused.
+  Deletes one value. Its data and type are saved first so it can be restored. Hazard keys are named in the plan and need a yes.
 tier: confirm
 elevation: none
 reboot: none

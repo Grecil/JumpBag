@@ -3,7 +3,7 @@ version: 1.0.0
 title: Set a registry value (current user, HKCU)
 description: >-
   Creates or changes one value. The previous value and type are saved first so the edit can be undone.
-  The key is created if it doesn't exist. Protected keys are refused.
+  The key is created if it doesn't exist. Hazard keys (security, sign-in, boot) are named in the plan and need a yes.
 tier: confirm
 elevation: none
 reboot: none

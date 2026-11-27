@@ -43,10 +43,10 @@ jumpbag wsl --error "Wsl/Service/CreateInstance/MountVhd/ERROR_FILE_NOT_FOUND"
 
 Safety choices:
 
-- **Packs can't run `wsl.exe`.** It can run any Linux command, so the validator refuses it in a manifest's `commands`, as it does shells. Scripts use the engine's `Invoke-WslManagement` cmdlet instead. It runs only `--shutdown`, `--terminate`, `--set-default`, `--manage <distro> --move`, `--unregister` and `--update`, with distro names and folders checked and arguments passed without a shell.
+- **The engine's `Invoke-WslManagement` handles the common operations** (`--shutdown`, `--terminate`, `--set-default`, `--manage <distro> --move`, `--unregister`, `--update`), with distro names and folders checked and arguments passed without a shell. Scripts can also call `wsl.exe` directly.
 - **A distro with a disk is never unregistered.** `wsl.distro.forget` refuses while `ext4.vhdx` exists, and while the distro's folder holds anything else, because `wsl --unregister` deletes that folder.
 - **Kernel paths, kernel command lines and debug switches in `.wslconfig` are never written**, only reported.
-- **No firmware or boot changes.** Virtualization in the firmware and `hypervisorlaunchtype` are user steps; `bcdedit` stays on the Never list (`/enum` is allowed for reading).
+- **Firmware and boot settings aren't in the pack yet.** `hypervisorlaunchtype` (for VMware or VirtualBox next to Hyper-V) is a `bcdedit` change: a boot hazard the agent can make from an elevated shell after the user agrees, with `bcdedit /enum` read first so it can be put back.
 - **WSL's registry key is only read.** WSL's service caches its distro list, so edits to the registry wouldn't take effect anyway; every change goes through `wsl.exe`.
 
 `.wslconfig` changes are declarative:
