@@ -1,0 +1,34 @@
+id: defender.exclusion.add
+version: 1.0.0
+title: Exclude a folder from Microsoft Defender scanning (lowers protection there)
+description: >-
+  SECURITY TRADE-OFF, for build and package folders. Microsoft Defender stops scanning files in the folder and
+  everything under it, which speeds up compiles, package installs and repositories with many small files. Malware
+  saved there isn't found either, so exclude only folders of your own code and build output, never Downloads, a
+  whole drive or a profile. Undo removes the exclusion. Needs administrator rights; if Tamper Protection or your
+  organization manages Defender exclusions, Windows may refuse the change.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [files]
+commands: [Get-MpPreference, Add-MpPreference, Remove-MpPreference, Test-Path, Resolve-Path]
+
+params:
+  path:
+    type: path
+    required: true
+
+preconditions:
+  - script: defender.ps1#CanExclude
+
+capture:
+  - script: defender.ps1#GetExclusion
+
+apply: defender.ps1#AddExclusion
+
+verify:
+  - script: defender.ps1#TestExcluded
+
+rollback: defender.ps1#RestoreExclusion

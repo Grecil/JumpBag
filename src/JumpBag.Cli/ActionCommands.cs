@@ -15,6 +15,10 @@ internal static class ActionCommands
         options.Packs ??= DefaultPacksRoot();
         var journal = new Journal(options.Journal ?? Journal.DefaultDirectory);
 
+        // Pack cmdlets that keep state beside the journal (Start-BootTrial) find this one, not the default.
+        if (options.Journal is { } custom)
+            Environment.SetEnvironmentVariable("JUMPBAG_JOURNAL", Path.GetFullPath(custom));
+
         // Settling runs pack code too (a rollback); typed by hand it's checked like run. The backstop task runs it as
         // SYSTEM, where you (its owner) count as another account: the run that armed it was checked.
         var settlingByHand = command == "journal" && options.Positional is ["settle", _] && !System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem;

@@ -17,14 +17,19 @@ public static class Vocabulary
     public static IReadOnlySet<string> RegistryTypes { get; } = Set("String", "ExpandString", "DWord", "QWord", "MultiString", "Binary");
 
     public static IReadOnlySet<string> Areas { get; } = Set(
-        "apps", "audio", "boot", "caches", "display", "drivers", "files", "input", "network", "power",
+        "apps", "audio", "boot", "boot-menu", "caches", "display", "drivers", "files", "input", "network", "power",
         "registry", "scheduled-tasks", "services", "shell", "updates", "wsl");
 
     /// <summary>Areas holding only regenerable data, which auto-tier actions may clear without an undo.</summary>
     public static IReadOnlySet<string> RegenerableAreas { get; } = Set("caches", "files");
 
     /// <summary>Areas where a bad change can leave the machine unreachable or unusable.</summary>
-    public static IReadOnlySet<string> DeadmanAreas { get; } = Set("boot", "display", "input", "network");
+    /// <remarks>
+    /// Not boot: a dead-man check can't run before Windows starts. A boot change is tried once instead (its apply
+    /// calls Start-BootTrial), which the validator requires; boot-menu changes (timeout, default entry) can't stop
+    /// Windows starting and need neither.
+    /// </remarks>
+    public static IReadOnlySet<string> DeadmanAreas { get; } = Set("display", "input", "network");
 
     /// <summary>
     /// Checks a dead-man's switch may use: built in (they run without pack code or the model) and

@@ -346,7 +346,7 @@ public static partial class Checkup
     /// <summary>Pack names: an action id is pack.name[.more], and only real packs count.</summary>
     internal static readonly HashSet<string> Packs = new(StringComparer.Ordinal)
     {
-        "accounts", "audio", "compatibility", "debloat", "dev", "display", "drivers", "explorer", "gaming", "keyboard", "network",
+        "accounts", "audio", "boot", "compatibility", "debloat", "defender", "dev", "display", "drivers", "explorer", "gaming", "keyboard", "network",
         "permissions", "power", "printers", "privacy", "recovery", "registry", "repair", "services", "sharing", "startup", "storage",
         "time", "updates", "wsl",
     };

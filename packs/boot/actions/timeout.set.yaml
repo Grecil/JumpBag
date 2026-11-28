@@ -1,0 +1,31 @@
+id: boot.timeout.set
+version: 1.0.0
+title: Set how long the boot menu waits
+description: >-
+  Sets how many seconds the boot menu waits before starting the default entry (bcdedit /timeout), for PCs with
+  more than one system to choose from. 0 skips the menu; with dual boot, that hides the other system until the
+  timeout is raised again (or Shift+Restart is used). The boot menu only waits when there's more than one entry.
+  Undo puts the previous timeout back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: reboot
+touches: [boot-menu]
+commands: [bcdedit.exe, Get-ItemProperty]
+
+params:
+  seconds:
+    type: int
+    required: true
+    max: 300
+
+capture:
+  - script: boot.ps1#GetTimeout
+
+apply: boot.ps1#SetTimeout
+
+verify:
+  - script: boot.ps1#TestTimeout
+
+rollback: boot.ps1#RestoreTimeout

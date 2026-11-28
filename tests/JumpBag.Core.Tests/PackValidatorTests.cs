@@ -176,6 +176,21 @@ public class PackValidatorTests
     }
 
     [Fact]
+    public void BootAction_WithoutATrial_IsAnError()
+    {
+        // A boot change is tried once (Start-BootTrial); a dead-man check can't run before Windows starts.
+        using var pack = WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [boot]"));
+
+        var codes = ErrorCodes(pack);
+        Assert.Contains("action.boot-trial", codes);
+        Assert.DoesNotContain("action.deadman", codes);
+    }
+
+    [Fact]
+    public void BootMenuAction_NeedsNoTrial() =>
+        Assert.DoesNotContain("action.boot-trial", ErrorCodes(WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [boot-menu]"))));
+
+    [Fact]
     public void NetworkAction_WithoutDeadman_IsAnError()
     {
         using var pack = WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [network]"));

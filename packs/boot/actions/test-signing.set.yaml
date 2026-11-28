@@ -1,0 +1,36 @@
+id: boot.test-signing.set
+version: 1.0.0
+title: Turn test signing on or off, for drivers in development (tried once first)
+description: >-
+  SECURITY TRADE-OFF, for driver development. Test signing lets Windows load drivers signed with a test
+  certificate instead of one Microsoft trusts, which is how drivers are tested before release; any driver signed
+  that way loads, including a malicious one. Windows shows "Test Mode" on the desktop while it's on. Secure Boot
+  doesn't allow it: turn Secure Boot off in the firmware first, or this fails and changes nothing. Off turns it back
+  off. The change is tried once: it goes on a copy of the boot entry that starts one time, with BitLocker suspended
+  for that restart, and is kept only if Windows starts with it. Takes effect after a restart.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [boot]
+commands: [Get-BootSetting, Start-BootTrial, Undo-BootChange, Confirm-SecureBootUEFI]
+
+params:
+  state:
+    type: string
+    required: true
+    values: ['on', 'off']
+
+preconditions:
+  - script: boot.ps1#CanSetTestSigning
+
+capture:
+  - script: boot.ps1#GetTestSigning
+
+apply: boot.ps1#SetTestSigning
+
+verify:
+  - script: boot.ps1#TestTestSigningArmed
+
+rollback: boot.ps1#RestoreBootEntry

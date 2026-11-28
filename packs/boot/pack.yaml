@@ -1,0 +1,12 @@
+name: boot
+version: 0.1.0
+title: Boot configuration
+description: >-
+  Changes to how Windows starts: the hypervisor on or off (VMware, VirtualBox and some anti-cheat need it off),
+  test signing for drivers in development, and the boot menu's timeout. A change to the boot entry is tried once
+  first: it goes on a copy that boots one time while the old entry stays the default, with BitLocker suspended for
+  that restart. If Windows starts with it, the change is kept; if not, the next restart is the old entry,
+  unchanged. Every change can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

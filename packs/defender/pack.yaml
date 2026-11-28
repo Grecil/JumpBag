@@ -1,0 +1,10 @@
+name: defender
+version: 0.1.0
+title: Microsoft Defender exclusions
+description: >-
+  Folders Microsoft Defender doesn't scan: a build or repository folder, so compiles and package installs aren't
+  slowed by scanning every file they write. An excluded folder is also a place malware isn't looked for, so adding
+  one is a hazard. Removing one is the way to clean up an exclusion something else added. Both can be undone.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

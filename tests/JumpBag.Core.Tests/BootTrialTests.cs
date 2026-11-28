@@ -1,0 +1,292 @@
+using System.Text;
+using System.Xml.Linq;
+using JumpBag.Engine;
+
+namespace JumpBag.Core.Tests;
+
+/// <summary>
+/// Try-once for boot changes, against a fake boot store that answers bcdedit the way Windows does: arm, then a
+/// restart into the copy (kept) or back into the old entry (dropped), and undo before the restart.
+/// </summary>
+[Collection(nameof(BootTrialTests))] // the hooks are static
+public sealed class BootTrialTests : IDisposable
+{
+    private readonly string journal = Path.Combine(Path.GetTempPath(), "jumpbag-boottrial-tests", Guid.NewGuid().ToString("N"));
+    private readonly FakeBootStore store = new();
+    private bool bitLockerSuspended;
+    private int tasks;
+
+    private readonly Func<string, string, string?> realRead = BootTrial.ReadSetting;
+
+    public BootTrialTests()
+    {
+        BootTrial.ReadSetting = (entry, name) => store.Entries.TryGetValue(entry, out var settings) ? settings.GetValueOrDefault(name) : null;
+        BootTrial.Hooks.Bcdedit = store.Run;
+        BootTrial.Hooks.SuspendBitLocker = () => bitLockerSuspended = true;
+        BootTrial.Hooks.ResumeBitLocker = () => bitLockerSuspended = false;
+        BootTrial.Hooks.RegisterTask = _ => tasks++;
+        BootTrial.Hooks.RemoveTask = () => tasks--;
+    }
+
+    public void Dispose()
+    {
+        BootTrial.ReadSetting = realRead;
+        BootTrial.Hooks.Bcdedit = arguments => ProcessRunner.RunSystem("bcdedit.exe", arguments, TimeSpan.FromSeconds(60));
+        BootTrial.Hooks.SuspendBitLocker = BootTrial.SuspendBitLockerOnce;
+        BootTrial.Hooks.ResumeBitLocker = () => { };
+        BootTrial.Hooks.RegisterTask = _ => { };
+        BootTrial.Hooks.RemoveTask = () => { };
+        if (Directory.Exists(journal))
+            Directory.Delete(journal, recursive: true);
+    }
+
+    private BootTrialState Arm() => BootTrial.Arm(journal, new Dictionary<string, string?> { ["hypervisorlaunchtype"] = "Off" }, "hypervisor off");
+
+    [Fact]
+    public void ArmingChangesOnlyACopyAndBootsItOnce()
+    {
+        var state = Arm();
+
+        Assert.Equal(FakeBootStore.Windows, state.Original);
+        Assert.Equal("Auto", state.Previous["hypervisorlaunchtype"]);
+        Assert.Equal("Off", store.Entries[state.Trial]["hypervisorlaunchtype"]);
+        Assert.Equal("Auto", store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"]); // the default is untouched
+        Assert.Equal(state.Trial, store.BootSequence);
+        Assert.True(bitLockerSuspended);
+        Assert.Equal(1, tasks);
+        Assert.NotNull(BootTrial.Pending(journal));
+    }
+
+    [Fact]
+    public void WindowsStartingFromTheCopyKeepsTheChange()
+    {
+        var state = Arm();
+        store.Restart();
+
+        var result = BootTrial.Settle(journal);
+
+        Assert.Contains("kept", result, StringComparison.Ordinal);
+        Assert.Equal("Off", store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"]);
+        Assert.DoesNotContain(state.Trial, store.DisplayOrder); // out of the boot menu at once
+        Assert.True(store.Entries.ContainsKey(state.Trial)); // but Windows is running from it: deleted at the next start
+        Assert.True(BootTrial.Pending(journal)!.Kept);
+
+        store.Restart();
+        BootTrial.Settle(journal);
+
+        Assert.False(store.Entries.ContainsKey(state.Trial));
+        Assert.Null(BootTrial.Pending(journal));
+        Assert.Equal(0, tasks);
+    }
+
+    [Fact]
+    public void NeverDeletesTheEntryWindowsIsRunningFrom()
+    {
+        // Found on a real PC: deleting it left {current} naming nothing, and every read of the boot entry failed until
+        // the next restart (the undo that followed couldn't check itself).
+        Arm();
+        store.Restart();
+        store.RefuseDeletingCurrent = true;
+
+        BootTrial.Settle(journal);
+
+        Assert.Equal(0, store.DeletesOfCurrent);
+    }
+
+    [Fact]
+    public void WindowsStartingFromTheOldEntryDropsIt()
+    {
+        var state = Arm();
+        store.Restart();
+        store.Restart(); // the trial didn't get as far as the settle task: the boot manager went back to the default
+
+        var result = BootTrial.Settle(journal);
+
+        Assert.Contains("dropped", result, StringComparison.Ordinal);
+        Assert.Equal("Auto", store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"]);
+        Assert.False(store.Entries.ContainsKey(state.Trial));
+        Assert.Null(BootTrial.Pending(journal));
+    }
+
+    [Fact]
+    public void UndoBeforeTheRestartCancelsTheTrial()
+    {
+        var state = Arm();
+
+        BootTrial.Undo(journal, state.Original, state.Previous);
+
+        Assert.False(store.Entries.ContainsKey(state.Trial));
+        Assert.Null(store.BootSequence);
+        Assert.False(bitLockerSuspended);
+        Assert.Null(BootTrial.Pending(journal));
+        Assert.Equal(0, tasks);
+    }
+
+    [Fact]
+    public void UndoAfterItWasKeptPutsTheOldValueBack()
+    {
+        var state = Arm();
+        store.Restart();
+        BootTrial.Settle(journal);
+
+        BootTrial.Undo(journal, state.Original, state.Previous);
+
+        Assert.Equal("Auto", store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"]);
+    }
+
+    [Fact]
+    public void AfterAKeptTrialSettingsAreReadFromTheOriginalNotTheCopyWindowsRunsFrom()
+    {
+        // Undo's own check re-reads the entry. While Windows still runs from the copy, reading {current} saw the copy's
+        // value, the check failed, and a safety stop was set.
+        var state = Arm();
+        store.Restart();
+        BootTrial.Settle(journal);
+        BootTrial.Undo(journal, state.Original, state.Previous);
+
+        Assert.Equal(FakeBootStore.Windows, BootTrial.SettingsEntry(journal));
+        Assert.Equal("Auto", BootTrial.ReadSetting(BootTrial.SettingsEntry(journal), "hypervisorlaunchtype"));
+    }
+
+    [Fact]
+    public void ASecondChangesRollbackLeavesTheFirstChangesTrialAlone()
+    {
+        var first = Arm();
+
+        // A second boot action (test signing) captured, then failed to arm; its rollback undoes with what it saved.
+        var result = BootTrial.Undo(journal, first.Original, new Dictionary<string, string?> { ["testsigning"] = null });
+
+        Assert.Contains("belongs to another change", result, StringComparison.Ordinal);
+        Assert.NotNull(BootTrial.Pending(journal));
+        Assert.Equal(first.Trial, store.BootSequence);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 1, 0, 0, 0, 0, 0, 0, 0 }, 1)]
+    [InlineData(new byte[] { 0 }, 0)]
+    [InlineData(new byte[] { 30, 0, 0, 0, 0, 0, 0, 0 }, 30)]
+    public void ReadsBcdIntegersFromTheHive(byte[] bytes, long value) => Assert.Equal(value, BootTrial.Integer(bytes));
+
+    [Fact]
+    public void OneTrialAtATime()
+    {
+        Arm();
+
+        Assert.Throws<InvalidOperationException>(Arm);
+    }
+
+    [Fact]
+    public void AFailedStepLeavesAnOrdinaryRestart()
+    {
+        store.FailOn = "/bootsequence";
+
+        Assert.Throws<InvalidOperationException>(Arm);
+
+        Assert.Single(store.Entries.Keys, k => k != FakeBootStore.Manager); // the copy was taken out again
+        Assert.Null(store.BootSequence);
+        Assert.Null(BootTrial.Pending(journal));
+    }
+
+    [Theory]
+    [InlineData("hypervisorlaunchtype /f")]
+    [InlineData("x")]
+    [InlineData("")]
+    public void RefusesSettingNamesThatArentOne(string name) =>
+        Assert.Throws<ArgumentException>(() => BootTrial.Arm(journal, new Dictionary<string, string?> { [name] = "Off" }, "test"));
+
+    [Fact]
+    public void TheSettleTaskRunsAsSystemAfterBoot()
+    {
+        var xml = XDocument.Parse(BootTrial.TaskXml(@"C:\JumpBag\jumpbag.exe", @"C:\j", null));
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        Assert.Equal("S-1-5-18", xml.Descendants(ns + "UserId").Single().Value);
+        Assert.Single(xml.Descendants(ns + "BootTrigger"));
+        Assert.StartsWith("boot settle --journal", xml.Descendants(ns + "Arguments").Single().Value, StringComparison.Ordinal);
+    }
+
+    /// <summary>A boot store that answers the bcdedit commands the trial uses, as Windows prints them with /v.</summary>
+    private sealed class FakeBootStore
+    {
+        public const string Manager = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}";
+        public const string Windows = "{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}";
+
+        public Dictionary<string, Dictionary<string, string>> Entries { get; } = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [Manager] = new(StringComparer.OrdinalIgnoreCase) { ["description"] = "Windows Boot Manager", ["timeout"] = "30" },
+            [Windows] = new(StringComparer.OrdinalIgnoreCase) { ["description"] = "Windows 11", ["hypervisorlaunchtype"] = "Auto" },
+        };
+
+        public List<string> DisplayOrder { get; } = [Windows];
+        public string Current { get; private set; } = Windows;
+        public string Default { get; } = Windows;
+        public string? BootSequence { get; private set; }
+        public bool RefuseDeletingCurrent { get; set; }
+        public int DeletesOfCurrent { get; private set; }
+        public string? FailOn { get; set; }
+
+        /// <summary>A restart: the one-time entry if there is one (then it's gone), the default otherwise.</summary>
+        public void Restart()
+        {
+            Current = BootSequence ?? Default;
+            BootSequence = null;
+        }
+
+        private string Resolve(string id) => id switch
+        {
+            "{current}" => Current,
+            "{default}" => Default,
+            "{bootmgr}" => Manager,
+            _ => id,
+        };
+
+        public ProcessResult? Run(string[] arguments)
+        {
+            if (FailOn is not null && arguments[0] == FailOn)
+                return new ProcessResult(1, "", "The operation failed.", false);
+            switch (arguments)
+            {
+                case ["/enum", var id, "/v"] when Entries.TryGetValue(Resolve(id), out var settings):
+                    var text = new StringBuilder("Windows Boot Loader\n-------------------\n").Append($"identifier              {Resolve(id)}\n");
+                    foreach (var (name, value) in settings)
+                        text.Append($"{name,-24}{value}\n");
+                    return Ok(text.ToString());
+                case ["/copy", var source, "/d", var description]:
+                    var copy = $"{{{Guid.NewGuid()}}}";
+                    Entries[copy] = new(Entries[Resolve(source)], StringComparer.OrdinalIgnoreCase) { ["description"] = description };
+                    DisplayOrder.Add(copy);
+                    return Ok($"The entry was successfully copied to {copy}.");
+                case ["/set", var id, var name, var value]:
+                    Entries[Resolve(id)][name] = value;
+                    return Ok("The operation completed successfully.");
+                case ["/deletevalue", "{bootmgr}", "bootsequence"]:
+                    BootSequence = null;
+                    return Ok("");
+                case ["/deletevalue", var id, var name]:
+                    Entries[Resolve(id)].Remove(name);
+                    return Ok("");
+                case ["/bootsequence", var id]:
+                    BootSequence = Resolve(id);
+                    return Ok("");
+                case ["/displayorder", var id, "/remove"]:
+                    DisplayOrder.Remove(Resolve(id));
+                    return Ok("");
+                case ["/delete", var id, ..]:
+                    if (Resolve(id) == Current)
+                        DeletesOfCurrent++;
+                    if (RefuseDeletingCurrent && Resolve(id) == Current)
+                        return new ProcessResult(1, "", "The boot entry is in use.", false);
+                    Entries.Remove(Resolve(id));
+                    DisplayOrder.Remove(Resolve(id));
+                    return Ok("");
+                default:
+                    return new ProcessResult(1, "", $"unexpected: {string.Join(' ', arguments)}", false);
+            }
+        }
+
+        private static ProcessResult Ok(string output) => new(0, output, "", false);
+    }
+}
+
+[CollectionDefinition(nameof(BootTrialTests), DisableParallelization = true)]
+public sealed class BootTrialCollection;

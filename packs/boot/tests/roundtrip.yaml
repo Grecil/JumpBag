@@ -1,0 +1,10 @@
+# Run for real, then undone, on a disposable machine: jumpbag pack roundtrip (see docs/pack-authoring.md).
+# Windows Sandbox has no boot store JumpBag can read or change (bcdedit reports no system device there), so these
+# need real hardware or a full virtual machine.
+skip:
+  - action: boot.hypervisor.set
+    reason: needs real hardware or a full virtual machine; Windows Sandbox has no boot store to change
+  - action: boot.test-signing.set
+    reason: needs real hardware or a full virtual machine, with Secure Boot off; Windows Sandbox has no boot store
+  - action: boot.timeout.set
+    reason: needs real hardware or a full virtual machine; Windows Sandbox has no boot store to change

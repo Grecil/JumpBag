@@ -220,6 +220,37 @@ public static partial class PackValidator
         }
 
         ValidateDeadman(action, file, issues);
+        ValidateBootTrial(action, actionsDir, file, issues);
+    }
+
+    /// <summary>
+    /// A change to the boot entry is tried once: its apply function must call Start-BootTrial, so the next restart
+    /// falls back to the old entry if Windows doesn't start with the change.
+    /// </summary>
+    private static void ValidateBootTrial(ActionManifest action, string actionsDir, string file, List<ValidationIssue> issues)
+    {
+        if (!action.Touches.Contains("boot"))
+            return;
+        if (action.Apply is not { } apply || ScriptRefRegex().Match(apply) is not { Success: true } match
+            || FunctionText(Path.Combine(actionsDir, match.Groups["file"].Value), match.Groups["function"].Value) is not { } body
+            || !body.Contains("Start-BootTrial", StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(Error("action.boot-trial", file,
+                "Actions that touch boot must call Start-BootTrial in their apply function, so the change is tried once and a restart that fails falls back to the old entry. Boot menu changes (timeout, default entry) touch boot-menu instead."));
+        }
+    }
+
+    /// <summary>A function's text, from its definition to the next one; null when the script or function isn't there.</summary>
+    private static string? FunctionText(string scriptPath, string function)
+    {
+        if (!File.Exists(scriptPath))
+            return null;
+        var text = File.ReadAllText(scriptPath);
+        var start = new Regex($@"(?im)^\s*function\s+{Regex.Escape(function)}(?=[\s{{(]|$)").Match(text);
+        if (!start.Success)
+            return null;
+        var next = new Regex(@"(?im)^\s*function\s+").Match(text, start.Index + start.Length);
+        return text[start.Index..(next.Success ? next.Index : text.Length)];
     }
 
     /// <summary>

@@ -14,14 +14,14 @@
   - `wsl.update`: Confirm, irreversible (no supported downgrade).
   - `wsl.feature.set feature=<name> state=on|off`: Confirm + undo, restart needed. Features: `VirtualMachinePlatform`, `Microsoft-Windows-Subsystem-Linux`, `HypervisorPlatform`, `Microsoft-Hyper-V-All`, `Containers-DisposableClientVM` (Sandbox).
 - **Never unregister a distro that still has its disk**, never run `wsl --unregister` for the user, and never suggest it as a fix for a startup error. It deletes everything in the distro. If someone really wants a distro gone, have them back it up first (`wsl --export <distro> <file>.tar`) and run it themselves.
-- **The agent can't change firmware or boot configuration.** Turning on virtualization in the BIOS and `bcdedit /set hypervisorlaunchtype auto` are steps for the user; give them exactly.
+- **The agent can't change firmware.** Turning on virtualization in the BIOS or UEFI settings is a step for the user; give it exactly. The hypervisor itself is the agent's: `boot.hypervisor.set state=auto` turns it back on (tried once first: the old boot entry stays the default until Windows starts with the change), and `state=off` turns it off for VMware, VirtualBox or anti-cheat, which also stops WSL 2.
 - Keep a dead-simple fallback in mind: most one-off WSL glitches clear with `wsl.shutdown`, and then a PC restart.
 
 ## Install and startup errors
 
 | Error | Usual cause | Fix |
 | --- | --- | --- |
-| `0x80370102` "virtual machine could not be started because a required feature is not installed" | Virtualization off in firmware, or Virtual Machine Platform off, or `hypervisorlaunchtype Off` | Firmware: Intel VT-x / AMD SVM, usually under Advanced or CPU settings. Then `wsl.feature.set feature=VirtualMachinePlatform state=on` and restart |
+| `0x80370102` "virtual machine could not be started because a required feature is not installed" | Virtualization off in firmware, or Virtual Machine Platform off, or `hypervisorlaunchtype Off` | Firmware: Intel VT-x / AMD SVM, usually under Advanced or CPU settings. Then `wsl.feature.set feature=VirtualMachinePlatform state=on`; for `hypervisorlaunchtype Off`, `boot.hypervisor.set state=auto`. Restart |
 | `0x80370114` "operation could not be started because a required feature is not installed" | Exploit protection overrides on `vmcompute.exe` (often Control Flow Guard), or Hyper-V features half-installed | If `get_wsl_status` shows `vmComputeExploitProtection`: Windows Security, App & browser control, Exploit protection settings, Program settings, `vmcompute.exe`, remove it (or untick Override for CFG), restart. Otherwise turn Virtual Machine Platform on |
 | `0x8007019e`, or `0x80040154` after an update | The WSL feature is off | `wsl --install --no-distribution`, or `wsl.feature.set feature=Microsoft-Windows-Subsystem-Linux state=on`, restart |
 | `0x800701bc`, "requires an update to its kernel component" | Old WSL without its kernel | `wsl.update` |
@@ -86,7 +86,7 @@ While anything uses Windows' hypervisor (Virtual Machine Platform for WSL 2 and 
 
 ## When the agent can't help directly
 
-- Firmware virtualization, `bcdedit`: user steps (above).
+- Firmware virtualization: a user step (above). The hypervisor launch setting: `boot.hypervisor.set`.
 - Installing a distro, `wsl --export` / `--import` / `--unregister`: the user runs them; explain each first.
 - Problems inside Linux (apt, systemd, permissions): that's Linux administration, not this pack. Help with the commands, but they run in the distro, not through the agent's tools.
 - Running Linux commands from Windows: Windows PowerShell mangles nested quotes in `wsl -- bash -c "..."`. For anything with quotes, write a script (LF line endings) and run `wsl -d <distro> -- bash /mnt/c/path/to/script.sh`.

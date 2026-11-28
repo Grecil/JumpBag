@@ -1,0 +1,36 @@
+id: boot.hypervisor.set
+version: 1.0.0
+title: Turn the Windows hypervisor off or back on (tried once first)
+description: >-
+  Sets whether Windows starts its hypervisor (bcdedit hypervisorlaunchtype). Off lets VMware, VirtualBox and some
+  anti-cheat software use the CPU's virtualization themselves; it also turns off what runs on the hypervisor: WSL 2,
+  Hyper-V, Windows Sandbox, and Memory Integrity and other virtualization-based security. Auto turns it back on.
+  The change is tried once: it goes on a copy of the boot entry that starts one time, with BitLocker suspended for
+  that restart. Two minutes after Windows starts with it, it's kept; if Windows doesn't start, the next restart is
+  the old entry, unchanged. Takes effect after a restart. Undo before the restart cancels the trial.
+
+tier: confirm
+elevation: required
+reboot: required
+applies: reboot
+touches: [boot]
+commands: [Get-BootSetting, Start-BootTrial, Undo-BootChange]
+
+params:
+  state:
+    type: string
+    required: true
+    values: [off, auto]
+
+preconditions:
+  - script: boot.ps1#NoTrialPending
+
+capture:
+  - script: boot.ps1#GetHypervisor
+
+apply: boot.ps1#SetHypervisor
+
+verify:
+  - script: boot.ps1#TestHypervisorArmed
+
+rollback: boot.ps1#RestoreBootEntry

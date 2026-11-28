@@ -118,17 +118,24 @@ internal sealed class BootArea : ICheckpointArea
         var entries = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string>? current = null;
         string? last = null;
+        var afterDashes = false;
         foreach (var raw in listing.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
         {
             if (raw.Length > 0 && raw.Trim().All(c => c == '-'))
             {
                 current = null;
                 last = null;
+                afterDashes = true;
                 continue;
             }
 
             if (raw.Trim().Length == 0)
                 continue;
+
+            // A block's title ("Windows Boot Loader") comes before its dashes: only the line after them starts an entry.
+            if (current is null && !afterDashes)
+                continue;
+            afterDashes = false;
 
             if (char.IsWhiteSpace(raw[0]))
             {

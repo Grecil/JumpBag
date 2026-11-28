@@ -16,11 +16,18 @@ public class HazardsTests
     [InlineData("netsh advfirewall set allprofiles state off", "security")]
     [InlineData("Set-NetFirewallProfile -Profile Domain,Public -Enabled False", "security")]
     [InlineData("Remove-Item C:\\Windows\\System32\\drivers\\old.sys", "system-files")]
+    [InlineData("Start-BootTrial -Settings $s -Description 'hypervisor off'", "boot-trial")]
+    [InlineData("Add-MpPreference -ExclusionPath C:\\Code", "security")]
+    [InlineData("Add-MpPreference -ExclusionProcess cl.exe", "security")]
+    [InlineData("Set-MpPreference -ExclusionPath C:\\Code", "security")] // replaces the whole list
     public void ScriptOperationsAreHazards(string command, string kind) =>
         Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
 
     [Theory]
     [InlineData("bcdedit /enum")]
+    [InlineData("bcdedit /timeout 5")] // the boot menu's wait can't stop Windows starting
+    [InlineData("Remove-MpPreference -ExclusionPath C:\\Code")] // scanning again
+    [InlineData("Add-MpPreference -ThreatIDDefaultAction_Ids 1")]
     [InlineData("Get-MpPreference")]
     [InlineData("Get-ItemProperty -Path $system -Name EnableLUA")]
     [InlineData("Get-NetFirewallProfile")]

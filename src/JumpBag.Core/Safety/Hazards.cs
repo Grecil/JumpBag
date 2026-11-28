@@ -26,6 +26,8 @@ public static partial class Hazards
     {
         ["boot"] = ("Windows may not start, and BitLocker may ask for its recovery key.",
             "undo puts it back. If Windows doesn't start, use Startup Repair or Safe Mode from Windows RE, and keep the BitLocker recovery key at hand (aka.ms/myrecoverykey)."),
+        ["boot-trial"] = ("Windows may not start with the change. It's tried once first: the old boot entry stays the default, and BitLocker is suspended for that one restart.",
+            "if Windows doesn't start, restart: the old entry starts, unchanged, and the change is dropped. Before the restart, undo cancels the trial; after it was kept, undo puts the old setting back."),
         ["security"] = ("This PC loses a protection against malware or attacks until it's turned back on.",
             "undo turns it back on."),
         ["sign-in"] = ("Signing in, or starting programs, can fail.",
@@ -285,10 +287,14 @@ public static partial class Hazards
     /// <summary>Script operations that are hazards, matched against each command rebuilt on one line.</summary>
     public static IReadOnlyList<ScriptRule> ScriptRules { get; } =
     [
-        new("boot", "Editing the boot configuration with bcdedit", new Regex(@"\bbcdedit(\.exe)?\b(?!\s+/enum\b)", Options), ["bcdedit"]),
+        // Reading it, or the boot menu's timeout, can't stop Windows starting.
+        new("boot", "Editing the boot configuration with bcdedit", new Regex(@"\bbcdedit(\.exe)?\b(?!\s+/(enum|timeout)\b)", Options), ["bcdedit"]),
+        new("boot-trial", "Changing the boot entry, tried once first", new Regex(@"^Start-BootTrial\b", Options), ["Start-BootTrial"]),
         new("security", "Turning off Microsoft Defender protection",
             new Regex(@"Set-MpPreference\b.*-Disable\w+\s+(\$true|1)\b|" + RegistryWrite + @"\b(DisableAntiSpyware|DisableRealtimeMonitoring)\b", Options),
             ["Set-MpPreference", "Set-ItemProperty", "New-ItemProperty", "reg"]),
+        new("security", "Excluding files, folders or programs from Microsoft Defender scanning",
+            new Regex(@"^(Add|Set)-MpPreference\b.*-Exclusion(Path|Process|Extension|IpAddress)\b", Options), ["Add-MpPreference", "Set-MpPreference"]),
         new("security", "Changing Tamper Protection", new Regex(RegistryWrite + "TamperProtection", Options), ["Set-ItemProperty", "New-ItemProperty", "reg"]),
         new("security", "Changing User Account Control (EnableLUA)", new Regex(RegistryWrite + @"\bEnableLUA\b", Options), ["Set-ItemProperty", "New-ItemProperty", "reg"]),
         new("security", "Turning off Windows Firewall",

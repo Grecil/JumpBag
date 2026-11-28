@@ -51,6 +51,48 @@ internal static class Cli
             case ["exec", .. var rest]:
                 return SessionCommands.Exec(rest, stdout, stderr);
 
+            case ["boot", "status", .. var rest]:
+            {
+                var journal = rest is ["--journal", var folder] ? folder : JumpBag.Engine.Journal.DefaultDirectory;
+                if (JumpBag.Engine.BootTrial.Pending(journal) is not { } trial)
+                {
+                    stdout.WriteLine("No boot change is waiting for a restart.");
+                    return 0;
+                }
+
+                var running = "";
+                try
+                {
+                    running = JumpBag.Engine.BootTrial.CurrentEntry();
+                }
+                catch (InvalidOperationException)
+                {
+                }
+
+                stdout.WriteLine(trial.Kept
+                    ? $"{trial.Description} was kept; the trial entry {trial.Trial} is removed at the next start."
+                    : running.Equals(trial.Trial, StringComparison.OrdinalIgnoreCase)
+                    ? $"Windows started from the trial entry for {trial.Description}: within about 2 minutes of the start it's settled and kept ('jumpbag boot settle' does it now)."
+                    : $"{trial.Description} is waiting for its trial restart (armed {trial.Armed.LocalDateTime:yyyy-MM-dd HH:mm}{(trial.BitLockerSuspended ? ", BitLocker suspended for it" : "")}). Restart to try it; two minutes after Windows starts it's kept, and if Windows doesn't start, the next restart is the old entry, unchanged.");
+                return 0;
+            }
+
+            case ["boot", "settle", .. var rest]:
+            {
+                // Run by the trial's SYSTEM task two minutes after Windows starts, or by hand.
+                var journal = rest is ["--journal", var folder] ? folder : JumpBag.Engine.Journal.DefaultDirectory;
+                try
+                {
+                    stdout.WriteLine(JumpBag.Engine.BootTrial.Settle(journal) ?? "No boot change was waiting.");
+                    return 0;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    stderr.WriteLine(ex.Message);
+                    return 1;
+                }
+            }
+
             case ["registry", var registryPath, .. var rest]:
             {
                 string? value = null;
@@ -554,6 +596,7 @@ internal static class Cli
         writer.WriteLine("                                    Takes a checkpoint first. run, undo, plan, checkpoint, capture, diff and");
         writer.WriteLine("                                    rollback go through it from an unelevated terminal.");
         writer.WriteLine("  jumpbag session status | end        Show or end the session.");
+        writer.WriteLine("  jumpbag boot status                 A boot change waiting for its trial restart (boot actions try changes once).");
         writer.WriteLine("  jumpbag exec [--yes] [--cwd D] [--timeout S] -- <program> [arguments]   or   jumpbag exec --ps \"<script>\"");
         writer.WriteLine("                                    Run one command with administrator rights (a session, or an elevated");
         writer.WriteLine("                                    terminal). Hazards need --yes; nothing runs during a safety stop. Journaled.");

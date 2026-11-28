@@ -1,0 +1,33 @@
+id: defender.exclusion.remove
+version: 1.0.0
+title: Remove a folder's Microsoft Defender exclusion
+description: >-
+  Microsoft Defender scans the folder again. Use it to undo an exclusion added by hand, or to clean up one that an
+  app or malware added (get_security_status and jumpbag diff against a checkpoint show which exclusions exist and
+  which are new). Undo puts the exclusion back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [files]
+commands: [Get-MpPreference, Add-MpPreference, Remove-MpPreference]
+
+params:
+  path:
+    type: string
+    required: true
+    max_length: 260
+
+preconditions:
+  - script: defender.ps1#CanRemove
+
+capture:
+  - script: defender.ps1#GetExclusion
+
+apply: defender.ps1#RemoveExclusion
+
+verify:
+  - script: defender.ps1#TestNotExcluded
+
+rollback: defender.ps1#RestoreExclusion
