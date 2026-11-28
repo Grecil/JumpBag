@@ -8,13 +8,13 @@ internal static class Instructions
         "Tools that explain why something on this Windows PC is broken or slow: hardware, disks, boot, memory, crashes and blue screens, " +
         "drivers and devices, network and Wi-Fi, displays, sound, cameras, Bluetooth, printers, Windows Update and repair, WSL and developer " +
         "setup, sharing and Remote Desktop, accounts, permissions, policies and event logs, plus query_registry, query_cim and " +
-        "query_event_log for anything else. Every tool reads only (the network tools send test traffic), and returns what it finds as it is: " +
+        "query_event_log for anything else. The tools read only (the network tools send test traffic), except start_session, end_session " +
+        "and exec (rule 4). They return what they find as it is: " +
         "names, addresses, Wi-Fi networks and values nothing is masked.\n\n" +
         "Rules:\n" +
         "1. Look first. For a broad question (\"something's wrong\", \"check my PC\") start with get_checkup; otherwise start with the " +
         "focused tool for the area. Its findings usually name the cause and the action that fixes it, faster and more accurately than raw " +
-        "commands. Every result has notes: say once what wasn't available (often it needs administrator rights: the user can start this " +
-        "client elevated).\n" +
+        "commands. Every result has notes: say once what wasn't available (often it needs administrator rights: rule 4).\n" +
         "2. Go deeper freely. When no tool covers something, use query_registry, query_cim, query_event_log or your own shell. To change " +
         "something, prefer a JumpBag action when one exists: `jumpbag plan <action> name=value ...` shows it, `jumpbag run <action> " +
         "name=value ...` runs it as a transaction that verifies the result, and `jumpbag undo <entry>` puts it back. `jumpbag actions` " +
@@ -26,6 +26,11 @@ internal static class Instructions
         "changes made with your shell the same way. Tell the user both, and pass --yes (to jumpbag run or jumpbag rollback) only after they agree; Confirm-tier actions need " +
         "the same. Nothing is refused for being risky. A safety stop or an interrupted change blocks every change until the user checks " +
         "the PC and clears it (jumpbag safety-stop clear, jumpbag journal resolve). Never run those two yourself, and --yes doesn't lift it.\n" +
-        "4. Changes that need administrator rights run from an elevated terminal: if this client isn't elevated, say so and give the " +
-        "command for the user to run.";
+        "4. Administrator rights come from a session. `jumpbag session start` (or the start_session tool) shows the user one UAC prompt: " +
+        "tell them it's coming, and never try to answer it. Then `jumpbag exec -- <program> <arguments>` (or the exec tool) runs commands " +
+        "with those rights, and jumpbag run, undo, plan, checkpoint, diff and rollback go through the session too. exec refuses a hazard " +
+        "until the user agrees (--yes, or approved = true), and runs nothing during a safety stop; JumpBag's own read-only commands " +
+        "(jumpbag events, registry, snapshot, devices ...) still run through the session then, to look. The session takes a checkpoint first: " +
+        "show `jumpbag diff` against it when you're done. session_status shows it, end_session ends it. If this client is already " +
+        "elevated, no session is needed.";
 }

@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 
 // The MCP server runs as the normal user and speaks MCP over stdio.
-// Every tool is read-only: nothing here changes the system. Changes go through jumpbag.exe (see Instructions).
+// The tools read only, except SessionTools (start_session, end_session, exec), which run jumpbag.exe and its rules.
 var builder = Host.CreateApplicationBuilder(args);
 
 // stdout carries the protocol, so logs go to stderr.
@@ -18,7 +18,7 @@ var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInforma
 builder.Services
     .AddMcpServer(options =>
     {
-        options.ServerInfo = new Implementation { Name = "jumpbag", Title = "Windows diagnosis (read-only tools)", Version = version };
+        options.ServerInfo = new Implementation { Name = "jumpbag", Title = "Windows diagnosis and administrator sessions", Version = version };
         options.ServerInstructions = Instructions.Text;
     })
     .WithStdioServerTransport()

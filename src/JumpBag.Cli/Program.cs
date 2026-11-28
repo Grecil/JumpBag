@@ -11,6 +11,11 @@ internal static class Cli
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
+        // With a session open, commands that need administrator rights to see or change everything go through it:
+        // the same command, run by the broker with its rights, in this folder.
+        if (args is [var command, ..] && JumpBag.Engine.Session.SessionRequest.ForwardedCommands.Contains(command) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
+            return SessionCommands.Forward(args, stdout, stderr);
+
         switch (args)
         {
             case []:
@@ -39,6 +44,12 @@ internal static class Cli
 
             case ["checkpoint" or "capture" or "diff" or "rollback", .. var rest]:
                 return CheckpointCommands.Run(args[0], rest, stdout, stderr);
+
+            case ["session", .. var rest]:
+                return SessionCommands.Session(rest, stdout, stderr);
+
+            case ["exec", .. var rest]:
+                return SessionCommands.Exec(rest, stdout, stderr);
 
             case ["registry", var registryPath, .. var rest]:
             {
@@ -539,6 +550,13 @@ internal static class Cli
         writer.WriteLine("  jumpbag rollback [checkpoint] [--area a,b] [--yes]  Put back what changed. Without --yes, shows what it would do.");
         writer.WriteLine("                                    Saves the current state first, so a rollback can be rolled back.");
         writer.WriteLine("      Common: --checkpoints <folder>, --journal <folder>");
+        writer.WriteLine("  jumpbag session start [--for 2h]    One UAC prompt, then an administrator session for this agent (up to 12h).");
+        writer.WriteLine("                                    Takes a checkpoint first. run, undo, plan, checkpoint, capture, diff and");
+        writer.WriteLine("                                    rollback go through it from an unelevated terminal.");
+        writer.WriteLine("  jumpbag session status | end        Show or end the session.");
+        writer.WriteLine("  jumpbag exec [--yes] [--cwd D] [--timeout S] -- <program> [arguments]   or   jumpbag exec --ps \"<script>\"");
+        writer.WriteLine("                                    Run one command with administrator rights (a session, or an elevated");
+        writer.WriteLine("                                    terminal). Hazards need --yes; nothing runs during a safety stop. Journaled.");
         writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the pack checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
         writer.WriteLine("  jumpbag setup <client>... [--service]  Install this release and register it with claude-code, claude-desktop,");

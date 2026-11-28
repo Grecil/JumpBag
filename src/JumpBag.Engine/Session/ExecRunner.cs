@@ -1,0 +1,395 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using JumpBag.Core.Safety;
+
+namespace JumpBag.Engine.Session;
+
+/// <summary>
+/// Runs one command for jumpbag exec, in this process's rights (the session broker's, or an elevated terminal's):
+/// names its hazards and runs it only with the person's yes, streams its output, and journals it. Nothing here can
+/// undo a command: the session's checkpoint and jumpbag rollback do.
+/// </summary>
+public sealed class ExecRunner(Journal journal)
+{
+    public const string ActionId = "exec";
+
+    /// <summary>
+    /// The command's hazards. PowerShell is parsed like a pack script; cmd is split at &amp;, &amp;&amp;, || and |, and each
+    /// part is checked; sc, reg, takeown and icacls get the same service, registry and ownership checks actions do.
+    /// Relative paths are read from <paramref name="directory"/>, where the command will run.
+    /// </summary>
+    public static List<Hazard> FindHazards(string program, IReadOnlyList<string> arguments, string? directory = null)
+    {
+        var name = Path.GetFileNameWithoutExtension(program);
+        if (name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase))
+            return PowerShellScript(arguments, directory) is { } script ? ScriptText(script) : [];
+        if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
+            return CmdScript(arguments) is { } line ? Chained(line) : [];
+        return Command(name, arguments);
+    }
+
+    /// <summary>One command: the script-operation rules, then what sc, reg, takeown and icacls would change.</summary>
+    private static List<Hazard> Command(string name, IReadOnlyList<string> arguments)
+    {
+        var found = Hazards.Script(string.Join(' ', [name, .. arguments])).ToList();
+        var lower = arguments.Select(a => a.ToLowerInvariant()).ToList();
+        string? After(string option) => lower.IndexOf(option) is var i and >= 0 && i + 1 < arguments.Count ? arguments[i + 1] : null;
+
+        switch (name.ToLowerInvariant())
+        {
+            // sc config <service> start= <type>; sc delete <service>
+            case "sc" when lower.Count >= 2 && lower[0] == "config":
+                var start = lower.IndexOf("start=") is var s and >= 0 && s + 1 < lower.Count ? lower[s + 1] : null;
+                var type = start switch { "disabled" => "Disabled", "demand" => "Manual", "auto" => "Automatic", "delayed-auto" => "AutomaticDelayed", _ => null };
+                if (start is not null && Hazards.Service(arguments[1], type, StepRunner.CurrentStartType(arguments[1])) is { } service)
+                    found.Add(service);
+
+                // Its program, account, type or dependencies changed: as risky as turning it off, whatever its start type.
+                if (lower.Skip(2).Any(a => a is "binpath=" or "obj=" or "type=" or "depend=" or "group=") && Hazards.Service(arguments[1]) is { } changed)
+                    found.Add(changed with { What = $"Changing how service {arguments[1]} runs (its program, account or dependencies): {changed.What}" });
+                break;
+            case "sc" when lower.Count >= 2 && lower[0] == "delete":
+                if (Hazards.Service(arguments[1], "Disabled") is { } removed)
+                    found.Add(removed with { What = $"Deleting service {arguments[1]}: {removed.What}" });
+                break;
+
+            // reg add|delete|import|restore|load <key> [/v name] [/d data]
+            case "reg" when lower.Count >= 2 && lower[0] is "add" or "delete" or "restore" or "copy":
+                if (Hazards.Registry(arguments[1], After("/v"), After("/d")) is { } registry)
+                    found.Add(registry);
+                break;
+
+            // takeown /f <path>; icacls <path> /grant|/setowner|/reset|/remove ...
+            case "takeown":
+                if (After("/f") is { } owned && Hazards.Path(owned) is { } ownership)
+                    found.Add(ownership);
+                break;
+            case "icacls" when arguments.Count >= 2 && lower.Skip(1).Any(a => a.StartsWith("/grant", StringComparison.Ordinal) || a.StartsWith("/remove", StringComparison.Ordinal)
+                || a.StartsWith("/inheritance:", StringComparison.Ordinal) || a is "/setowner" or "/reset" or "/deny" or "/restore" or "/setintegritylevel"):
+                if (Hazards.Path(arguments[0]) is { } permissions)
+                    found.Add(permissions);
+                break;
+        }
+
+        return found;
+    }
+
+    /// <summary>A cmd line split into its commands at &amp;, &amp;&amp;, || and |, each checked on its own.</summary>
+    private static List<Hazard> Chained(string line) =>
+        System.Text.RegularExpressions.Regex.Split(line, @"\s*(?:&&|\|\||&|\|)\s*")
+            .Where(part => part.Trim().Length > 0)
+            .SelectMany(part =>
+            {
+                var words = Words(part.Trim());
+                return Command(Path.GetFileNameWithoutExtension(words[0]), words.Skip(1).ToList());
+            })
+            .DistinctBy(h => h.What)
+            .ToList();
+
+    /// <summary>A command line split into words, double quotes kept together.</summary>
+    private static List<string> Words(string line) =>
+        System.Text.RegularExpressions.Regex.Matches(line, "\"([^\"]*)\"|'([^']*)'|(\\S+)")
+            .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).ToList();
+
+    /// <summary>What cmd runs: everything after /c or /k, past cmd's own switches (/d, /q, /s, /e:on ...).</summary>
+    internal static string? CmdScript(IReadOnlyList<string> arguments)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            if (arguments[i].Equals("/c", StringComparison.OrdinalIgnoreCase) || arguments[i].Equals("/k", StringComparison.OrdinalIgnoreCase))
+                return string.Join(' ', arguments.Skip(i + 1));
+            if (!arguments[i].StartsWith('/'))
+                return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A PowerShell script's hazards, from its parse tree: the pack-script rules, then each command in it, wherever it
+    /// is (after &amp;, in a pipeline or an if block), and never text inside comments or here-strings. Native commands
+    /// (sc, reg, takeown, icacls, cmd /c) get the checks they get when run directly; Set-Service gets the core-service one.
+    /// </summary>
+    private static List<Hazard> ScriptText(string script)
+    {
+        var ast = System.Management.Automation.Language.Parser.ParseInput(script, out _, out _);
+        var commands = ast.FindAll(node => node is System.Management.Automation.Language.CommandAst, searchNestedScriptBlocks: true)
+            .Cast<System.Management.Automation.Language.CommandAst>().ToList();
+        var found = ScriptHazards.Find("script", commands).Select(h => h with { What = h.What[(h.What.IndexOf(": ", h.What.IndexOf(':') + 1, StringComparison.Ordinal) + 2)..] }).ToList();
+
+        foreach (var command in commands)
+        {
+            if (command.GetCommandName() is not { } program)
+                continue; // the name is computed at run time
+            var name = Path.GetFileNameWithoutExtension(program).ToLowerInvariant();
+            var arguments = command.CommandElements.Skip(1).SelectMany(Texts).ToList();
+            found.AddRange(name switch
+            {
+                "sc" or "reg" or "takeown" or "icacls" => Command(name, arguments),
+                "cmd" => CmdScript(arguments) is { } line ? Chained(line) : [],
+                "set-service" => SetService(arguments),
+                _ => [],
+            });
+        }
+
+        return found.DistinctBy(h => h.What).ToList();
+    }
+
+    /// <summary>
+    /// A command's arguments as text: strings without their quotes, parameters as -Name, and a colon-bound value
+    /// (-StartupType:Disabled) as its own argument after its parameter, as if written with a space.
+    /// </summary>
+    private static IEnumerable<string> Texts(System.Management.Automation.Language.CommandElementAst element)
+    {
+        if (element is System.Management.Automation.Language.CommandParameterAst parameter)
+        {
+            yield return "-" + parameter.ParameterName;
+            if (parameter.Argument is { } bound)
+                yield return Value(bound);
+            yield break;
+        }
+
+        yield return Value(element);
+    }
+
+    private static string Value(System.Management.Automation.Language.Ast element) => element switch
+    {
+        System.Management.Automation.Language.StringConstantExpressionAst constant => constant.Value,
+        System.Management.Automation.Language.ExpandableStringExpressionAst expandable => expandable.Value,
+        _ => element.Extent.Text,
+    };
+
+    /// <summary>Set-Service [-Name] X -StartupType Y: a core service or boot driver turned down is a hazard, as with sc.</summary>
+    private static List<Hazard> SetService(IReadOnlyList<string> arguments)
+    {
+        string? name = null, startup = null;
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+            if (argument.Equals("-Name", StringComparison.OrdinalIgnoreCase) && i + 1 < arguments.Count)
+                name = arguments[++i];
+            else if (argument.Equals("-StartupType", StringComparison.OrdinalIgnoreCase) && i + 1 < arguments.Count)
+                startup = arguments[++i];
+            else if (argument.StartsWith('-') && i + 1 < arguments.Count && !arguments[i + 1].StartsWith('-'))
+                i++; // another parameter and its value (a switch, such as -PassThru, has none)
+            else if (argument.StartsWith('-'))
+                continue;
+            else
+                name ??= argument; // the name is the first positional argument
+        }
+
+        if (name is null || startup is null)
+            return [];
+        var type = startup.ToLowerInvariant() switch
+        {
+            "disabled" => "Disabled",
+            "manual" => "Manual",
+            "automatic" => "Automatic",
+            "automaticdelayedstart" => "AutomaticDelayed",
+            _ => null,
+        };
+        return Hazards.Service(name, type, StepRunner.CurrentStartType(name)) is { } hazard ? [hazard] : [];
+    }
+
+    /// <summary>PowerShell's options that take a value: skipped to find the command after them.</summary>
+    private static readonly HashSet<string> ValueOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-inputformat", "-if", "-outputformat", "-of", "-version", "-v", "-configurationname", "-workingdirectory", "-wd", "-psconsolefile", "-settingsfile",
+    };
+
+    /// <summary>
+    /// The script a PowerShell command line runs: -Command's text, -EncodedCommand decoded, -File's contents (read
+    /// from <paramref name="directory"/> when relative), or, after its options, the rest as a command.
+    /// </summary>
+    internal static string? PowerShellScript(IReadOnlyList<string> arguments, string? directory = null)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var option = arguments[i].ToLowerInvariant();
+            if (option is "-command" or "-c" or "/command" or "/c")
+                return string.Join(' ', arguments.Skip(i + 1));
+            if (option is "-encodedcommand" or "-enc" or "-e" or "-ec")
+            {
+                try
+                {
+                    return i + 1 < arguments.Count ? Encoding.Unicode.GetString(Convert.FromBase64String(arguments[i + 1])) : null;
+                }
+                catch (FormatException)
+                {
+                    return arguments[i + 1]; // not base64: PowerShell refuses it, but check the text anyway
+                }
+            }
+
+            if (option is "-file" or "-f")
+            {
+                if (i + 1 >= arguments.Count)
+                    return null;
+                var path = Path.IsPathRooted(arguments[i + 1]) ? arguments[i + 1] : Path.Combine(directory ?? Environment.CurrentDirectory, arguments[i + 1]);
+                return File.Exists(path) ? File.ReadAllText(path) : null;
+            }
+
+            if (ValueOptions.Contains(option))
+            {
+                i++; // its value
+                continue;
+            }
+
+            if (!option.StartsWith('-'))
+                return string.Join(' ', arguments.Skip(i)); // the first word that isn't an option starts the command
+        }
+
+        return null;
+    }
+
+    /// <summary>Runs the request; each line of output goes to <paramref name="write"/>. Returns the exit reply.</summary>
+    public SessionReply Run(SessionRequest request, Action<SessionReply> write)
+    {
+        if (string.IsNullOrWhiteSpace(request.Program))
+            return new SessionReply { Type = "refused", Text = "Name the program to run." };
+
+        // A forwarded jumpbag command applies the stops itself (diff and plan read; run, undo and rollback refuse).
+        // Anything else may change something, and nothing does while a stop or an interrupted change waits for a person.
+        var own = IsOwnForwardedCommand(request);
+        if (!own && WhyStopped() is { } stopped)
+            return new SessionReply { Type = "refused", Text = stopped };
+
+        var hazards = FindHazards(request.Program, request.Arguments, request.Directory);
+        if (hazards.Count > 0 && !request.Approved)
+        {
+            var lines = string.Join("\n", hazards.Select(h => $"HAZARD: {h}"));
+            return new SessionReply { Type = "refused", Text = $"{lines}\nNothing was run. Tell the person what can go wrong and the way back, and run it with --yes only after they agree." };
+        }
+
+        var journaled = !own;
+        var commandLine = string.Join(' ', [Quote(request.Program), .. request.Arguments.Select(Quote)]);
+        var now = DateTimeOffset.Now;
+        var entry = new JournalEntry
+        {
+            Id = string.Create(CultureInfo.InvariantCulture, $"{now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}"),
+            Started = now,
+            ActionId = ActionId,
+            ActionVersion = "1.0.0",
+            Title = commandLine.Length > 200 ? commandLine[..197] + "..." : commandLine,
+            Tier = "exec",
+            Irreversible = true,
+            RequestedBy = request.RequestedBy,
+            Parameters = new Dictionary<string, string> { ["command"] = commandLine, ["directory"] = request.Directory ?? Environment.CurrentDirectory },
+            Reason = "A command run with exec isn't undone by jumpbag undo; jumpbag diff and jumpbag rollback against a checkpoint put back what it changed.",
+        };
+        foreach (var hazard in hazards)
+            entry.Record("hazard", hazard.Kind, true, $"approved: {hazard}");
+        if (journaled)
+            journal.Save(entry);
+
+        var tail = new StringBuilder();
+        void Emit(string type, string? text)
+        {
+            if (text is null)
+                return;
+            lock (tail)
+            {
+                tail.AppendLine(text);
+                if (tail.Length > 8000)
+                    tail.Remove(0, tail.Length - 8000);
+            }
+
+            write(new SessionReply { Type = type, Text = text });
+        }
+
+        int code;
+        try
+        {
+            using var process = new Process
+            {
+                StartInfo = new ProcessStartInfo(request.Program)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    RedirectStandardInput = true,
+                    WorkingDirectory = request.Directory ?? Environment.CurrentDirectory,
+                },
+            };
+            foreach (var argument in request.Arguments)
+                process.StartInfo.ArgumentList.Add(argument);
+            process.OutputDataReceived += (_, e) => Emit("out", e.Data);
+            process.ErrorDataReceived += (_, e) => Emit("err", e.Data);
+            process.Start();
+            process.StandardInput.Close(); // a command that asks for input gets end-of-input, not a hang
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            if (!process.WaitForExit(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds, 1, 24 * 3600))))
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit();
+                Emit("err", $"Stopped after {request.TimeoutSeconds} s (--timeout).");
+                code = -1;
+            }
+            else
+            {
+                process.WaitForExit(); // the rest of the output
+                code = process.ExitCode;
+            }
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            Emit("err", $"Couldn't start {request.Program}: {ex.Message}");
+            code = -1;
+        }
+
+        entry.Record("run", "exit", code == 0, $"exit code {code}\n{tail}");
+        entry.Finished = DateTimeOffset.Now;
+        entry.Outcome = code == 0 ? Outcomes.Committed : Outcomes.Failed;
+        if (journaled)
+            journal.Save(entry);
+        return new SessionReply { Type = "exit", Code = code, Entry = entry.Id };
+    }
+
+    /// <summary>Why nothing may run now: a safety stop, an interrupted change, or a change in progress. Null when clear.</summary>
+    private string? WhyStopped()
+    {
+        if (journal.SafetyStop is { } stop)
+            return $"A safety stop is active ({stop}): exec runs nothing until a person checks the system and runs 'jumpbag safety-stop clear'. Nothing was run.";
+        try
+        {
+            using var held = journal.AcquireLock(); // marking interrupted changes needs the lock, as run and undo do
+            if (journal.MarkInterrupted() is { Count: > 0 } interrupted)
+                return $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). The user checks each, then undoes it ('jumpbag undo <id>') or keeps it ('jumpbag journal resolve <id>'). Nothing was run.";
+        }
+        catch (EngineException ex)
+        {
+            return $"{ex.Message} Nothing was run.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A forwarded jumpbag command, checked from what will run rather than from the flag: this very program (under the
+    /// dotnet host: dotnet.exe with this program's own DLL first), then one of the forwarded commands. Those journal
+    /// themselves or change nothing. Anything else, flag or not, is journaled as an exec.
+    /// </summary>
+    public static bool IsOwnForwardedCommand(SessionRequest request)
+    {
+        if (!request.Forwarded || request.Program is null || Environment.ProcessPath is not { } self)
+            return false;
+        static bool Same(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+        if (!Same(request.Program, self))
+            return false;
+
+        var command = 0;
+        if (Path.GetFileNameWithoutExtension(self).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            if (System.Reflection.Assembly.GetEntryAssembly()?.Location is not { Length: > 0 } dll || request.Arguments.Count == 0 || !Same(request.Arguments[0], dll))
+                return false;
+            command = 1;
+        }
+
+        return request.Arguments.Count > command && SessionRequest.ForwardedCommands.Contains(request.Arguments[command]);
+    }
+
+    private static string Quote(string argument) =>
+        argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"') ? argument : "\"" + argument.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+}

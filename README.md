@@ -20,7 +20,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
 
 Restart Claude Code and try `"why is my PC slow?"` or `"what changed since last week?"`.
 
-**Admin rights:** start Claude Code (or your terminal) with Run as administrator. The tools then read the Security log and admin-only keys, and actions that need administrator rights run. There's no per-change dialog. The agent asks you before a hazard, but the check that actually holds is your client's permission prompt on `jumpbag run ... --yes`. Don't auto-approve `jumpbag run` or `jumpbag rollback`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
+**Admin rights:** when something needs them, the agent runs `jumpbag session start` and Windows shows you one UAC prompt. For the next 2 hours (or `--for 30m`), `jumpbag exec -- <command>` runs commands with administrator rights for that agent only, and `jumpbag run` and `undo` go through it too. The session takes a checkpoint first, ends early with `jumpbag session end` or from the tray, and every command is journaled. Or skip the session: start Claude Code (or your terminal) with Run as administrator. Either way there's no per-change dialog. The agent asks you before a hazard (exec refuses one without `--yes`), but the check that actually holds is your client's permission prompt on `jumpbag exec`, `jumpbag run ... --yes` and the rest. Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
 
 **Optional watcher service**, which notices problems as they happen (from an elevated prompt):
 

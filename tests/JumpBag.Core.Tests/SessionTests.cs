@@ -1,0 +1,200 @@
+using System.Text;
+using JumpBag.Engine;
+using JumpBag.Engine.Session;
+
+namespace JumpBag.Core.Tests;
+
+/// <summary>exec's hazard checks and journal, and the process-tree checks a session relies on.</summary>
+public sealed class SessionTests : IDisposable
+{
+    private readonly string scratch = Path.Combine(Path.GetTempPath(), "jumpbag-session-tests", Guid.NewGuid().ToString("N"));
+
+    public SessionTests() => Directory.CreateDirectory(scratch);
+
+    public void Dispose() => Directory.Delete(scratch, recursive: true);
+
+    [Theory]
+    [InlineData("bcdedit.exe", new[] { "/set", "{current}", "safeboot", "minimal" }, "boot")]
+    [InlineData(@"C:\Windows\System32\cmd.exe", new[] { "/c", "netsh", "advfirewall", "set", "allprofiles", "state", "off" }, "security")]
+    [InlineData("powershell.exe", new[] { "-NoProfile", "-Command", "Set-MpPreference -DisableRealtimeMonitoring $true" }, "security")]
+    [InlineData("pwsh", new[] { "-c", "Format-Volume -DriveLetter D" }, "disk")]
+    [InlineData("powershell.exe", new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "bcdedit /set {current} safeboot minimal" }, "boot")] // options, then the command
+    [InlineData("cmd.exe", new[] { "/d", "/c", "echo ok & diskpart /s wipe.txt" }, "disk")] // cmd's own switches, then a chain
+    [InlineData("sc.exe", new[] { "config", "RpcSs", "start=", "disabled" }, "core-service")]
+    [InlineData("sc.exe", new[] { "delete", "Dhcp" }, "core-service")]
+    [InlineData("reg.exe", new[] { "add", @"HKLM\SYSTEM\CurrentControlSet\Services\RpcSs", "/v", "Start", "/t", "REG_DWORD", "/d", "4", "/f" }, "core-service")]
+    [InlineData("reg.exe", new[] { "delete", @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe", "/f" }, "sign-in")]
+    [InlineData("takeown.exe", new[] { "/f", @"C:\Windows\System32\drivers" }, "system-files")]
+    [InlineData("icacls.exe", new[] { @"C:\Windows\System32\drivers", "/grant", "Users:F" }, "system-files")]
+    [InlineData("powershell.exe", new[] { "-Command", "sc.exe config WinDefend start= disabled" }, "core-service")] // sc inside PowerShell
+    [InlineData("powershell.exe", new[] { "-Command", "Set-Service RpcSs -StartupType Disabled" }, "core-service")]
+    [InlineData("powershell.exe", new[] { "-Command", "Set-Service -Name Dhcp -StartupType Manual" }, "core-service")]
+    [InlineData("powershell.exe", new[] { "-Command", "Set-Service RpcSs -PassThru -StartupType Disabled" }, "core-service")] // a switch first
+    [InlineData("powershell.exe", new[] { "-Command", "Set-Service -Name:RpcSs -StartupType:Disabled" }, "core-service")] // colon-bound values
+    [InlineData("powershell.exe", new[] { "-Command", "if ($true) { & sc.exe config RpcSs start= disabled }" }, "core-service")] // & and a block
+    [InlineData("powershell.exe", new[] { "-Command", "reg delete 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' /v Shell /f" }, "sign-in")] // single quotes
+    [InlineData("powershell.exe", new[] { "-Command", "cmd /c sc config RpcSs start= disabled" }, "core-service")]
+    [InlineData("icacls.exe", new[] { @"C:\Windows\System32\drivers", "/remove:g", "Users" }, "system-files")]
+    [InlineData("sc.exe", new[] { "config", "RpcSs", "binPath=", @"C:\x.exe" }, "core-service")]
+    public void FindsHazardsInCommandLines(string program, string[] arguments, string kind) =>
+        Assert.Contains(ExecRunner.FindHazards(program, arguments), h => h.Kind == kind);
+
+    [Fact]
+    public void ReadsARelativeScriptFromTheCommandsFolder()
+    {
+        File.WriteAllText(Path.Combine(scratch, "tweak.ps1"), "bcdedit /set {current} testsigning on");
+
+        Assert.Contains(ExecRunner.FindHazards("powershell.exe", ["-File", @".\tweak.ps1"], scratch), h => h.Kind == "boot");
+    }
+
+    [Theory]
+    [InlineData("sc.exe", new[] { "config", "Fax", "start=", "disabled" })] // not a core service
+    [InlineData("sc.exe", new[] { "config", "RpcSs", "start=", "auto" })] // turned back on
+    [InlineData("icacls.exe", new[] { @"C:\Windows\System32\drivers" })] // only reads
+    [InlineData("cmd.exe", new[] { "/c", "dir & echo done" })]
+    [InlineData("powershell.exe", new[] { "-Command", "<# sc.exe config RpcSs start= disabled #> Get-Service RpcSs" })] // a comment
+    [InlineData("powershell.exe", new[] { "-Command", "$note = @'\nsc.exe config RpcSs start= disabled\n'@; $note" })] // a here-string
+    [InlineData("powershell.exe", new[] { "-Command", "Set-Service Fax -StartupType Disabled" })] // not a core service
+    [InlineData("powershell.exe", new[] { "-Command", "Set-Service RpcSs -StartupType Automatic" })] // turned back on
+    public void OrdinaryNativeCommandsHaveNone(string program, string[] arguments) => Assert.Empty(ExecRunner.FindHazards(program, arguments));
+
+    [Fact]
+    public void NothingRunsDuringASafetyStop()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        journal.SetSafetyStop("test");
+
+        var reply = new ExecRunner(journal).Run(new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "echo hello"] }, _ => { });
+
+        Assert.Equal("refused", reply.Type);
+        Assert.Contains("safety stop", reply.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NothingRunsWhileAChangeIsInterrupted()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        journal.Save(new JournalEntry { Id = "20991231-000000-crash9", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Applying });
+
+        var reply = new ExecRunner(journal).Run(new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "echo hello"] }, _ => { });
+
+        Assert.Equal("refused", reply.Type);
+        Assert.Contains("interrupted", reply.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyThisProgramRunningAForwardedCommandSkipsTheJournal()
+    {
+        var self = Environment.ProcessPath!; // the test host: dotnet.exe or testhost.exe
+        var hostedDll = System.Reflection.Assembly.GetEntryAssembly()?.Location ?? "";
+        var underDotnet = Path.GetFileNameWithoutExtension(self).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        List<string> Args(params string[] rest) => underDotnet ? [hostedDll, .. rest] : [.. rest];
+
+        Assert.True(ExecRunner.IsOwnForwardedCommand(new SessionRequest { Program = self, Arguments = Args("run", "x"), Forwarded = true }));
+        Assert.False(ExecRunner.IsOwnForwardedCommand(new SessionRequest { Program = self, Arguments = Args("run", "x"), Forwarded = false }));
+        Assert.False(ExecRunner.IsOwnForwardedCommand(new SessionRequest { Program = self, Arguments = Args("exec", "x"), Forwarded = true })); // not a forwarded command
+        Assert.False(ExecRunner.IsOwnForwardedCommand(new SessionRequest { Program = @"C:\Windows\System32\cmd.exe", Arguments = ["run"], Forwarded = true }));
+        if (underDotnet)
+            Assert.False(ExecRunner.IsOwnForwardedCommand(new SessionRequest { Program = self, Arguments = [@"C:\other\tool.dll", "run"], Forwarded = true })); // another DLL under the same host
+    }
+
+    [Fact]
+    public void FindsHazardsInEncodedPowerShell()
+    {
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("bcdedit /set {current} testsigning on"));
+
+        Assert.Contains(ExecRunner.FindHazards("powershell.exe", ["-EncodedCommand", encoded]), h => h.Kind == "boot");
+    }
+
+    [Theory]
+    [InlineData("whoami.exe", new[] { "/groups" })]
+    [InlineData("powershell.exe", new[] { "-Command", "Get-Service WinDefend" })]
+    [InlineData("bcdedit.exe", new[] { "/enum" })]
+    public void OrdinaryCommandsHaveNone(string program, string[] arguments) => Assert.Empty(ExecRunner.FindHazards(program, arguments));
+
+    [Fact]
+    public void AHazardDoesntRunWithoutAYes()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+
+        var reply = new ExecRunner(journal).Run(new SessionRequest { Op = "exec", Program = "bcdedit.exe", Arguments = ["/set", "{current}", "safeboot", "minimal"] }, _ => { });
+
+        Assert.Equal("refused", reply.Type);
+        Assert.Contains("HAZARD", reply.Text, StringComparison.Ordinal);
+        Assert.Empty(journal.List());
+    }
+
+    [Fact]
+    public void JournalsTheCommandItsExitAndItsOutput()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var output = new List<string>();
+
+        var reply = new ExecRunner(journal).Run(new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "echo hello& exit 3"] }, r => output.Add(r.Text!));
+
+        Assert.Equal(3, reply.Code);
+        Assert.Contains("hello", output);
+        var entry = journal.Load(reply.Entry!)!;
+        Assert.Equal(ExecRunner.ActionId, entry.ActionId);
+        Assert.Equal(Outcomes.Failed, entry.Outcome);
+        Assert.Contains(entry.Steps, s => s.Detail.Contains("hello", StringComparison.Ordinal));
+        Assert.True(entry.Irreversible);
+    }
+
+    [Fact]
+    public void ACommandCutShortDoesntBlockLaterChanges()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        journal.Save(new JournalEntry { Id = "20991231-000000-exec01", Started = DateTimeOffset.Now, ActionId = ExecRunner.ActionId, Outcome = Outcomes.Applying });
+
+        Assert.Empty(journal.MarkInterrupted());
+    }
+
+    [Fact]
+    public void ThisProcessDescendsFromItsParentButNotFromAStranger()
+    {
+        var parent = ProcessTree.Parents()[Environment.ProcessId];
+        var me = ProcessTree.Identify(Environment.ProcessId)!;
+
+        Assert.True(ProcessTree.Descends(Environment.ProcessId, ProcessTree.Identify(parent)!));
+        Assert.True(ProcessTree.Descends(Environment.ProcessId, me));
+        Assert.False(ProcessTree.Descends(Environment.ProcessId, me with { Started = me.Started.AddMinutes(-5) })); // a reused id
+        Assert.False(ProcessTree.Descends(parent, me));
+    }
+
+    [Fact]
+    public void ReadOnlyCommandsAreForwardedButThoseThatFixThingsArent()
+    {
+        Assert.Contains("events", SessionRequest.ForwardedCommands);
+        Assert.Contains("registry", SessionRequest.ForwardedCommands);
+        Assert.DoesNotContain("network", SessionRequest.ForwardedCommands); // network fix changes things
+        Assert.DoesNotContain("repair", SessionRequest.ForwardedCommands);
+        Assert.DoesNotContain("safety-stop", SessionRequest.ForwardedCommands); // the person clears stops
+        Assert.DoesNotContain("exec", SessionRequest.ForwardedCommands);
+    }
+
+    [Fact]
+    public void ALeftOverSessionFileIsNoSession()
+    {
+        // A file whose broker isn't running (this test process's id with another start time) is ignored.
+        var path = SessionState.FilePath;
+        var saved = File.Exists(path) ? File.ReadAllText(path) : null;
+        if (saved is not null)
+            return; // a real session is open on this PC: leave it alone
+        try
+        {
+            new SessionState { State = "ready", BrokerPid = Environment.ProcessId, BrokerStarted = DateTime.UtcNow.AddDays(-1) }.Save();
+            Assert.Null(SessionState.Load());
+        }
+        finally
+        {
+            SessionState.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData(new[] { "-NoProfile", "-Command", "Get-Date", "-Format", "o" }, "Get-Date -Format o")]
+    [InlineData(new[] { "Get-Date" }, "Get-Date")]
+    [InlineData(new[] { "-NoProfile" }, null)]
+    public void ReadsThePowerShellAScriptRuns(string[] arguments, string? script) => Assert.Equal(script, ExecRunner.PowerShellScript(arguments));
+}

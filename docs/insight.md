@@ -10,7 +10,7 @@ The CLI exposes the same data with `jumpbag snapshot`.
 
 ## Tools
 
-All 38 tools are read-only. The network tools send test traffic and nothing else. A test checks that this table lists every tool the server has.
+All 42 tools are listed here. All but three are read-only (the network tools send test traffic and nothing else); `start_session`, `end_session` and `exec` open an administrator session and run commands through it, with the CLI's rules (one UAC prompt, hazards need approval, every command journaled). A test checks that this table lists every tool the server has.
 
 **The PC**
 
@@ -33,6 +33,10 @@ All 38 tools are read-only. The network tools send test traffic and nothing else
 | `query_event_log` | Any event log, the Security log included when run elevated, filtered by source, ID, level and time, with repeats grouped |
 | `query_registry` | Any registry key's values and subkeys, down to 5 levels, for settings no focused tool covers. Every hive this process can open (the SAM and SECURITY hives need SYSTEM); every value as it is, binary values as hex |
 | `query_cim` | One WQL SELECT in any WMI namespace, every property as it is, capped in rows (50 by default, up to 5,000), columns and time |
+| `start_session` | Opens an administrator session: the user sees one UAC prompt, and a checkpoint is taken first. For clients without a shell of their own |
+| `session_status` | Whether a session is open, until when, and its checkpoint |
+| `end_session` | Ends the session early |
+| `exec` | Runs one program with the session's administrator rights and returns its output and exit code. Hazards are refused until the user agrees (`approved`); every command is journaled |
 
 **Repair, crashes and drivers** ([guide](repair-and-drivers.md))
 
@@ -86,7 +90,7 @@ The tools work as a normal user. A few details need an elevated process:
 - TPM state.
 - Some system folders in the disk scan.
 
-To include them, start Claude Code, or run `jumpbag snapshot`, from a terminal opened with "Run as administrator". The tools are still read-only when elevated.
+To include them, the agent opens a session (`jumpbag session start`, or the `start_session` tool: one UAC prompt) and runs what needs the rights through `jumpbag exec`; or start Claude Code, or run `jumpbag snapshot`, from a terminal opened with "Run as administrator". The tools are still read-only when elevated.
 
 ## Privacy
 

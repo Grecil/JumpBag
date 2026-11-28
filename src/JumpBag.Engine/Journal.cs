@@ -104,8 +104,10 @@ public sealed class Journal(string directory)
         }
     }
 
+    // A command run with exec isn't a transaction: if it's cut short (Ctrl+C, a closed window), there's no saved
+    // state to undo or keep, so it doesn't block later changes the way an interrupted action does.
     private static bool IsOpen(JournalEntry entry) =>
-        entry.UndoneBy is null && entry.Outcome is Outcomes.Applying or Outcomes.Interrupted;
+        entry.UndoneBy is null && entry.Outcome is Outcomes.Applying or Outcomes.Interrupted && entry.ActionId != Session.ExecRunner.ActionId;
 
     private string OpenDirectory => Path.Combine(Directory, "open");
 
@@ -214,7 +216,11 @@ public sealed class Journal(string directory)
             Save(entry);
         }
 
-        return entries.Where(e => e.Outcome == Outcomes.Interrupted && e.UndoneBy is null).ToList();
+        // An exec entry left from before exec stopped counting as open: its marker goes, and it blocks nothing.
+        foreach (var exec in entries.Where(e => e.ActionId == Session.ExecRunner.ActionId))
+            File.Delete(MarkerOf(exec.Id));
+
+        return entries.Where(e => e.Outcome == Outcomes.Interrupted && e.UndoneBy is null && e.ActionId != Session.ExecRunner.ActionId).ToList();
     }
 
     /// <summary>Set after a rollback fails. Auto actions are blocked until a person clears it.</summary>

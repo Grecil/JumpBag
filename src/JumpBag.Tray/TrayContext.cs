@@ -101,8 +101,60 @@ internal sealed class TrayContext : ApplicationContext
         markAll.Enabled = unseen.Count > 0;
         if (!WatcherScan.ServiceInstalled())
             menu.Items.Add(new ToolStripMenuItem("The watcher service isn't installed (install.ps1 -Service)") { Enabled = false });
+
+        // The administrator session, while one is open: who has it, and how long is left.
+        if (OpenSession() is { } session)
+        {
+            menu.Items.Add(new ToolStripSeparator());
+            var left = session.Expires - DateTimeOffset.Now;
+            menu.Items.Add(new ToolStripMenuItem($"Admin session for {session.Agent}: {Math.Max(0, (int)left.TotalMinutes)} min left") { Enabled = false });
+            menu.Items.Add("End the admin session", null, (_, _) => EndSession());
+        }
+
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
+    }
+
+    private sealed record SessionInfo(DateTimeOffset Expires, string Agent);
+
+    /// <summary>The session the broker describes in session.json, if one is open (its broker still running).</summary>
+    private static SessionInfo? OpenSession()
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "session.json");
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            if (root.GetProperty("state").GetString() != "ready" || !root.TryGetProperty("brokerPid", out var pid))
+                return null;
+            using var broker = System.Diagnostics.Process.GetProcessById(pid.GetInt32());
+            // The id may belong to another process by now: the broker's start time says whether it's still the one.
+            if (broker.HasExited || !root.TryGetProperty("brokerStarted", out var started)
+                || Math.Abs((broker.StartTime.ToUniversalTime() - started.GetDateTime().ToUniversalTime()).TotalSeconds) > 1)
+                return null;
+            var agent = root.TryGetProperty("agent", out var a) && a.TryGetProperty("name", out var name) ? name.GetString() ?? "the agent" : "the agent";
+            return new SessionInfo(root.GetProperty("expires").GetDateTimeOffset(), agent);
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Ends it through the installed CLI, as `jumpbag session end` would.</summary>
+    private static void EndSession()
+    {
+        var cli = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "jumpbag.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "cli", "jumpbag.exe"),
+        }.FirstOrDefault(File.Exists);
+        if (cli is null)
+            return;
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(cli, "session end") { UseShellExecute = false, CreateNoWindow = true });
+        process?.WaitForExit(10_000);
     }
 
     private void ShowFindings(string? select = null)
