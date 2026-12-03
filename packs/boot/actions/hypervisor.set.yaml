@@ -33,4 +33,8 @@ apply: boot.ps1#SetHypervisor
 verify:
   - script: boot.ps1#TestHypervisorArmed
 
+# For recipes: in effect, or armed for the trial restart (verify checks only the trial).
+state:
+  - script: boot.ps1#TestHypervisorIs
+
 rollback: boot.ps1#RestoreBootEntry

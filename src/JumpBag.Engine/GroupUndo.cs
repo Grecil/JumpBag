@@ -101,6 +101,10 @@ public static class GroupUndo
     }
 
     /// <summary>One line per change, as the plan and the summary show them.</summary>
-    public static string Line(GroupUndoItem item) =>
-        $"{item.Entry.Id}  {item.Entry.ActionId}{(item.Entry.Parameters.Count > 0 ? " " + string.Join(" ", item.Entry.Parameters.Select(p => $"{p.Key}={p.Value}")) : "")}{(item.Side == JournalSide.Machine ? "  (administrator rights)" : "")}";
+    public static string Line(GroupUndoItem item)
+    {
+        // An exec's argv only repeats its command, split for recipes.
+        var shown = item.Entry.Parameters.Where(p => !(item.Entry.ActionId == Session.ExecRunner.ActionId && p.Key == "argv")).ToList();
+        return $"{item.Entry.Id}  {item.Entry.ActionId}{(shown.Count > 0 ? " " + string.Join(" ", shown.Select(p => $"{p.Key}={p.Value}")) : "")}{(item.Side == JournalSide.Machine ? "  (administrator rights)" : "")}";
+    }
 }

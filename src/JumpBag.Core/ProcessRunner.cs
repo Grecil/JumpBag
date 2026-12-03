@@ -24,10 +24,12 @@ public static class ProcessRunner
         TimeSpan timeout,
         List<string>? notes = null,
         Encoding? outputEncoding = null,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        string? workingDirectory = null)
     {
         var start = new ProcessStartInfo(file)
         {
+            WorkingDirectory = workingDirectory ?? "",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,

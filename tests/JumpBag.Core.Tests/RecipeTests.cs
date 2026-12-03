@@ -1,0 +1,485 @@
+using System.Text.Json;
+using JumpBag.Engine;
+using JumpBag.Engine.Recipes;
+using JumpBag.Engine.Session;
+using Microsoft.Win32;
+
+namespace JumpBag.Core.Tests;
+
+/// <summary>
+/// Recipes: the YAML round trip, export from the journal, and drift and apply against a test action that sets a
+/// value under HKCU\Software\JumpBagPlaceholder\Tests (removed afterwards).
+/// </summary>
+public sealed class RecipeTests : IDisposable
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly string root = Path.Combine(Path.GetTempPath(), "agent-recipe-tests", Guid.NewGuid().ToString("N"));
+    private readonly string keyName = Guid.NewGuid().ToString("N");
+
+    private string KeySubpath => $@"Software\JumpBagPlaceholder\Tests\{keyName}";
+    private string KeyPath => $@"HKCU:\{KeySubpath}";
+
+    public void Dispose()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(KeySubpath, throwOnMissingSubKey: false);
+        try
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    // ----- the file -----
+
+    [Fact]
+    public void RoundTripsThroughYaml()
+    {
+        var recipe = new Recipe
+        {
+            Title = "Dev box: it's mine",
+            Description = "Two lines\nof description.",
+            Steps =
+            [
+                new RecipeStep { Action = "dev.path.add", Params = new() { ["path"] = @"C:\tools\bin", ["scope"] = "yes", ["layout"] = "0409:00020409", ["note"] = " leading space" } },
+                new RecipeStep { Action = "explorer.file-extensions.show" },
+                new RecipeStep { Exec = ["winget", "install", "--id", "Git.Git", "-e"], Check = ["where.exe", "git"] },
+                new RecipeStep { Ps = "Set-Content x 'a'\n  indented line\n\nafter a blank\n", CheckPs = "Test-Path x" },
+                new RecipeStep { Ps = "no trailing newline" },
+                new RecipeStep { Ps = " starts with a space\nand two lines" },
+                new RecipeStep { Ps = "windows\r\nline ends" },
+                new RecipeStep { Exec = ["cmd", "/c", "echo \"quoted\" and 'single' and\ttab"] },
+                new RecipeStep { Exec = ["cmd", "/c", "echo", ""], Check = ["cmd", "/c", ""] }, // an empty argument is still one
+            ],
+        };
+
+        var back = Recipe.Parse(recipe.ToYaml(), "test");
+
+        Assert.Equal(recipe.Title, back.Title);
+        Assert.Equal(recipe.Description, back.Description);
+        Assert.Equal(recipe.Steps.Count, back.Steps.Count);
+        for (var i = 0; i < recipe.Steps.Count; i++)
+        {
+            Assert.True(recipe.Steps[i].SameAs(back.Steps[i]), $"step {i + 1} differs");
+            Assert.Equal(recipe.Steps[i].Check, back.Steps[i].Check);
+            Assert.Equal(recipe.Steps[i].CheckPs, back.Steps[i].CheckPs);
+        }
+    }
+
+    [Fact]
+    public void CommentedOutStepsAreNotSteps()
+    {
+        var recipe = new Recipe
+        {
+            Title = "t",
+            Steps = [new RecipeStep { Exec = ["whoami"], Commented = true, Note = "only looked?" }, new RecipeStep { Action = "a.b.c" }],
+        };
+
+        var yaml = recipe.ToYaml();
+        Assert.Contains("  # - exec: [whoami]", yaml);
+        var back = Recipe.Parse(yaml, "test");
+        Assert.Equal("a.b.c", Assert.Single(back.Steps).Action);
+        Assert.Empty(Recipe.Parse(new Recipe { Title = "t", Steps = [new RecipeStep { Exec = ["x"], Commented = true }] }.ToYaml(), "test").Steps);
+    }
+
+    [Theory]
+    [InlineData("format: 1\nsteps:\n  - action: a.b\n    exec: [x]\n", "exactly one of action, exec or ps")]
+    [InlineData("format: 1\nsteps:\n  - {}\n", "exactly one of action, exec or ps")]
+    [InlineData("format: 1\nsteps:\n  - exec: []\n", "exec is a list")]
+    [InlineData("format: 1\nsteps:\n  - exec: ['', a]\n", "exec is a list")]
+    [InlineData("format: 1\nsteps:\n  - exec: [x]\n    check: ['']\n", "check is a list")]
+    [InlineData("format: 1\nsteps:\n  - exec: [x]\n    check: []\n", "check is a list")]
+    [InlineData("format: 1\nsteps:\n  - ps: x\n    check_ps: ' '\n", "check_ps is empty")]
+    [InlineData("format: 1\nsteps:\n  - exec: [x]\n    params: { a: b }\n", "params go with an action")]
+    [InlineData("format: 1\nsteps:\n  - action: a.b\n    check: [x]\n", "an action checks itself")]
+    [InlineData("format: 1\nsteps:\n  - ps: x\n    check: [y]\n    check_ps: z\n", "not both")]
+    [InlineData("format: 2\nsteps: []\n", "format 2")]
+    [InlineData("format: 1\nstepz: []\n", "line")]
+    public void RefusesBadRecipes(string yaml, string expected)
+    {
+        var error = Assert.Throws<RecipeException>(() => Recipe.Parse(yaml, "recipe.yaml"));
+        Assert.Contains(expected, error.Message);
+    }
+
+    // ----- sources -----
+
+    [Theory]
+    [InlineData("https://github.com/someone/dotfiles", true)]
+    [InlineData("git@github.com:someone/dotfiles.git", true)]
+    [InlineData("file:///C:/recipes/mine", true)]
+    [InlineData("someone/dotfiles.git", true)]
+    [InlineData(@"C:\definitely\not\here", false)]
+    [InlineData("my-recipe", false)]
+    public void TellsGitUrlsFromFolders(string source, bool git) => Assert.Equal(git, RecipeSource.IsGit(source));
+
+    [Fact]
+    public void ClonesIntoAShortFolderNamedForTheRepository()
+    {
+        Assert.EndsWith(@"github.com_someone_dotfiles", RecipeSource.CloneFolder("https://github.com/someone/dotfiles.git"));
+        Assert.Equal(RecipeSource.CloneFolder("git@github.com:someone/dotfiles.git"), RecipeSource.CloneFolder("git@github.com:someone/dotfiles"));
+
+        var longUrl = "https://example.com/" + string.Join('/', Enumerable.Repeat("a-rather-long-segment", 8)) + "/recipe";
+        var name = Path.GetFileName(RecipeSource.CloneFolder(longUrl));
+        Assert.True(name.Length <= 49, name);
+        Assert.EndsWith("_recipe-" + name[^8..], name);
+        Assert.NotEqual(name, Path.GetFileName(RecipeSource.CloneFolder(longUrl + "2")));
+    }
+
+    [Fact]
+    public void ApplyRefusesAGitRecipeNeverShown()
+    {
+        var previous = Environment.GetEnvironmentVariable("JUMPBAG_RECIPES");
+        Environment.SetEnvironmentVariable("JUMPBAG_RECIPES", Path.Combine(root, "cache"));
+        try
+        {
+            var error = Assert.Throws<RecipeException>(() => RecipeSource.Open("https://example.invalid/never/fetched.git", fetch: false));
+            Assert.Contains("recipe show", error.Message);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("JUMPBAG_RECIPES", previous);
+        }
+    }
+
+    // ----- export -----
+
+    private static JournalEntry Entry(string id, int minute, string action, Dictionary<string, string>? parameters = null, string outcome = Outcomes.Committed, bool irreversible = false, string? undoOf = null, string? undoneBy = null) => new()
+    {
+        Id = id,
+        ActionId = action,
+        Started = T0.AddMinutes(minute),
+        Outcome = outcome,
+        Irreversible = irreversible,
+        UndoOf = undoOf,
+        UndoneBy = undoneBy,
+        Parameters = parameters ?? [],
+    };
+
+    private static JournalEntry Exec(string id, int minute, string[] argv, string outcome = Outcomes.Committed) =>
+        Entry(id, minute, ExecRunner.ActionId, new() { ["command"] = string.Join(' ', argv), ["argv"] = JsonSerializer.Serialize(argv) }, outcome, irreversible: true);
+
+    [Fact]
+    public void ExportsSettingsStillInPlaceAndLeavesOutTheRest()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Entry("set", 1, "test.flag.set", new() { ["value"] = "1" }),
+            Entry("undone", 2, "test.flag.set", new() { ["value"] = "2" }, undoneBy: "undo-2"),
+            Entry("undo-2", 3, "test.flag.set", outcome: Outcomes.Undone, undoOf: "undone"),
+            Entry("refused", 4, "test.flag.set", new() { ["value"] = "3" }, outcome: Outcomes.Refused),
+            Entry("rolled-back", 5, "test.flag.set", new() { ["value"] = "4" }, outcome: Outcomes.RolledBack),
+            Entry("pause", 6, "test.pause.set"),
+            Entry("cleanup", 7, "gone.cleanup.run", irreversible: true),
+            Entry("again", 8, "test.flag.set", new() { ["value"] = "1" }), // the same as "set": once, here
+        };
+
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t"));
+
+        var step = Assert.Single(result.Recipe.Steps);
+        Assert.Equal("test.flag.set", step.Action);
+        Assert.Equal("1", step.Params["value"]);
+        Assert.Equal(["undone", "pause", "cleanup"], result.LeftOut.Select(l => l.Entry.Id));
+        Assert.Contains("temporary", result.LeftOut[1].Why);
+        Assert.Contains("one-off", result.LeftOut[2].Why);
+    }
+
+    [Fact]
+    public void DropsAnEarlierValueALaterRunReplaced()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Entry("first", 1, "test.flag.set", new() { ["value"] = "1" }),
+            Entry("second", 2, "test.flag.set", new() { ["value"] = "2" }),
+        };
+
+        // Without a way to check, both stay; with one, the value that isn't in place goes.
+        Assert.Equal(2, RecipeExport.Export(entries, catalog, new ExportOptions("t")).Recipe.Steps.Count);
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: s => s.Params["value"] == "2"));
+        Assert.Equal("2", Assert.Single(result.Recipe.Steps).Params["value"]);
+        Assert.Contains("superseded", Assert.Single(result.LeftOut).Why);
+
+        // Both in place (two different paths added, say): both stay. Can't tell: both stay.
+        Assert.Equal(2, RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: _ => true)).Recipe.Steps.Count);
+        Assert.Equal(2, RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: _ => null)).Recipe.Steps.Count);
+    }
+
+    [Fact]
+    public void ExportsCommandsCommentedOutUnlessAsked()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Exec("look", 1, ["whoami.exe", "/groups"]),
+            Exec("failed", 2, ["winget", "install", "x"], Outcomes.Failed),
+            Exec("self", 3, [@"C:\Tools\jumpbag.exe", "run", "a.b"]),
+            Exec("ps", 4, ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "Set-Thing 1"]),
+        };
+
+        var commented = RecipeExport.Export(entries, catalog, new ExportOptions("t"));
+        Assert.All(commented.Recipe.Steps, s => Assert.True(s.Commented));
+        Assert.Equal(["failed", "self"], commented.LeftOut.Select(l => l.Entry.Id));
+
+        var included = RecipeExport.Export(entries, catalog, new ExportOptions("t", IncludeCommands: true));
+        Assert.Equal(2, included.Recipe.Steps.Count);
+        Assert.False(included.Recipe.Steps[0].Commented);
+        Assert.Equal(["whoami.exe", "/groups"], included.Recipe.Steps[0].Exec);
+        Assert.Equal("Set-Thing 1", included.Recipe.Steps[1].Ps); // exec --ps comes back as a script
+    }
+
+    [Fact]
+    public void AStepAnotherRecipeRanComesBackWithItsFolderAsRecipe()
+    {
+        var (catalog, engine, journal, folder) = Setup();
+        var other = new RecipeRunner(catalog, journal, engine, folder);
+        var (program, arguments) = other.Command(new RecipeStep { Ps = "Copy-Item (Join-Path $Recipe 'a.txt') ~" });
+        var script = Exec("ps", 1, [program, .. arguments]);
+        var (exeProgram, exeArguments) = other.Command(new RecipeStep { Exec = ["cmd.exe", "/c", @"type {recipe}\a.txt"] });
+        var command = Exec("exe", 2, [exeProgram, .. exeArguments]);
+        foreach (var entry in new[] { script, command })
+        {
+            entry.RequestedBy = "recipe";
+            entry.Parameters["directory"] = folder;
+        }
+
+        var steps = RecipeExport.Export([script, command], catalog, new ExportOptions("t", IncludeCommands: true)).Recipe.Steps;
+
+        Assert.Equal("Copy-Item (Join-Path $Recipe 'a.txt') ~", steps[0].Ps);
+        Assert.Equal(["cmd.exe", "/c", @"type {recipe}\a.txt"], steps[1].Exec);
+        Assert.All(steps, s => Assert.Contains(folder, s.Note));
+    }
+
+    [Fact]
+    public void CarriesTheScriptACommandRan()
+    {
+        var (catalog, _, _, _) = Setup();
+        var scripts = Path.Combine(root, "elsewhere");
+        Directory.CreateDirectory(scripts);
+        File.WriteAllText(Path.Combine(scripts, "tweak.ps1"), "Set-Thing 2");
+        var entry = Exec("file", 1, ["powershell.exe", "-File", "tweak.ps1", "-Fast"]);
+        entry.Parameters["directory"] = scripts;
+
+        var folder = Path.Combine(root, "recipe");
+        var result = RecipeExport.Export([entry], catalog, new ExportOptions("t", folder, IncludeCommands: true));
+
+        Assert.Equal(["powershell.exe", "-File", @"{recipe}\scripts\tweak.ps1", "-Fast"], Assert.Single(result.Recipe.Steps).Exec);
+        var copied = Assert.Single(result.Scripts);
+        Assert.Equal(Path.Combine(scripts, "tweak.ps1"), copied.From);
+        Assert.Equal(Path.Combine(folder, "scripts", "tweak.ps1"), copied.To);
+    }
+
+    [Theory]
+    [InlineData("whoami.exe /groups", new[] { "whoami.exe", "/groups" })]
+    [InlineData("powershell.exe -Command \"Get-Item 'C:\\x y'\"", new[] { "powershell.exe", "-Command", "Get-Item 'C:\\x y'" })]
+    [InlineData("cmd /c \"say \\\"hi\\\"\" \"\"", new[] { "cmd", "/c", "say \"hi\"", "" })]
+    public void SplitsOldExecCommandLines(string commandLine, string[] expected) =>
+        Assert.Equal(expected, RecipeExport.SplitCommandLine(commandLine));
+
+    // ----- drift and apply -----
+
+    private (ActionCatalog Catalog, TransactionEngine Engine, Journal Journal, string Folder) Setup()
+    {
+        var pack = Path.Combine(root, "packs", "test");
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "flag.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "flag.set.yaml"), $"""
+            id: test.flag.set
+            version: 1.0.0
+            title: Set a test flag
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
+            params:
+              value:
+                type: string
+                required: true
+            capture:
+              - registry_value: {"{"} path: '{KeyPath}', name: Flag {"}"}
+            apply: flag.ps1#Apply
+            verify:
+              - registry_value_equals: {"{"} path: '{KeyPath}', name: Flag, value: $value {"}"}
+            rollback: flag.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "pause.set.yaml"), """
+            id: test.pause.set
+            version: 1.0.0
+            title: Pause something
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            recipe: temporary
+            touches: [registry]
+            commands: [Test-Path]
+            capture:
+              - script: flag.ps1#Nothing
+            apply: flag.ps1#Nothing
+            verify:
+              - script: flag.ps1#Nothing
+            rollback: flag.ps1#Nothing
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "needs.set.yaml"), $"""
+            id: test.needs.set
+            version: 1.0.0
+            title: Needs a key this PC doesn't have
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path]
+            preconditions:
+              - registry_key_exists: {"{"} path: '{KeyPath}\Missing' {"}"}
+            capture:
+              - script: flag.ps1#Nothing
+            apply: flag.ps1#Nothing
+            verify:
+              - registry_value_equals: {"{"} path: '{KeyPath}', name: Never, value: '1' {"}"}
+            rollback: flag.ps1#Nothing
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "flag.ps1"), $$"""
+            function Apply {
+                param([string] $Value)
+                if (-not (Test-Path -Path '{{KeyPath}}')) { New-Item -Path '{{KeyPath}}' -Force | Out-Null }
+                Set-ItemProperty -Path '{{KeyPath}}' -Name 'Flag' -Value $Value
+            }
+            function Rollback { param([hashtable] $Captured) Remove-ItemProperty -Path '{{KeyPath}}' -Name 'Flag' -ErrorAction SilentlyContinue }
+            function Nothing { return $true }
+            """);
+
+        var catalog = ActionCatalog.Load(Path.Combine(root, "packs"));
+        Assert.True(catalog.Problems.Count == 0, string.Join(Environment.NewLine, catalog.Problems));
+        var journal = new Journal(Path.Combine(root, "journal"));
+        var folder = Path.Combine(root, "recipe");
+        Directory.CreateDirectory(folder);
+        return (catalog, new TransactionEngine(catalog, journal, TestEngineOptions.Safe()), journal, folder);
+    }
+
+    private RecipeRunner Runner(out Journal journal)
+    {
+        var (catalog, engine, j, folder) = Setup();
+        journal = j;
+        return new RecipeRunner(catalog, j, engine, folder);
+    }
+
+    private static RecipeStep Flag(string value) => new() { Action = "test.flag.set", Params = new() { ["value"] = value } };
+
+    [Fact]
+    public void TellsWhatIsInPlace()
+    {
+        var runner = Runner(out _);
+        var steps = new[]
+        {
+            Flag("1"),
+            new RecipeStep { Action = "no.such.action" },
+            new RecipeStep { Action = "test.pause.set" },
+            new RecipeStep { Exec = ["cmd.exe", "/c", "exit 0"], Check = ["cmd.exe", "/c", "exit 0"] },
+            new RecipeStep { Exec = ["cmd.exe", "/c", "exit 0"], Check = ["cmd.exe", "/c", "exit 1"] },
+            new RecipeStep { Ps = "1", CheckPs = "$false" },
+            new RecipeStep { Ps = "1", CheckPs = "Write-Output 'noise'; $true" },
+            new RecipeStep { Ps = "1" },
+        };
+
+        var states = runner.Drift(new Recipe { Steps = [.. steps] }).Select(s => s.State).ToList();
+
+        Assert.Equal([StepState.Drifted, StepState.Error, StepState.Unknown, StepState.InPlace, StepState.Drifted, StepState.Drifted, StepState.InPlace, StepState.Unknown], states);
+    }
+
+    [Fact]
+    public void AppliesWhatIsNotInPlaceAndSkipsWhatIs()
+    {
+        var runner = Runner(out var journal);
+        var marker = Path.Combine(root, "recipe", "marker.txt");
+        var recipe = new Recipe
+        {
+            Title = "t",
+            Steps =
+            [
+                Flag("5"),
+                new RecipeStep { Ps = "Set-Content -Path (Join-Path $Recipe 'marker.txt') -Value made", CheckPs = "Test-Path (Join-Path $Recipe 'marker.txt')" },
+            ],
+        };
+
+        var first = runner.Apply(recipe, "test", keepGoing: false, _ => { });
+
+        Assert.Equal([StepResults.Applied, StepResults.Applied], first.Select(o => o.Result));
+        Assert.Equal("5", Registry.GetValue($@"HKEY_CURRENT_USER\{KeySubpath}", "Flag", null));
+        Assert.True(File.Exists(marker));
+        var entries = journal.List(10);
+        Assert.Contains(entries, e => e.ActionId == "test.flag.set" && e.Outcome == Outcomes.Committed && e.RequestedBy == "recipe" && e.Reason == "test");
+        Assert.Contains(entries, e => e.ActionId == ExecRunner.ActionId && e.Outcome == Outcomes.Committed);
+
+        var second = runner.Apply(recipe, "test", keepGoing: false, _ => { });
+        Assert.Equal([StepResults.InPlace, StepResults.InPlace], second.Select(o => o.Result));
+        Assert.Equal(entries.Count, journal.List(10).Count); // nothing ran
+    }
+
+    [Fact]
+    public void StopsAtTheFirstFailureUnlessToldToKeepGoing()
+    {
+        var runner = Runner(out _);
+        var recipe = new Recipe
+        {
+            Title = "t",
+            Steps = [new RecipeStep { Exec = ["cmd.exe", "/c", "exit 3"] }, Flag("6")],
+        };
+
+        var stopped = runner.Apply(recipe, "test", keepGoing: false, _ => { });
+        Assert.Equal([StepResults.Failed, StepResults.NotRun], stopped.Select(o => o.Result));
+        Assert.Contains("exit code 3", stopped[0].Detail);
+        Assert.Null(Registry.GetValue($@"HKEY_CURRENT_USER\{KeySubpath}", "Flag", null));
+
+        var kept = runner.Apply(recipe, "test", keepGoing: true, _ => { });
+        Assert.Equal([StepResults.Failed, StepResults.Applied], kept.Select(o => o.Result));
+    }
+
+    [Fact]
+    public void AStepItsOwnActionRefusesIsSkippedAndTheRestRun()
+    {
+        var runner = Runner(out _);
+        var outcomes = runner.Apply(new Recipe { Title = "t", Steps = [new RecipeStep { Action = "test.needs.set" }, Flag("7")] }, "test", keepGoing: false, _ => { });
+
+        Assert.Equal([StepResults.Skipped, StepResults.Applied], outcomes.Select(o => o.Result));
+        Assert.Contains("Missing", outcomes[0].Detail);
+    }
+
+    [Fact]
+    public void DriftDoesntRunACheckThatWouldChangeSomething()
+    {
+        var runner = Runner(out _);
+        var marker = Path.Combine(root, "check-ran.txt");
+        // A check that would set test signing (a boot hazard), and writes a marker first if it runs at all.
+        var step = new RecipeStep { Ps = "1", CheckPs = $"Set-Content -Path '{marker}' -Value ran; bcdedit.exe /set '{{current}}' testsigning on" };
+
+        Assert.NotEmpty(runner.CheckHazards(step));
+        var status = Assert.Single(runner.Drift(new Recipe { Steps = [step] }));
+        Assert.Equal(StepState.Unknown, status.State);
+        Assert.Contains("wasn't run", status.Detail);
+        Assert.False(File.Exists(marker));
+        Assert.Empty(runner.CheckHazards(new RecipeStep { Ps = "1", CheckPs = @"Test-Path C:\" }));
+    }
+
+    [Fact]
+    public void ACommandWhoseCheckStillFailsHasFailed()
+    {
+        var runner = Runner(out _);
+        var outcome = Assert.Single(runner.Apply(new Recipe { Title = "t", Steps = [new RecipeStep { Exec = ["cmd.exe", "/c", "exit 0"], Check = ["cmd.exe", "/c", "exit 1"] }] }, "test", false, _ => { }));
+        Assert.Equal(StepResults.Failed, outcome.Result);
+        Assert.Contains("check still fails", outcome.Detail);
+    }
+
+    [Fact]
+    public void CommandsFindTheRecipeFolder()
+    {
+        var runner = Runner(out _);
+        var (program, arguments) = runner.Command(new RecipeStep { Exec = ["powershell.exe", "-File", @"{recipe}\scripts\a.ps1"] });
+        Assert.Equal("powershell.exe", program);
+        Assert.Equal(Path.Combine(root, "recipe") + @"\scripts\a.ps1", arguments[1]);
+        Assert.StartsWith("$Recipe = '", runner.Command(new RecipeStep { Ps = "x" }).Arguments[^1]);
+    }
+}

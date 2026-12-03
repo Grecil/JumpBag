@@ -14,6 +14,9 @@ public static class Vocabulary
 
     public static IReadOnlySet<string> Applies { get; } = Set("immediately", "explorer-restart", "sign-out", "reboot", "wsl-restart");
 
+    /// <summary>How a recipe treats an action (see ActionManifest.Recipe).</summary>
+    public static IReadOnlySet<string> RecipeKinds { get; } = Set("setting", "one-off", "temporary");
+
     public static IReadOnlySet<string> RegistryTypes { get; } = Set("String", "ExpandString", "DWord", "QWord", "MultiString", "Binary");
 
     public static IReadOnlySet<string> Areas { get; } = Set(

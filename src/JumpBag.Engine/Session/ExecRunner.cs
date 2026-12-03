@@ -274,7 +274,13 @@ public sealed class ExecRunner(Journal journal)
             Tier = "exec",
             Irreversible = true,
             RequestedBy = request.RequestedBy,
-            Parameters = new Dictionary<string, string> { ["command"] = commandLine, ["directory"] = request.Directory ?? Environment.CurrentDirectory },
+            // argv is the exact program and arguments (command is for reading), so a recipe can run it again as it ran.
+            Parameters = new Dictionary<string, string>
+            {
+                ["command"] = commandLine,
+                ["directory"] = request.Directory ?? Environment.CurrentDirectory,
+                ["argv"] = System.Text.Json.JsonSerializer.Serialize<List<string>>([request.Program, .. request.Arguments]),
+            },
             Reason = "A command run with exec isn't undone by jumpbag undo; jumpbag diff and jumpbag rollback against a checkpoint put back what it changed.",
         };
         foreach (var hazard in hazards)
@@ -387,7 +393,7 @@ public sealed class ExecRunner(Journal journal)
             command = 1;
         }
 
-        return request.Arguments.Count > command && SessionRequest.ForwardedCommands.Contains(request.Arguments[command]);
+        return SessionRequest.IsForwarded(request.Arguments, command);
     }
 
     private static string Quote(string argument) =>

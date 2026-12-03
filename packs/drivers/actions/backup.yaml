@@ -11,6 +11,7 @@ tier: auto-undo
 elevation: required
 reboot: none
 applies: immediately
+recipe: one-off
 touches: [files]
 commands: [pnputil.exe, Test-Path, New-Item, Join-Path, Get-ChildItem, Get-Date, Remove-Item, Out-Null]
 

@@ -173,6 +173,18 @@ public sealed class SessionTests : IDisposable
         Assert.DoesNotContain("exec", SessionRequest.ForwardedCommands);
     }
 
+    [Theory]
+    [InlineData(new[] { "run", "a.b.c" }, true)]
+    [InlineData(new[] { "recipe", "drift", "x" }, true)]
+    [InlineData(new[] { "recipe", "apply", "x", "--yes" }, true)]
+    [InlineData(new[] { "recipe", "show", "https://example.com/r.git" }, false)] // git runs as the person
+    [InlineData(new[] { "recipe", "export", "x" }, false)]
+    [InlineData(new[] { "recipe" }, false)]
+    [InlineData(new[] { "exec", "--", "x" }, false)]
+    [InlineData(new string[0], false)]
+    public void OnlyRecipeDriftAndApplyGoThroughTheSession(string[] args, bool forwarded) =>
+        Assert.Equal(forwarded, SessionRequest.IsForwarded(args));
+
     [Fact]
     public void ALeftOverSessionFileIsNoSession()
     {

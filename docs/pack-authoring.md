@@ -57,10 +57,12 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `verify` | yes | Checks after `apply`. Any failure triggers rollback |
 | `rollback` | if reversible | `script.ps1#Function` |
 | `deadman` | for network, display, input | `window_s` (15 to 600) and a `check`: `internet_reachable`, `gateway_reachable` or `dns_answers`. If the check still fails after the window, the engine rolls back on its own |
+| `recipe` | no | How [recipes](recipes.md) treat it: `setting` (exported, and checked by drift), `one-off` (cleanup, repair, rollback) or `temporary` (a pause with a timer, a step undone once another change is made). One-off and temporary actions aren't exported, and apply runs them every time. Default: `one-off` if irreversible, else `setting` |
+| `state` | no | Checks, as in `verify`, that say a setting is in place, when `verify` doesn't (a boot change is verified as armed for its trial, but is in place when the entry has the value). Drift reads `verify` without it. Settings only |
 
 **Boot changes are tried once.** An action that touches `boot` must call `Start-BootTrial -Settings @{ name = 'value' } -Description '...'` in its apply function (the validator checks): the change goes on a copy of the current boot entry, booted once while the old entry stays the default, with BitLocker suspended for that restart. Two minutes after Windows starts, a SYSTEM task keeps the change on the original entry if Windows started from the copy, and drops it otherwise. Capture with `Get-BootSetting -Names ...` (it returns `entry` and `values`), and undo with `Undo-BootChange -Original $Captured.original -Previous $Captured.previous`, which cancels a trial not yet restarted. Changes that can't stop Windows starting, such as the boot menu's timeout, touch `boot-menu` instead and need no trial. `jumpbag boot status` shows a trial waiting for its restart.
 
-`preconditions`, `warnings`, `capture` and `verify` are lists. `warnings` takes built-in names only: `windows_update_managed` (an organisation's policy decides where updates come from) and `component_repair_blocked` (DISM RestoreHealth probably can't download repair files under that policy). Each entry has exactly one key: a built-in name, or `script` with a `script.ps1#Function` reference.
+`preconditions`, `warnings`, `capture`, `verify` and `state` are lists (`state` takes `verify`'s names). `warnings` takes built-in names only: `windows_update_managed` (an organisation's policy decides where updates come from) and `component_repair_blocked` (DISM RestoreHealth probably can't download repair files under that policy). Each entry has exactly one key: a built-in name, or `script` with a `script.ps1#Function` reference.
 
 | List | Built-in names |
 | --- | --- |

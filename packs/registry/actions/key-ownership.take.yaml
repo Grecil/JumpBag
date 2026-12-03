@@ -12,6 +12,8 @@ tier: confirm
 elevation: required
 reboot: none
 applies: immediately
+# A step toward another tweak, undone once it's made: a recipe doesn't keep it, and runs it every time.
+recipe: temporary
 touches: [registry]
 commands: [Get-RegistryKeySecurity, Set-RegistryKeySecurity, Get-Item, Test-Path]
 

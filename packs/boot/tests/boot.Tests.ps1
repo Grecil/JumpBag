@@ -69,6 +69,31 @@ Describe 'Test signing, tried once' {
     }
 }
 
+Describe 'Whether a recipe''s boot setting is in place' {
+    It 'reads the entry Windows starts' {
+        Mock Get-BootSetting { @{ entry = '{o}'; values = @{ hypervisorlaunchtype = 'Off'; testsigning = 'Yes' }; trialPending = $false; trialSettings = $null } }
+        TestHypervisorIs -State 'off' | Should -BeTrue
+        { TestHypervisorIs -State 'auto' } | Should -Throw "*hypervisorlaunchtype = 'Off', not 'Auto'*"
+        TestTestSigningIs -State 'on' | Should -BeTrue
+        { TestTestSigningIs -State 'off' } | Should -Throw "*not 'No'*"
+    }
+
+    It 'takes a value that isn''t set as its default: hypervisor off, test signing off' {
+        Mock Get-BootSetting { @{ entry = '{o}'; values = @{}; trialPending = $false; trialSettings = $null } }
+        TestHypervisorIs -State 'off' | Should -BeTrue
+        { TestHypervisorIs -State 'auto' } | Should -Throw "*not 'Auto'*"
+        TestTestSigningIs -State 'off' | Should -BeTrue
+        { TestTestSigningIs -State 'on' } | Should -Throw "*not 'Yes'*"
+    }
+
+    It 'goes by a trial waiting for its restart that sets it: what the entry will have' {
+        Mock Get-BootSetting { @{ entry = '{o}'; values = @{ hypervisorlaunchtype = 'Auto' }; trialPending = $true; trialSettings = @{ hypervisorlaunchtype = 'Off' } } }
+        TestHypervisorIs -State 'off' | Should -BeTrue
+        { TestHypervisorIs -State 'auto' } | Should -Throw "*waiting for its trial restart sets hypervisorlaunchtype = 'Off', not 'Auto'*"
+        { TestTestSigningIs -State 'on' } | Should -Throw "*boot entry has testsigning = 'No', not 'Yes'*" # the trial doesn't set it
+    }
+}
+
 Describe 'The boot menu timeout' {
     It 'reads the timeout from the BCD hive, whatever the display language' {
         Mock Get-ItemProperty { [pscustomobject] @{ Element = [byte[]] (30, 0, 0, 0, 0, 0, 0, 0) } }

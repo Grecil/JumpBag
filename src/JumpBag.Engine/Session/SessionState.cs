@@ -33,11 +33,23 @@ public sealed class SessionRequest
     /// </summary>
     public static IReadOnlySet<string> ForwardedCommands { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "run", "undo", "plan", "checkpoint", "capture", "diff", "rollback",
+        "run", "undo", "plan", "checkpoint", "capture", "diff", "rollback", "recipe",
         "snapshot", "checkup", "registry", "cim", "events", "crashes", "devices", "repair-status", "power", "policies", "accounts",
         "permissions", "sharing", "activity", "kernel-memory", "settings", "dev", "displays", "printers", "audio", "wsl", "folders",
         "bluetooth", "camera",
     };
+
+    /// <summary>
+    /// The recipe verbs that go through a session: drift reads settings only administrators can, and apply changes them.
+    /// show (which fetches with git) and export need no administrator rights, so they always run as the person.
+    /// </summary>
+    public static IReadOnlySet<string> ForwardedRecipeVerbs { get; } = new HashSet<string>(StringComparer.Ordinal) { "drift", "apply" };
+
+    /// <summary>Whether the jumpbag command line starting at <paramref name="start"/> goes through an open session.</summary>
+    public static bool IsForwarded(IReadOnlyList<string> args, int start = 0) =>
+        args.Count > start
+        && ForwardedCommands.Contains(args[start])
+        && (args[start] != "recipe" || (args.Count > start + 1 && ForwardedRecipeVerbs.Contains(args[start + 1])));
 }
 
 /// <summary>A reply from the broker, one JSON line: output as it comes, then how it ended.</summary>

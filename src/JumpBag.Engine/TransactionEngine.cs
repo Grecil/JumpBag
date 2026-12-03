@@ -173,6 +173,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         RequireImplemented(manifest.Warnings, PlanWarnings.Implemented, "Warning", problems);
         RequireImplemented(manifest.Capture, StepRunner.Captures, "Capture provider", problems);
         RequireImplemented(manifest.Verify, StepRunner.Checks, "Check", problems);
+        RequireImplemented(manifest.State, StepRunner.Checks, "Check", problems);
         if (manifest.Deadman is { } dead && !StepRunner.Checks.Contains(dead.Check))
             problems.Add($"Check '{dead.Check}' is not implemented yet.");
 
@@ -186,6 +187,39 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         return problems.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Whether what this action sets, with these parameters, is in place now: its state checks (or, without any, its
+    /// verify checks), run read-only. Nothing is changed and nothing is journaled; recipes use it for drift and to
+    /// skip a step already done. Null when every check passes, otherwise what differs.
+    /// </summary>
+    public string? NotInPlace(string actionId, IReadOnlyDictionary<string, string> rawParameters)
+    {
+        var action = catalog.Find(actionId) ?? throw new EngineException($"No action named '{actionId}'. Run 'jumpbag actions' to list them.");
+        var parameters = Parameters.Bind(action.Manifest.Params, rawParameters);
+        var checks = action.Manifest.State.Count > 0 ? Steps(action.Manifest.State, parameters).ToList() : VerifySteps(action.Manifest, parameters).ToList();
+        if (checks.Count == 0)
+            throw new EngineException($"{actionId} has no check that says whether it's in place.");
+
+        using var runner = new StepRunner(action, parameters);
+        foreach (var (name, args) in checks)
+        {
+            CheckResult result;
+            try
+            {
+                result = runner.Check(name, args);
+            }
+            catch (Exception ex) when (IsStepFailure(ex))
+            {
+                result = new CheckResult(false, ex.Message);
+            }
+
+            if (!result.Ok)
+                return $"{name}: {result.Detail}";
+        }
+
+        return null;
     }
 
     /// <summary>Marks changes a crashed process left unfinished, and returns those still unresolved.</summary>
@@ -810,7 +844,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             yield return apply;
         if (manifest.Rollback is { } rollback)
             yield return rollback;
-        foreach (var step in manifest.Preconditions.Concat(manifest.Capture).Concat(manifest.Verify))
+        foreach (var step in manifest.Preconditions.Concat(manifest.Capture).Concat(manifest.Verify).Concat(manifest.State))
         {
             if (step.TryGetValue("script", out var reference) && reference is string text)
                 yield return text;

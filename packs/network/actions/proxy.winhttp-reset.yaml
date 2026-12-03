@@ -13,6 +13,7 @@ tier: confirm
 elevation: required
 reboot: none
 applies: immediately
+recipe: one-off
 touches: [network, registry]
 commands: [netsh.exe, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Out-String, ForEach-Object]
 

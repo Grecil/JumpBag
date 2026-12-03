@@ -13,7 +13,7 @@ internal static class Cli
     {
         // With a session open, commands that need administrator rights to see or change everything go through it:
         // the same command, run by the broker with its rights, in this folder.
-        if (args is [var command, ..] && JumpBag.Engine.Session.SessionRequest.ForwardedCommands.Contains(command) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
+        if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
             return SessionCommands.Forward(args, stdout, stderr);
 
         switch (args)
@@ -44,6 +44,9 @@ internal static class Cli
 
             case ["checkpoint" or "capture" or "diff" or "rollback", .. var rest]:
                 return CheckpointCommands.Run(args[0], rest, stdout, stderr);
+
+            case ["recipe", .. var rest]:
+                return RecipeCommands.Run(rest, stdout, stderr);
 
             case ["session", .. var rest]:
                 return SessionCommands.Session(rest, stdout, stderr);
@@ -592,6 +595,16 @@ internal static class Cli
         writer.WriteLine("  jumpbag rollback [checkpoint] [--area a,b] [--yes]  Put back what changed. Without --yes, shows what it would do.");
         writer.WriteLine("                                    Saves the current state first, so a rollback can be rolled back.");
         writer.WriteLine("      Common: --checkpoints <folder>, --journal <folder>");
+        writer.WriteLine("  jumpbag recipe export <folder>      Write the journal's settings as a recipe (recipe.yaml), to share as a git repository.");
+        writer.WriteLine("      [--since <checkpoint|entry>]  One-off and temporary actions and undone changes are left out; exec's commands are");
+        writer.WriteLine("      [--execs] [--title T]         written commented out (--execs: as steps), since export can't tell which changed anything.");
+        writer.WriteLine("  jumpbag recipe show <recipe>        Print every step and command a recipe runs. Changes nothing. A recipe is a folder,");
+        writer.WriteLine("                                    its recipe.yaml, or a git URL (only show fetches it; drift and apply use what show fetched).");
+        writer.WriteLine("  jumpbag recipe drift <recipe>       What on this PC no longer matches the recipe. Runs the recipe's checks (show");
+        writer.WriteLine("                                    prints them), not those with a hazard; changes nothing else. [--json]");
+        writer.WriteLine("  jumpbag recipe apply <recipe> --yes  Take a checkpoint, then run each step not already in place, stopping at the");
+        writer.WriteLine("      [--keep-going]                first failure. Without --yes, lists what it would run. Exits 1 if a step failed or");
+        writer.WriteLine("                                    was skipped (its action refused it here).");
         writer.WriteLine("  jumpbag session start [--for 2h]    One UAC prompt, then an administrator session for this agent (up to 12h).");
         writer.WriteLine("                                    Takes a checkpoint first. run, undo, plan, checkpoint, capture, diff and");
         writer.WriteLine("                                    rollback go through it from an unelevated terminal.");

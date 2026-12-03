@@ -12,6 +12,7 @@ tier: confirm
 elevation: required
 reboot: none
 applies: immediately
+recipe: one-off
 touches: [registry]
 commands: [Test-Path, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, New-Item]
 

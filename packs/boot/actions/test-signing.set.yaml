@@ -33,4 +33,8 @@ apply: boot.ps1#SetTestSigning
 verify:
   - script: boot.ps1#TestTestSigningArmed
 
+# For recipes: in effect, or armed for the trial restart (verify checks only the trial).
+state:
+  - script: boot.ps1#TestTestSigningIs
+
 rollback: boot.ps1#RestoreBootEntry

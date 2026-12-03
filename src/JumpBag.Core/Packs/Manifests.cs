@@ -110,6 +110,22 @@ public sealed class ActionManifest
     /// <summary>When the change takes effect: immediately, explorer-restart, sign-out or reboot.</summary>
     public string? Applies { get; set; }
 
+    /// <summary>
+    /// How a recipe treats the action: setting (exported, and checked for drift), one-off (a job done once, such as a
+    /// cleanup or a repair: not exported) or temporary (undone by itself or meant to be, such as a pause: not
+    /// exported). Default: one-off for irreversible actions, setting otherwise.
+    /// </summary>
+    public string? Recipe { get; set; }
+
+    /// <summary>The recipe kind, with the default applied.</summary>
+    public string RecipeKind => Recipe ?? (Irreversible ? "one-off" : "setting");
+
+    /// <summary>
+    /// Checks that the setting is in place, for recipes (drift, and skipping a step already done), when verify checks
+    /// something else, such as a boot change armed for its trial restart rather than in effect. Default: verify.
+    /// </summary>
+    public List<Dictionary<string, object?>> State { get; set; } = [];
+
     internal void Normalize()
     {
         SetRegistry ??= [];
@@ -126,6 +142,7 @@ public sealed class ActionManifest
         Warnings ??= [];
         Capture ??= [];
         Verify ??= [];
+        State ??= [];
     }
 }
 

@@ -43,6 +43,33 @@ function TestHypervisorArmed {
     return Assert-Armed -Name 'hypervisorlaunchtype' -Value $(if ($State -eq 'off') { 'Off' } else { 'Auto' })
 }
 
+# For recipes: the setting the entry will have. A trial waiting for its restart that sets it decides (apply doesn't
+# arm a second one); otherwise the entry Windows starts. An entry without the value starts without the hypervisor and
+# without test signing.
+function Test-EntryHas {
+    param([string] $Name, [string] $Value, [string] $Absent)
+    $now = Get-BootSetting -Names @($Name)
+    if ($now.trialPending -and $null -ne $now.trialSettings -and $now.trialSettings.ContainsKey($Name)) {
+        $trial = "$($now.trialSettings[$Name])"
+        if ($trial -ne $Value) { throw "A boot change waiting for its trial restart sets $Name = '$trial', not '$Value'." }
+        return $true
+    }
+    $current = $now.values[$Name]
+    if ($null -eq $current -or "$current" -eq '') { $current = $Absent }
+    if ("$current" -ne $Value) { throw "The boot entry has $Name = '$current', not '$Value'." }
+    return $true
+}
+
+function TestHypervisorIs {
+    param([string] $State)
+    return Test-EntryHas -Name 'hypervisorlaunchtype' -Value $(if ($State -eq 'off') { 'Off' } else { 'Auto' }) -Absent 'Off'
+}
+
+function TestTestSigningIs {
+    param([string] $State)
+    return Test-EntryHas -Name 'testsigning' -Value $(if ($State -eq 'on') { 'Yes' } else { 'No' }) -Absent 'No'
+}
+
 function CanSetTestSigning {
     param([string] $State)
     $null = NoTrialPending

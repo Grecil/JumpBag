@@ -10,6 +10,7 @@ tier: confirm
 elevation: none
 reboot: none
 applies: immediately
+recipe: one-off
 touches: [wsl, files]
 commands: [Invoke-WslManagement, Get-ChildItem, Get-ItemProperty, Get-Item, Get-PSDrive, Test-Path, Join-Path]
 

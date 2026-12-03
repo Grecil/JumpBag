@@ -197,6 +197,12 @@ public static partial class PackValidator
         ValidateSteps(action.Warnings, Vocabulary.Warnings, "warnings", actionsDir, file, issues, action.Params.Keys);
         ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues, action.Params.Keys);
         ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues, action.Params.Keys);
+        ValidateSteps(action.State, Vocabulary.Checks, "state", actionsDir, file, issues, action.Params.Keys);
+
+        if (action.Recipe is { } recipe && !Vocabulary.RecipeKinds.Contains(recipe))
+            issues.Add(Error("action.recipe", file, $"recipe '{recipe}' must be one of: {Join(Vocabulary.RecipeKinds)}."));
+        if (action.State.Count > 0 && action.RecipeKind != "setting")
+            issues.Add(Error("action.state", file, "state checks are for settings a recipe keeps; a one-off or temporary action has none."));
 
         if (action.SetWslConfig is not null)
         {

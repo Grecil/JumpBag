@@ -53,10 +53,13 @@ internal static class ActionCommands
     /// if this process dies during the window (registering it needs administrator rights).
     /// </summary>
     private static TransactionEngine Engine(ActionCatalog catalog, Journal journal, Options options, TextWriter? stderr = null) =>
+        EngineFor(catalog, journal, options.Packs!, stderr);
+
+    internal static TransactionEngine EngineFor(ActionCatalog catalog, Journal journal, string packs, TextWriter? stderr = null) =>
         new(catalog, journal, new EngineOptions
         {
             DeadmanBackstop = Elevated && Environment.ProcessPath is { } exe
-                ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, options.Packs!, message => stderr?.WriteLine(message), HostedDll(exe))
+                ? (entry, window) => DeadmanBackstop.Arm(entry.Id, window, exe, journal.Directory, packs, message => stderr?.WriteLine(message), HostedDll(exe))
                 : null,
         });
 
@@ -320,8 +323,10 @@ internal static class ActionCommands
         if (!detailed)
             return;
 
-        if (entry.Parameters.Count > 0)
-            stdout.WriteLine($"  parameters: {string.Join(", ", entry.Parameters.Select(p => $"{p.Key}={p.Value}"))}");
+        // An exec's argv repeats its command, split exactly, for recipes; command is the one to read.
+        var shown = entry.Parameters.Where(p => !(entry.ActionId == JumpBag.Engine.Session.ExecRunner.ActionId && p.Key == "argv")).ToList();
+        if (shown.Count > 0)
+            stdout.WriteLine($"  parameters: {string.Join(", ", shown.Select(p => $"{p.Key}={p.Value}"))}");
         foreach (var step in entry.Steps)
         {
             // A skipped restore point is information, not a failure of the change.

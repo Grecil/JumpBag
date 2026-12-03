@@ -10,6 +10,7 @@ tier: confirm
 elevation: required
 reboot: none
 applies: immediately
+recipe: temporary
 touches: [updates, registry]
 commands: [Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Get-Date]
 

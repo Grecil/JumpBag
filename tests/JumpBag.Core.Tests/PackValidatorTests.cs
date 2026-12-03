@@ -113,6 +113,25 @@ public class PackValidatorTests
         Assert.Empty(ErrorCodes(pack));
     }
 
+    [Theory]
+    [InlineData("recipe: setting", null)]
+    [InlineData("recipe: temporary", null)]
+    [InlineData("recipe: forever", "action.recipe")]
+    [InlineData("state:\n  - registry_value_equals: { path: 'HKCU:\\Software\\Test', name: Flag, value: '1' }", null)]
+    [InlineData("recipe: one-off\nstate:\n  - registry_value_equals: { path: 'HKCU:\\Software\\Test', name: Flag, value: '1' }", "action.state")]
+    [InlineData("state:\n  - registry_value_equalz: { path: 'HKCU:\\Software\\Test', name: Flag, value: '1' }", "action.state")]
+    public void ChecksHowARecipeTreatsTheAction(string extra, string? error)
+    {
+        using var pack = WithAction(TempPack.ActionYaml.ReplaceLineEndings("\n") + "\n" + extra + "\n");
+
+        var errors = ErrorCodes(pack);
+
+        if (error is null)
+            Assert.Empty(errors);
+        else
+            Assert.Contains(error, errors);
+    }
+
     private const string TweakYaml = """
         id: demo.flag.set
         version: 1.0.0

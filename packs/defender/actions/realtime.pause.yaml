@@ -13,6 +13,7 @@ tier: confirm
 elevation: required
 reboot: none
 applies: immediately
+recipe: temporary
 touches: [services]
 commands: [Get-MpComputerStatus, Get-MpPreference, Set-MpPreference, Get-ScheduledTask, Register-ScheduledTask,
   Unregister-ScheduledTask, New-ScheduledTaskAction, New-ScheduledTaskTrigger, New-ScheduledTaskPrincipal,

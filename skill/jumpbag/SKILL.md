@@ -43,4 +43,5 @@ The `jumpbag` MCP server's tools describe this PC, nothing masked: names, addres
 | Deleted or lost files, "my desktop files disappeared", OneDrive folder backup | [file-recovery](playbooks/file-recovery.md) |
 | Copying, backing up and mirroring folders | [robocopy](playbooks/robocopy.md) |
 | Trying files or tweaks safely in a throwaway Windows | [sandbox](playbooks/sandbox.md) |
+| Saving this PC's setup as a recipe, setting up a new PC from one, checking for drift | [recipes](playbooks/recipes.md) |
 | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck | [sysinternals](playbooks/sysinternals.md) |

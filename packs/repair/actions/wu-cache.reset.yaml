@@ -13,6 +13,7 @@ tier: confirm
 elevation: required
 reboot: none
 applies: immediately
+recipe: one-off
 touches: [updates, services, files]
 commands: [Stop-Service, Start-Service, Rename-Item, Remove-Item, Test-Path, Join-Path, Start-Sleep]
 
