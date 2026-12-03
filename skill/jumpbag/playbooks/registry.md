@@ -27,7 +27,7 @@ Full command reference and examples: [editing safely](registry/editing.md).
 
 ## The commands
 
-The registry pack has four actions, all Confirm tier:
+The registry pack has five actions, all Confirm tier:
 
 | Action | Writes | Needs admin |
 | --- | --- | --- |
@@ -35,6 +35,9 @@ The registry pack has four actions, all Confirm tier:
 | `registry.user-value.delete` | HKCU | No |
 | `registry.machine-value.set` | HKLM (all users) | Yes |
 | `registry.machine-value.delete` | HKLM | Yes |
+| `registry.key-ownership.take` | Makes Administrators the owner of one HKLM key with full control, for keys TrustedInstaller owns | Yes |
+
+A write to a TrustedInstaller-owned key fails with access denied even as administrator. `registry.key-ownership.take path=<key>` first (a `protected-key` hazard), then the value action, then undo the ownership entry once the change is made: undo puts the saved owner and permissions back exactly. Undo the value change first if both are undone, since it needs the ownership. Only that one key changes, not its subkeys.
 
 ```powershell
 jumpbag plan registry.user-value.set "path=HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" name=HideFileExt type=DWord value=0

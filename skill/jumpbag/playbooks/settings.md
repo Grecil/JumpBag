@@ -16,6 +16,7 @@
 | A warning before it restarts | `updates.restart-notifications.enable` |
 | Never restart on its own while I'm signed in | `updates.auto-restart.prevent` (Confirm). A policy; updates still install and finish at the next restart the user starts. Say they should still restart every few days |
 | No updates for a while (deadline, trip, a bad update going round) | `updates.pause weeks=1..5` (Confirm). Undo resumes at once. After the pause, Windows installs what's waiting before it can pause again |
+| Updates never install by themselves (a test bench, a machine that must not change) | `updates.automatic.disable` (Confirm, a `security` hazard). The "Configure Automatic Updates: Disabled" policy; checking and installing from Settings still works and the user must do it regularly. Turning the update services off instead doesn't last. Prefer a pause when it's for a while |
 
 - A restart already scheduled shows in Settings > Windows Update; "Restart now" or picking a time there is the user's step.
 - `updates.policies` lists Windows Update policies already set (by the organization, or by tweak tools). Policies from work or school management aren't changed here (group-policy playbook).

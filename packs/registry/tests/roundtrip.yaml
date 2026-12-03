@@ -13,3 +13,6 @@ cases:
       - action: registry.machine-value.set
         params: { path: 'HKLM:\SOFTWARE\JumpBagRoundTrip', name: Probe, type: MultiString, value: 'a,b' }
     params: { path: 'HKLM:\SOFTWARE\JumpBagRoundTrip', name: Probe }
+  # The Recycle Bin's shell folder key, which TrustedInstaller owns on every Windows 10 and 11.
+  - action: registry.key-ownership.take
+    params: { path: 'HKLM:\SOFTWARE\Classes\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}' }

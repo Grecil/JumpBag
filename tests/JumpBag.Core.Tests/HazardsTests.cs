@@ -20,6 +20,7 @@ public class HazardsTests
     [InlineData("Add-MpPreference -ExclusionPath C:\\Code", "security")]
     [InlineData("Add-MpPreference -ExclusionProcess cl.exe", "security")]
     [InlineData("Set-MpPreference -ExclusionPath C:\\Code", "security")] // replaces the whole list
+    [InlineData("Set-RegistryKeySecurity -Path $Path -TakeOwnership", "protected-key")]
     public void ScriptOperationsAreHazards(string command, string kind) =>
         Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
 
@@ -29,6 +30,8 @@ public class HazardsTests
     [InlineData("Remove-MpPreference -ExclusionPath C:\\Code")] // scanning again
     [InlineData("Add-MpPreference -ThreatIDDefaultAction_Ids 1")]
     [InlineData("Get-MpPreference")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring $false")]
+    [InlineData("Set-RegistryKeySecurity -Path $Path -Sddl $Captured.sddl")] // putting the saved owner back
     [InlineData("Get-ItemProperty -Path $system -Name EnableLUA")]
     [InlineData("Get-NetFirewallProfile")]
     [InlineData("Remove-Item $env:TEMP\\agent-cache -Recurse")]
@@ -44,6 +47,7 @@ public class HazardsTests
     [InlineData(@"HKLM:\SYSTEM\ControlSet001\Control\Session Manager", "BootExecute", "boot")]
     [InlineData(@"HKCU:\Software\Classes\ms-settings\shell\open\command", null, "sign-in")]
     [InlineData(@"HKLM:\SOFTWARE\JumpBag\Testing", "Disposable", "test-marker")]
+    [InlineData(@"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoUpdate", "security")]
     public void RegistryHazards(string path, string? name, string kind)
     {
         var hazard = Hazards.Registry(path, name);

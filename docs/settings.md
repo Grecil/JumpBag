@@ -20,6 +20,7 @@ Single settings people often ask about: Windows restarting on its own for update
 | `updates.restart-notifications.enable` | Auto + undo | "Notify me when a restart is required" |
 | `updates.auto-restart.prevent` | Confirm | `NoAutoRebootWithLoggedOnUsers` policy |
 | `updates.pause weeks` | Confirm | 1-5 weeks, the values Settings writes; undo resumes |
+| `updates.automatic.disable` | Confirm | `NoAutoUpdate` policy (a `security` hazard); installing from Settings still works; undo removes it |
 | `time.zone.set id` | Auto + undo | Windows time zone id; refused while the zone is set automatically |
 | `time.auto-zone.enable` / `.disable` | Auto + undo | tzautoupdate start type (Manual = on, Disabled = off), as Settings does |
 | `time.sync.now` | Confirm | `w32tm /resync`; refused when "Set time automatically" is off or Windows Time is disabled |

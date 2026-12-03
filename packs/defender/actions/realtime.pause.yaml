@@ -1,0 +1,38 @@
+id: defender.realtime.pause
+version: 1.0.0
+title: Turn off Microsoft Defender real-time protection for a while (lowers protection)
+description: >-
+  SECURITY TRADE-OFF, for a benchmark or a one-off heavy build. Microsoft Defender stops scanning files as they're
+  opened for the given minutes (up to 4 hours), then a one-off SYSTEM task turns it back on by itself, even after
+  a restart or sleep. Don't download or open anything you don't trust meanwhile. Undo turns it back on now and
+  removes the task. Tamper Protection blocks this: turn it off in Windows Security > Virus & threat protection >
+  Manage settings first, and back on afterwards. For a build folder that's always slow, defender.exclusion.add is
+  the narrower choice.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [services]
+commands: [Get-MpComputerStatus, Get-MpPreference, Set-MpPreference, Get-ScheduledTask, Register-ScheduledTask,
+  Unregister-ScheduledTask, New-ScheduledTaskAction, New-ScheduledTaskTrigger, New-ScheduledTaskPrincipal,
+  New-ScheduledTaskSettingsSet, Get-Date]
+
+params:
+  minutes:
+    type: int
+    required: true
+    max: 240
+
+preconditions:
+  - script: defender.ps1#CanPauseRealtime
+
+capture:
+  - script: defender.ps1#GetRealtime
+
+apply: defender.ps1#PauseRealtime
+
+verify:
+  - script: defender.ps1#TestRealtimePaused
+
+rollback: defender.ps1#RestoreRealtime

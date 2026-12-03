@@ -23,3 +23,7 @@ Before any boot change, check where the BitLocker recovery key is (the [bitlocke
 - **An exclusion the user didn't add** (`get_security_status` lists them; `jumpbag diff` against a checkpoint shows new ones): `defender.exclusion.remove path=<folder>`. Exclusions are where malware likes to hide.
 
 Both need administrator rights, as does reading the list. Tamper Protection or an organization's policy can refuse them.
+
+## Defender real-time protection off for a benchmark
+
+`defender.realtime.pause minutes=<1-240>` turns real-time scanning off and registers a one-off SYSTEM task that turns it back on at that time, or at the next start if the PC was off or asleep. Undo turns it back on now. It's a hazard: say the PC isn't scanning files while it's off, so nothing untrusted should be downloaded or opened. For a build folder that's slow every time, an exclusion is the narrower fix. Tamper Protection blocks it, and the action refuses with the steps: turning Tamper Protection off and on again is the user's step in Windows Security, never JumpBag's. With another antivirus active, Defender is passive and there's nothing to turn off.

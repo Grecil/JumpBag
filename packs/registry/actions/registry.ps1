@@ -108,3 +108,50 @@ function RestoreValue {
     }
     Set-ItemProperty -LiteralPath $Path -Name $Name -Type $Captured.Kind -Value $data
 }
+
+# ---- ownership of protected keys ------------------------------------------------------------------------------
+# Get- and Set-RegistryKeySecurity are JumpBag's: they use the take-ownership and restore privileges, so a saved
+# owner such as TrustedInstaller can be put back exactly.
+
+function Test-AdministratorsHaveFullControl {
+    param([string] $Path)
+    # By SID, never by name: names are translated, and some (NT SERVICE\TrustedInstaller) don't map back everywhere.
+    $sid = [System.Security.Principal.SecurityIdentifier]
+    $full = [System.Security.AccessControl.RegistryRights]::FullControl
+    # From the key itself: Windows PowerShell's Get-Acl -LiteralPath can't find registry keys.
+    $acl = (Get-Item -LiteralPath (Resolve-RegistryPath -Path $Path)).GetAccessControl('Owner, Access')
+    $owner = $acl.GetOwner($sid).Value
+    $rules = $acl.GetAccessRules($true, $true, $sid) | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and ($_.RegistryRights -band $full) -eq $full -and $_.IdentityReference.Value -eq 'S-1-5-32-544'
+    }
+    return ($owner -eq 'S-1-5-32-544') -and [bool] $rules
+}
+
+function CanTakeOwnership {
+    param([string] $Path)
+    $resolved = Resolve-RegistryPath -Path $Path
+    if (-not (Test-Path -LiteralPath $resolved)) { throw "Key '$Path' does not exist." }
+    if (Test-AdministratorsHaveFullControl -Path $Path) { throw "Administrators already own $Path with full control: nothing to take." }
+    return $true
+}
+
+function GetKeySecurity {
+    param([string] $Path)
+    return Get-RegistryKeySecurity -Path $Path
+}
+
+function TakeOwnership {
+    param([string] $Path)
+    Set-RegistryKeySecurity -Path $Path -TakeOwnership
+}
+
+function TestOwnedByAdministrators {
+    param([string] $Path)
+    if (-not (Test-AdministratorsHaveFullControl -Path $Path)) { throw "Administrators don't own $Path with full control." }
+    return $true
+}
+
+function RestoreKeySecurity {
+    param([string] $Path, $Captured)
+    Set-RegistryKeySecurity -Path $Path -Sddl $Captured.sddl
+}

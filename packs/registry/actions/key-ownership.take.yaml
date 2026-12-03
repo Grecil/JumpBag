@@ -1,0 +1,38 @@
+id: registry.key-ownership.take
+version: 1.0.0
+title: Take ownership of a registry key Windows protects, so it can be changed
+description: >-
+  Makes Administrators the owner of one HKLM key (not its subkeys) and gives them full control of it, for keys
+  owned by TrustedInstaller that even administrators can only read, which tweaks sometimes need to change (a shell
+  folder's settings, a component's options). The key's owner and permissions are saved exactly first, and undo
+  puts them back, TrustedInstaller included. While Administrators own it, Windows Update or a repair may fail to
+  update that key, so undo once the change is made. Refused when Administrators already have full control.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Get-RegistryKeySecurity, Set-RegistryKeySecurity, Get-Item, Test-Path]
+
+params:
+  path:
+    type: string
+    required: true
+    max_length: 512
+
+preconditions:
+  - registry_write_allowed:
+      path: $path
+      hive: HKLM
+  - script: registry.ps1#CanTakeOwnership
+
+capture:
+  - script: registry.ps1#GetKeySecurity
+
+apply: registry.ps1#TakeOwnership
+
+verify:
+  - script: registry.ps1#TestOwnedByAdministrators
+
+rollback: registry.ps1#RestoreKeySecurity

@@ -1,0 +1,23 @@
+id: updates.automatic.disable
+version: 1.0.0
+title: Stop Windows installing updates by itself (lowers security)
+description: >-
+  SECURITY TRADE-OFF. Sets Windows' "Configure Automatic Updates: Disabled" policy (NoAutoUpdate), so Windows
+  stops downloading and installing updates on its own: for a machine that must not change during a project, a
+  test bench, or a metered setup. Checking and installing from Settings > Windows Update still works, so do that
+  regularly, because security fixes don't arrive otherwise. This is the setting Windows respects: turning off the
+  update services instead doesn't last (Windows Update Medic turns them back on). Settings says some settings are
+  managed by your organization while it's set. Microsoft Defender's virus definitions keep updating. For a short
+  break, updates.pause is the lighter choice. Undo removes the policy.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [updates, registry]
+
+set_registry:
+  - path: 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+    name: 'NoAutoUpdate'
+    type: DWord
+    value: '1'

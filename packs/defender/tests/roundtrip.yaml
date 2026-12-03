@@ -5,3 +5,5 @@ skip:
     reason: needs Microsoft Defender, which Windows Sandbox doesn't run; test on a full virtual machine
   - action: defender.exclusion.remove
     reason: needs Microsoft Defender, which Windows Sandbox doesn't run; test on a full virtual machine
+  - action: defender.realtime.pause
+    reason: needs Microsoft Defender, which Windows Sandbox doesn't run; test on a full virtual machine
