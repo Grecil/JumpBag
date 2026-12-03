@@ -22,7 +22,7 @@ Describe 'Finding an exclusion' {
 Describe 'Adding and removing' {
     BeforeEach {
         $script:folder = Join-Path $TestDrive 'build'
-        New-Item -ItemType Directory -Path $script:folder | Out-Null
+        New-Item -ItemType Directory -Path $script:folder -Force | Out-Null
     }
 
     It 'excludes only an existing folder' {

@@ -186,6 +186,21 @@ public class PackValidatorTests
         Assert.DoesNotContain("action.deadman", codes);
     }
 
+    [Theory]
+    [InlineData(@"'HKLM:\SOFTWARE\Test\$name'", true)] // stays as written: only ${name} is replaced inside a string
+    [InlineData(@"'HKLM:\SOFTWARE\Test\${name}'", false)]
+    [InlineData("$name", false)] // the whole value is fine
+    [InlineData(@"'C:\$Recycle.Bin\$Windows.~BT'", false)] // folders, not parameters this action has
+    public void AParameterInsideAStringMustBeBraced(string path, bool error)
+    {
+        var yaml = TempPack.ActionYaml.Replace(@"path: 'HKCU:\Software\Test', name: Flag }", $"path: {path}, name: Flag }}") // the capture step
+            + "\nparams:\n  name:\n    type: string\n    required: true\n    max_length: 50\n";
+        Assert.Contains(path, yaml);
+        using var pack = WithAction(yaml);
+
+        Assert.Equal(error, ErrorCodes(pack).Contains("action.parameter-reference"));
+    }
+
     [Fact]
     public void BootMenuAction_NeedsNoTrial() =>
         Assert.DoesNotContain("action.boot-trial", ErrorCodes(WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [boot-menu]"))));

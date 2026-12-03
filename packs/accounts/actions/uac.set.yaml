@@ -1,0 +1,41 @@
+id: accounts.uac.set
+version: 1.0.0
+title: Set the User Account Control level (the four levels of the Control Panel slider)
+description: >-
+  Sets how User Account Control asks before a program gets administrator rights, the same four levels as
+  Control Panel's slider: always (also for Windows' own settings changes), default (only for programs; the screen
+  dims), no-dim (only for programs, without dimming the screen, which other programs can then reach), never (no
+  prompt for administrators: any program you run can take administrator rights silently). UAC itself stays on,
+  so never doesn't turn off app protections that need it. Lower levels are a security trade-off. Undo puts the old
+  level back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty]
+
+params:
+  level:
+    type: string
+    required: true
+    values: [always, default, no-dim, never]
+
+preconditions:
+  - registry_write_allowed:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+      name: ConsentPromptBehaviorAdmin
+  - registry_write_allowed:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+      name: PromptOnSecureDesktop
+
+capture:
+  - script: uac.ps1#GetUac
+
+apply: uac.ps1#SetUac
+
+verify:
+  - script: uac.ps1#TestUac
+
+rollback: uac.ps1#RestoreUac

@@ -99,6 +99,66 @@ Describe 'The boot menu timeout' {
     }
 }
 
+Describe 'The default entry' {
+    BeforeEach {
+        # A throwaway BCD layout: the boot manager, two Windows loaders, a trial's copy and something else.
+        $script:objects = 'TestRegistry:\Objects'
+        $script:windows = '{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}'
+        $script:second = '{b2721d73-1db4-4c62-bf78-c548a880142d}'
+        $script:trial = '{c3832e84-2ec5-4d73-8c89-d659b991253e}'
+        function New-Loader([string] $Id, [string] $Name, [int] $Type = 0x10200003) {
+            New-Item -Path "$script:objects\$Id\Description" -Force | Out-Null
+            Set-ItemProperty -LiteralPath "$script:objects\$Id\Description" -Name Type -Type DWord -Value $Type
+            New-Item -Path "$script:objects\$Id\Elements\12000004" -Force | Out-Null
+            Set-ItemProperty -LiteralPath "$script:objects\$Id\Elements\12000004" -Name Element -Value $Name
+        }
+        New-Loader $script:windows 'Windows 11'
+        New-Loader $script:second 'Windows 10'
+        New-Loader $script:trial 'Windows 11 (JumpBag trial: hypervisor off)'
+        New-Loader '{0ce4991b-e6b3-4b16-b23c-5e0d9250e5d9}' 'Memory Diagnostic' 0x10200005 # not a Windows loader
+        New-Item -Path "$script:objects\{9dea862c-5cdd-4e70-acc1-f32b344d4795}\Elements\23000003" -Force | Out-Null
+        Set-ItemProperty -LiteralPath "$script:objects\{9dea862c-5cdd-4e70-acc1-f32b344d4795}\Elements\23000003" -Name Element -Value $script:windows
+        Mock Get-BootSetting { @{ entry = $script:windows; values = @{}; trialPending = $false; trialSettings = $null } }
+    }
+
+    It 'lists only Windows loaders, by the names in the hive' {
+        $names = @(Get-BootEntries -Objects $script:objects | ForEach-Object { $_.Name })
+        $names | Should -Contain 'Windows 10'
+        $names | Should -Not -Contain 'Memory Diagnostic'
+    }
+
+    It 'reads the default from the boot manager' {
+        Get-DefaultEntry -Objects $script:objects | Should -Be $script:windows
+        (GetDefault -Objects $script:objects).entry | Should -Be $script:windows
+    }
+
+    It 'accepts another Windows, and refuses a stranger with the list of entries' {
+        CanSetDefault -Entry $script:second -Objects $script:objects | Should -BeTrue
+        { CanSetDefault -Entry '{00000000-0000-0000-0000-000000000000}' -Objects $script:objects } | Should -Throw '*Windows 10*'
+    }
+
+    It 'never offers a trial''s copy, which is deleted after its restart' {
+        { CanSetDefault -Entry $script:trial -Objects $script:objects } | Should -Throw "*isn't a Windows entry*"
+    }
+
+    It 'refuses while a boot trial waits for its restart' {
+        Mock Get-BootSetting { @{ entry = $script:windows; values = @{}; trialPending = $true; trialSettings = @{ hypervisorlaunchtype = 'Off' } } }
+        { CanSetDefault -Entry $script:second -Objects $script:objects } | Should -Throw '*waiting for its trial restart*'
+    }
+
+    It 'sets it with bcdedit, checks it, and undo makes the old one the default again' {
+        Mock bcdedit { $global:LASTEXITCODE = 0 }
+        SetDefault -Entry $script:second
+        Should -Invoke bcdedit -Times 1 -ParameterFilter { $args -contains '/default' -and $args -contains $script:second }
+
+        TestDefault -Entry $script:windows -Objects $script:objects | Should -BeTrue
+        { TestDefault -Entry $script:second -Objects $script:objects } | Should -Throw "*not $($script:second)*"
+
+        RestoreDefault -Captured @{ entry = $script:windows }
+        Should -Invoke bcdedit -Times 1 -ParameterFilter { $args -contains $script:windows }
+    }
+}
+
 Describe 'Undo' {
     It 'hands the saved entry and values to Undo-BootChange' {
         Mock Undo-BootChange { 'done' }

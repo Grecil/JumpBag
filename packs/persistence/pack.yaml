@@ -1,0 +1,11 @@
+name: persistence
+version: 0.1.0
+title: Cleaning up where malware hides
+description: >-
+  Puts back the places malware most often uses to start itself or take over programs: Winlogon's shell and
+  startup program, Image File Execution Options "debuggers" that run something else instead of a program, and
+  AppInit_DLLs, which load into every program. Each action saves what it removes, so undo puts it back. Removing
+  the entry doesn't remove the malware's files: scan with Microsoft Defender (or another scanner) afterwards.
+maintainers:
+  - project-maintainers
+min_windows_build: 19045

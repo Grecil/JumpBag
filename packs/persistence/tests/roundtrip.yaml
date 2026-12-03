@@ -1,0 +1,16 @@
+# Run for real, then undone, on a disposable machine: jumpbag pack roundtrip (see docs/pack-authoring.md).
+# A clean Windows has nothing to clean up, so each case plants the hiding place first with the registry pack.
+cases:
+  - action: persistence.winlogon.reset
+    with:
+      - action: registry.machine-value.set
+        params: { path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon', name: Userinit, type: String, value: 'C:\Windows\system32\userinit.exe,C:\Users\Public\jumpbag-test.exe,' }
+  - action: persistence.ifeo-debugger.remove
+    with:
+      - action: registry.machine-value.set
+        params: { path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\jumpbag-test.exe', name: Debugger, type: String, value: 'C:\Users\Public\jumpbag-test-debugger.exe' }
+    params: { exe: jumpbag-test.exe }
+  - action: persistence.appinit.clear
+    with:
+      - action: registry.machine-value.set
+        params: { path: 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows', name: AppInit_DLLs, type: String, value: 'C:\Users\Public\jumpbag-test.dll' }

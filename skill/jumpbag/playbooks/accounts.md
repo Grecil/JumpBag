@@ -30,7 +30,8 @@
 
 - Daily use as a **standard user**, with a separate admin account, is safer for children or shared PCs: `accounts.admin.revoke` for the others.
 - A UAC prompt with no "Yes" button, only a password box, means the account is a standard user. An admin's credentials are needed, or `accounts.admin.grant` run by an admin.
-- UAC level is reported (`uac.level`). Lowering it is the user's own decision in Control Panel. The agent never changes it.
+- **The UAC level** (how often it asks): `accounts.uac.set level=always|default|no-dim|never`, the four levels of Control Panel's slider. UAC itself stays on at every level. Lowering it is a hazard: say what it costs (with `never`, any program the user runs can take administrator rights without asking), and suggest a JumpBag session instead when the aim is fewer prompts for the agent's own work.
+- The current UAC level is reported (`uac.level`). Changing it is the user's decision: `accounts.uac.set` only after they agree.
 
 ## Access denied on files and folders
 

@@ -37,7 +37,8 @@ The `jumpbag` MCP server's tools describe this PC, nothing masked: names, addres
 | Registry keys and values, reversible edits | [registry](playbooks/registry.md) |
 | Greyed-out or reverting settings, "managed by your organization", Group Policy, Intune | [group-policy](playbooks/group-policy.md) |
 | BitLocker, recovery keys | [bitlocker](playbooks/bitlocker.md) |
-| Hypervisor off or on (VMware, VirtualBox, anti-cheat), test signing, boot menu timeout, Defender exclusions | [boot-and-defender](playbooks/boot-and-defender.md) |
+| Hypervisor off or on (VMware, VirtualBox, anti-cheat), test signing, boot menu timeout and default system, Defender exclusions | [boot-and-defender](playbooks/boot-and-defender.md) |
+| Malware hiding places: Winlogon, Image File Execution Options hijacks, AppInit_DLLs, sign-in screen backdoors | [persistence](playbooks/persistence.md) |
 | Partitions, diskpart, USB sticks, extending C: | [disks](playbooks/disks.md) |
 | Deleted or lost files, "my desktop files disappeared", OneDrive folder backup | [file-recovery](playbooks/file-recovery.md) |
 | Copying, backing up and mirroring folders | [robocopy](playbooks/robocopy.md) |

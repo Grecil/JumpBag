@@ -69,6 +69,65 @@ function TestTestSigningArmed {
 
 # ---- the boot menu ------------------------------------------------------------------------------------------
 
+# The boot manager's default entry is its element 23000003; each entry's name is 12000004 and its kind is
+# Description\Type (0x10200003 is a Windows boot loader). Read from the hive, the same in every language.
+# The paths are parameters that default to the real hive, so tests pass a throwaway one and can never reach it.
+$BcdObjects = 'HKLM:\BCD00000000\Objects'
+$BootManagerId = '{9dea862c-5cdd-4e70-acc1-f32b344d4795}'
+
+function Get-BootEntries {
+    param([string] $Objects = $BcdObjects)
+    Get-ChildItem -LiteralPath $Objects | ForEach-Object {
+        $type = (Get-ItemProperty -LiteralPath "$($_.PSPath)\Description" -Name Type -ErrorAction SilentlyContinue).Type
+        if ($type -eq 0x10200003) {
+            $name = (Get-ItemProperty -LiteralPath "$($_.PSPath)\Elements\12000004" -Name Element -ErrorAction SilentlyContinue).Element
+            [pscustomobject] @{ Id = $_.PSChildName; Name = "$name".Trim() }
+        }
+    }
+}
+
+function Get-DefaultEntry {
+    param([string] $Objects = $BcdObjects)
+    return "$((Get-ItemProperty -LiteralPath "$Objects\$BootManagerId\Elements\23000003" -Name Element -ErrorAction SilentlyContinue).Element)"
+}
+
+function CanSetDefault {
+    param([string] $Entry, [string] $Objects = $BcdObjects)
+    $null = NoTrialPending # a trial's copy is deleted after its restart: never make it, or anything, the default meanwhile
+    $entries = @(Get-BootEntries -Objects $Objects | Where-Object { $_.Name -notlike '*(JumpBag trial:*' })
+    if (-not ($entries | Where-Object { $_.Id -ieq $Entry })) {
+        $list = ($entries | ForEach-Object { "$($_.Id) ($($_.Name))" }) -join '; '
+        throw "$Entry isn't a Windows entry in the boot menu. The entries are: $list."
+    }
+    return $true
+}
+
+function GetDefault {
+    param([string] $Objects = $BcdObjects)
+    return @{ entry = Get-DefaultEntry -Objects $Objects }
+}
+
+function SetDefault {
+    param([string] $Entry)
+    bcdedit /default $Entry | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "bcdedit /default failed (exit $LASTEXITCODE)." }
+}
+
+function TestDefault {
+    param([string] $Entry, [string] $Objects = $BcdObjects)
+    $now = Get-DefaultEntry -Objects $Objects
+    if ($now -ine $Entry) { throw "The default entry is $now, not $Entry." }
+    return $true
+}
+
+function RestoreDefault {
+    param($Captured)
+    if ($Captured.entry) {
+        bcdedit /default $Captured.entry | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "bcdedit /default failed (exit $LASTEXITCODE)." }
+    }
+}
+
 # Read from the BCD hive (the boot manager's element 25000004), not bcdedit's listing, whose names are in Windows'
 # display language. Null when no timeout is set.
 $TimeoutElement = 'HKLM:\BCD00000000\Objects\{9dea862c-5cdd-4e70-acc1-f32b344d4795}\Elements\25000004'

@@ -347,6 +347,7 @@ public static partial class Checkup
     internal static readonly HashSet<string> Packs = new(StringComparer.Ordinal)
     {
         "accounts", "audio", "boot", "compatibility", "debloat", "defender", "dev", "display", "drivers", "explorer", "gaming", "keyboard", "network",
+        "persistence",
         "permissions", "power", "printers", "privacy", "recovery", "registry", "repair", "services", "sharing", "startup", "storage",
         "time", "updates", "wsl",
     };

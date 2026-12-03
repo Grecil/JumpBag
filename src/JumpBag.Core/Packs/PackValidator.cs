@@ -193,10 +193,10 @@ public static partial class PackValidator
         }
 
         // Steps
-        ValidateSteps(action.Preconditions, Vocabulary.Preconditions, "preconditions", actionsDir, file, issues);
-        ValidateSteps(action.Warnings, Vocabulary.Warnings, "warnings", actionsDir, file, issues);
-        ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues);
-        ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues);
+        ValidateSteps(action.Preconditions, Vocabulary.Preconditions, "preconditions", actionsDir, file, issues, action.Params.Keys);
+        ValidateSteps(action.Warnings, Vocabulary.Warnings, "warnings", actionsDir, file, issues, action.Params.Keys);
+        ValidateSteps(action.Capture, Vocabulary.CaptureProviders, "capture", actionsDir, file, issues, action.Params.Keys);
+        ValidateSteps(action.Verify, Vocabulary.Checks, "verify", actionsDir, file, issues, action.Params.Keys);
 
         if (action.SetWslConfig is not null)
         {
@@ -414,13 +414,30 @@ public static partial class PackValidator
         }
     }
 
+    /// <summary>Every string in a step's arguments, however deeply nested.</summary>
+    private static IEnumerable<string> Strings(object? value) => value switch
+    {
+        string text => [text],
+        IDictionary<object, object> map => map.Values.SelectMany(Strings),
+        IDictionary<string, object?> map => map.Values.SelectMany(Strings),
+        System.Collections.IEnumerable list => list.Cast<object?>().SelectMany(Strings),
+        _ => [],
+    };
+
+    [GeneratedRegex(@"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")]
+    private static partial Regex UnbracedParameter();
+
+    [GeneratedRegex(@"^\$[A-Za-z_][A-Za-z0-9_]*$")]
+    private static partial Regex WholeParameter();
+
     private static void ValidateSteps(
         List<Dictionary<string, object?>> steps,
         IReadOnlySet<string> known,
         string section,
         string actionsDir,
         string file,
-        List<ValidationIssue> issues)
+        List<ValidationIssue> issues,
+        IEnumerable<string> parameters)
     {
         for (var i = 0; i < steps.Count; i++)
         {
@@ -434,6 +451,20 @@ public static partial class PackValidator
             }
 
             var (name, value) = step.First();
+            foreach (var text in Strings(value))
+            {
+                // "$name" works only as the whole value; inside a longer string the engine replaces only "${name}", so
+                // "...\$exe" would stay as written (found in review: a plan named the hazard on the key "\$exe"). Only
+                // the action's own parameters count: C:\$Recycle.Bin or $Windows.~BT are folders, not references.
+                if (WholeParameter().IsMatch(text))
+                    continue;
+                foreach (Match bare in UnbracedParameter().Matches(text))
+                {
+                    if (parameters.Contains(bare.Value[1..], StringComparer.Ordinal))
+                        issues.Add(Error("action.parameter-reference", file, $"{where}: '{bare.Value}' inside '{text}' isn't replaced; write ${{{bare.Value[1..]}}} there."));
+                }
+            }
+
             if (!known.Contains(name))
             {
                 issues.Add(Error($"action.{section}", file, $"{where}: unknown name '{name}'. Known names: {Join(known)}."));

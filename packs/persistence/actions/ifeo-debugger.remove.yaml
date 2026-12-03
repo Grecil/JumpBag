@@ -1,0 +1,41 @@
+id: persistence.ifeo-debugger.remove
+version: 1.0.0
+title: Remove an Image File Execution Options debugger that hijacks a program
+description: >-
+  Removes the Debugger value Windows reads before starting a program (under Image File Execution Options, in the
+  64-bit and 32-bit views), which makes Windows run something else instead. Malware uses it to block security tools,
+  or to put a backdoor behind the accessibility keys at the sign-in screen (sethc.exe, utilman.exe). Developers set
+  it on purpose to start a real debugger: check what the plan's saved state shows first. Refused when the program
+  has none. Undo puts it back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: immediately
+touches: [registry]
+commands: [Test-Path, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, New-Item]
+
+params:
+  exe:
+    type: string
+    required: true
+    max_length: 100
+
+preconditions:
+  - registry_write_allowed:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\${exe}'
+      name: Debugger
+  - registry_write_allowed:
+      path: 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\${exe}'
+      name: Debugger
+  - script: persistence.ps1#CanRemoveDebugger
+
+capture:
+  - script: persistence.ps1#GetDebugger
+
+apply: persistence.ps1#RemoveDebugger
+
+verify:
+  - script: persistence.ps1#TestNoDebugger
+
+rollback: persistence.ps1#RestoreValues

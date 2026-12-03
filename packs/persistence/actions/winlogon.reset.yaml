@@ -1,0 +1,38 @@
+id: persistence.winlogon.reset
+version: 1.0.0
+title: Put back Windows' own shell and startup program in Winlogon
+description: >-
+  Sets Winlogon's Shell back to explorer.exe and Userinit back to Windows' userinit.exe, and removes a per-user Shell
+  override. Malware adds itself to these (an extra program after userinit.exe, or a shell of its own) so it starts at
+  every sign-in. A custom shell someone chose on purpose (a kiosk, a replacement shell) is removed too, so check what
+  get_startup_items or the plan shows first. Refused when they're already Windows' own. Takes effect at the next
+  sign-in. Undo puts the old values back.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: sign-out
+touches: [registry]
+commands: [Test-Path, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, New-Item]
+
+preconditions:
+  - registry_write_allowed:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+      name: Shell
+  - registry_write_allowed:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+      name: Userinit
+  - registry_write_allowed:
+      path: 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+      name: Shell
+  - script: persistence.ps1#CanResetWinlogon
+
+capture:
+  - script: persistence.ps1#GetWinlogon
+
+apply: persistence.ps1#ResetWinlogon
+
+verify:
+  - script: persistence.ps1#TestWinlogon
+
+rollback: persistence.ps1#RestoreValues

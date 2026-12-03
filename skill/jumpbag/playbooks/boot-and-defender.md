@@ -5,6 +5,7 @@
 - **VMware, VirtualBox or anti-cheat that needs the hypervisor off:** `boot.hypervisor.set state=off`. Say what it also stops: WSL 2, Hyper-V, Windows Sandbox, and Memory Integrity and the rest of virtualization-based security. `state=auto` turns it back on.
 - **Loading a driver in development:** `boot.test-signing.set state=on`. Secure Boot doesn't allow it: the action refuses while Secure Boot is on, and turning that off is a firmware step for the user. Windows shows "Test Mode" while it's on.
 - **The boot menu's wait:** `boot.timeout.set seconds=N`. 0 hides a second system until it's raised again.
+- **Which Windows starts by default (dual boot):** `boot.default.set entry=<GUID>`. A wrong GUID is refused with the list of entries and their names. Keep the timeout above 0 so the menu shows if the new default doesn't start. Linux started through the firmware's boot order (GRUB) isn't in this menu: that's set in the firmware.
 
 Boot entry changes (hypervisor, test signing) are **tried once**. The change goes on a copy of the entry Windows runs from, the copy boots one time while the old entry stays the default, and BitLocker is suspended for that one restart. Tell the user that's what happens:
 

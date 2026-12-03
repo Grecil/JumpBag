@@ -73,7 +73,7 @@ For anything outside the dedicated collectors, `query_event_log` (any log, Secur
 
 ## Also included
 
-- **Boot and Defender:** `boot` turns the hypervisor off or on (for VMware, VirtualBox and some anti-cheat), turns test signing on or off, and sets the boot menu's timeout. Boot entry changes are tried once: they boot one time from a copy while the old entry stays the default, and are kept only if Windows starts. `defender` adds or removes folder exclusions, such as for build output.
+- **Boot, Defender and malware cleanup:** `boot` turns the hypervisor off or on (for VMware, VirtualBox and some anti-cheat), turns test signing on or off, and sets the boot menu's timeout and default system. Boot entry changes are tried once: they boot one time from a copy while the old entry stays the default, and are kept only if Windows starts. `defender` adds or removes folder exclusions, such as for build output. `persistence` puts back Winlogon's shell, removes Image File Execution Options hijacks and clears AppInit_DLLs, where malware hides. `accounts.uac.set` sets the UAC level.
 - **Tweak packs:** `debloat` (Store apps), `privacy`, `explorer`, `gaming`, `registry`, `time`, and `keyboard`, all using the same capture/undo engine.
 - **Background watcher (optional):** `./skill/install.ps1 -Service` runs event-driven `EventLogWatcher` rules with near-zero idle CPU and writes findings locally; add `-Tray` for a tray icon. See [docs/watcher.md](docs/watcher.md).
 

@@ -1,0 +1,36 @@
+id: boot.default.set
+version: 1.0.0
+title: Choose which Windows the boot menu starts by default
+description: >-
+  Sets the boot menu's default entry, for PCs with more than one Windows installed (dual boot) or a second entry
+  such as one with test signing. The entry is named by its identifier, a GUID; a wrong one is refused with the list
+  of entries and their names. If the new default doesn't start, choose another entry in the boot menu: keep the
+  menu's timeout above 0 (boot.timeout.set) so it shows. Linux and other systems started by the firmware's own boot
+  order (GRUB, for example) aren't in this menu: that order is set in the firmware settings. Undo makes the old
+  entry the default again.
+
+tier: confirm
+elevation: required
+reboot: none
+applies: reboot
+touches: [boot-menu]
+commands: [bcdedit.exe, Get-ChildItem, Get-ItemProperty]
+
+params:
+  entry:
+    type: string
+    required: true
+    max_length: 38
+
+preconditions:
+  - script: boot.ps1#CanSetDefault
+
+capture:
+  - script: boot.ps1#GetDefault
+
+apply: boot.ps1#SetDefault
+
+verify:
+  - script: boot.ps1#TestDefault
+
+rollback: boot.ps1#RestoreDefault

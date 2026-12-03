@@ -8,3 +8,5 @@ skip:
     reason: needs real hardware or a full virtual machine, with Secure Boot off; Windows Sandbox has no boot store
   - action: boot.timeout.set
     reason: needs real hardware or a full virtual machine; Windows Sandbox has no boot store to change
+  - action: boot.default.set
+    reason: needs a second Windows entry, on real hardware or a full virtual machine; Windows Sandbox has no boot store
