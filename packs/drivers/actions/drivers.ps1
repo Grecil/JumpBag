@@ -85,7 +85,8 @@ function RollBack {
     $inf = "$($node.DriverName)"
     $current = @(Get-Packages -Node $node | Where-Object { $_.Inf -eq $inf })[0]
     $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $current.Version
-    if (-not (Test-Path -LiteralPath $backup)) {
+    # An earlier failed export can leave the folder empty, so check for the driver, not the folder.
+    if (@(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue).Count -eq 0) {
         New-Item -ItemType Directory -Path $backup -Force | Out-Null
         pnputil.exe /export-driver $inf $backup | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Exporting $inf for undo failed (exit code $LASTEXITCODE), so nothing was removed." }
