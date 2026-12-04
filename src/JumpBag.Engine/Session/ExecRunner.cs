@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using JumpBag.Core;
 using JumpBag.Core.Safety;
 
 namespace JumpBag.Engine.Session;
@@ -289,12 +290,15 @@ public sealed class ExecRunner(Journal journal)
             journal.Save(entry);
 
         var tail = new StringBuilder();
+        var reading = true;
         void Emit(string type, string? text)
         {
             if (text is null)
                 return;
             lock (tail)
             {
+                if (!reading)
+                    return; // a program it left running still writes, but the reply has gone and the pipe may be closed
                 tail.AppendLine(text);
                 if (tail.Length > 8000)
                     tail.Remove(0, tail.Length - 8000);
@@ -329,13 +333,14 @@ public sealed class ExecRunner(Journal journal)
             if (!process.WaitForExit(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds, 1, 24 * 3600))))
             {
                 process.Kill(entireProcessTree: true);
-                process.WaitForExit();
+                ProcessRunner.DrainOutput(process, TimeSpan.FromSeconds(5));
                 Emit("err", $"Stopped after {request.TimeoutSeconds} s (--timeout).");
                 code = -1;
             }
             else
             {
-                process.WaitForExit(); // the rest of the output
+                if (!ProcessRunner.DrainOutput(process, TimeSpan.FromSeconds(5))) // the rest of the output
+                    Emit("err", $"{Path.GetFileName(request.Program)} finished, but a program it started is still running; its output is no longer read.");
                 code = process.ExitCode;
             }
         }
@@ -345,6 +350,8 @@ public sealed class ExecRunner(Journal journal)
             code = -1;
         }
 
+        lock (tail)
+            reading = false;
         entry.Record("run", "exit", code == 0, $"exit code {code}\n{tail}");
         entry.Finished = DateTimeOffset.Now;
         entry.Outcome = code == 0 ? Outcomes.Committed : Outcomes.Failed;

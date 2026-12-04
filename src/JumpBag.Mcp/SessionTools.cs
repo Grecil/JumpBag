@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using JumpBag.Core;
 using ModelContextProtocol.Server;
 
 /// <summary>
@@ -73,12 +74,23 @@ public static class SessionTools
         process.BeginErrorReadLine();
         if (!process.WaitForExit(timeout))
         {
-            process.Kill(entireProcessTree: true);
-            output.AppendLine($"(stopped after {(int)timeout.TotalSeconds} s)");
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                // it exited just now
+            }
+
+            lock (output)
+                output.AppendLine($"(stopped after {(int)timeout.TotalSeconds} s)");
         }
 
-        process.WaitForExit();
-        var text = output.ToString();
+        ProcessRunner.DrainOutput(process, TimeSpan.FromSeconds(5));
+        string text;
+        lock (output)
+            text = output.ToString();
         if (text.Length > MaxOutput)
             text = text[..(MaxOutput / 2)] + $"\n... {text.Length - MaxOutput:N0} characters left out ...\n" + text[^(MaxOutput / 2)..];
         return $"{text.TrimEnd()}\n(exit code {process.ExitCode})";

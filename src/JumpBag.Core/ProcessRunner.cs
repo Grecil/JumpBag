@@ -83,14 +83,32 @@ public static class ProcessRunner
                 return new ProcessResult(-1, Finished(output), Finished(error), TimedOut: true);
             }
 
-            process.WaitForExit(); // lets the asynchronous readers reach the end of the output
-            return new ProcessResult(process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult(), TimedOut: false);
+            // shortcut: output is cut off if a background child keeps the pipe open past 2 s; read line by line if a collector needs it
+            return new ProcessResult(process.ExitCode, Finished(output), Finished(error), TimedOut: false);
         }
     }
 
     /// <summary>A program in System32, such as netsh.exe.</summary>
     public static ProcessResult? RunSystem(string program, IEnumerable<string> arguments, TimeSpan timeout, List<string>? notes = null, Encoding? outputEncoding = null) =>
         Run(Path.Combine(Environment.SystemDirectory, program), arguments, timeout, notes, outputEncoding);
+
+    /// <summary>
+    /// For a process read with BeginOutputReadLine and BeginErrorReadLine: waits for it to exit and its output to
+    /// end, but no longer than grace. False when the output is still open then, because a program it started holds it.
+    /// </summary>
+    public static bool DrainOutput(Process process, TimeSpan grace)
+    {
+        using var cancel = new CancellationTokenSource(grace);
+        try
+        {
+            process.WaitForExitAsync(cancel.Token).GetAwaiter().GetResult();
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
 
     private static string Finished(Task<string> read) =>
         read.Wait(2000) ? read.Result : "";

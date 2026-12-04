@@ -47,6 +47,19 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public void ReturnsSoonWhenABackgroundChildKeepsTheOutputOpen()
+    {
+        var clock = Stopwatch.StartNew();
+
+        // cmd exits at once; the ping it started keeps the output pipe open for about 15 seconds.
+        var result = ProcessRunner.Run("cmd.exe", ["/c", "start /b ping -n 15 127.0.0.1"], TimeSpan.FromSeconds(60));
+
+        Assert.NotNull(result);
+        Assert.False(result.TimedOut);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
+    }
+
+    [Fact]
     public void NotesAProgramThatCantStart()
     {
         var notes = new List<string>();

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using JumpBag.Engine;
 using JumpBag.Engine.Session;
@@ -139,6 +140,18 @@ public sealed class SessionTests : IDisposable
         Assert.Equal(Outcomes.Failed, entry.Outcome);
         Assert.Contains(entry.Steps, s => s.Detail.Contains("hello", StringComparison.Ordinal));
         Assert.True(entry.Irreversible);
+    }
+
+    [Fact]
+    public void ExecReturnsSoonWhenABackgroundChildKeepsTheOutputOpen()
+    {
+        var clock = Stopwatch.StartNew();
+
+        // cmd exits at once; the ping it started keeps the output pipe open for about 15 seconds.
+        var reply = new ExecRunner(new Journal(Path.Combine(scratch, "journal"))).Run(new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "start /b ping -n 15 127.0.0.1"], TimeoutSeconds = 60 }, _ => { });
+
+        Assert.Equal("exit", reply.Type);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(12), $"took {clock.Elapsed}");
     }
 
     [Fact]
