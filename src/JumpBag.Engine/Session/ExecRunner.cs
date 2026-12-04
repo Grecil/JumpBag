@@ -302,9 +302,8 @@ public sealed class ExecRunner(Journal journal)
                 tail.AppendLine(text);
                 if (tail.Length > 8000)
                     tail.Remove(0, tail.Length - 8000);
+                write(new SessionReply { Type = type, Text = text }); // under the lock, so no line can follow the reply
             }
-
-            write(new SessionReply { Type = type, Text = text });
         }
 
         int code;
