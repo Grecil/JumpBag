@@ -28,6 +28,13 @@ public sealed class Watcher : IDisposable
     /// <summary>Rules that were skipped, and logs that couldn't be read or watched.</summary>
     public List<string> Problems { get; } = [];
 
+    /// <summary>A copy of Problems, taken under its lock: once subscribed, event handlers add to it from other threads.</summary>
+    public List<string> ProblemsSnapshot()
+    {
+        lock (Problems)
+            return [.. Problems];
+    }
+
     public WatchStore Store { get; }
 
     public RulesEngine Engine { get; }
@@ -105,7 +112,8 @@ public sealed class Watcher : IDisposable
             }
             catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException)
             {
-                Problems.Add($"{rule.Id}: the {log} log can't be watched ({ex.Message.Trim()}).");
+                lock (Problems)
+                    Problems.Add($"{rule.Id}: the {log} log can't be watched ({ex.Message.Trim()}).");
             }
         }
     }

@@ -31,7 +31,7 @@ public static class WatcherScan
                 ServiceInstalled = ServiceInstalled(),
                 Rules = watcher.Rules.Count,
                 Findings = findings.OrderByDescending(f => f.Time).ToList(),
-                Notes = watcher.Problems,
+                Notes = watcher.ProblemsSnapshot(),
             };
         }
         finally

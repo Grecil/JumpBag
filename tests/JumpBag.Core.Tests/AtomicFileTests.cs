@@ -46,6 +46,27 @@ public sealed class AtomicFileTests : IDisposable
     }
 
     [Fact]
+    public void WriteThroughASymbolicLinkKeepsTheLink()
+    {
+        var target = Path.Combine(root, "real.wslconfig");
+        var link = Path.Combine(root, ".wslconfig");
+        AtomicFile.Write(target, "a");
+        try
+        {
+            File.CreateSymbolicLink(link, target);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return; // Creating a symbolic link needs Developer Mode or administrator rights on Windows.
+        }
+
+        AtomicFile.Write(link, "b");
+
+        Assert.NotNull(new FileInfo(link).LinkTarget);
+        Assert.Equal("b", AtomicFile.Read(target));
+    }
+
+    [Fact]
     public void ReadSeesTheWholeFile()
     {
         var path = Path.Combine(root, "state.json");

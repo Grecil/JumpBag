@@ -15,6 +15,9 @@ public static class AtomicFile
     /// <summary>Replaces the file's text. A null encoding means UTF-8 without a BOM, like File.WriteAllText.</summary>
     public static void Write(string path, string text, Encoding? encoding = null)
     {
+        // Write to what a symbolic link (a dotfiles setup) points at, so the swap doesn't turn the link into a plain file.
+        if (new FileInfo(path).LinkTarget is not null)
+            path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
         var temp = path + ".tmp";
         if (encoding is null)
             File.WriteAllText(temp, text);

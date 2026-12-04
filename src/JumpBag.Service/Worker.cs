@@ -23,15 +23,15 @@ public sealed class Worker(ILogger<Worker> logger) : BackgroundService
         Secure(folder);
 
         using var watcher = new Watcher(packs, folder);
-        foreach (var problem in watcher.Problems)
+        foreach (var problem in watcher.ProblemsSnapshot())
             logger.LogWarning("Rule problem: {Problem}", problem);
 
         var caughtUp = watcher.CatchUp();
         logger.LogInformation("Watcher started with {Rules} rules; {Findings} finding(s) from history.", watcher.Rules.Count, caughtUp.Count);
 
-        var known = watcher.Problems.Count;
+        var known = watcher.ProblemsSnapshot().Count;
         watcher.Subscribe(finding => logger.LogInformation("{Severity}: {Title}. {Explanation}", finding.Severity, finding.Title, finding.Explanation));
-        foreach (var problem in watcher.Problems.Skip(known))
+        foreach (var problem in watcher.ProblemsSnapshot().Skip(known))
             logger.LogWarning("{Problem}", problem);
 
         try
