@@ -1,4 +1,5 @@
 using System.Text.Json;
+using JumpBag.Engine.Checkpoints;
 using JumpBag.Engine.Session;
 
 namespace JumpBag.Engine.Recipes;
@@ -55,6 +56,11 @@ public static class RecipeExport
             if (entry.UndoneBy is not null)
             {
                 leftOut.Add(new(entry, $"undone by {entry.UndoneBy}"));
+                continue;
+            }
+            if (entry.ActionId == TimeMachine.RollbackActionId)
+            {
+                leftOut.Add(new(entry, "a rollback to a checkpoint, not a setting"));
                 continue;
             }
 

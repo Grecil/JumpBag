@@ -1,5 +1,6 @@
 using System.Text.Json;
 using JumpBag.Engine;
+using JumpBag.Engine.Checkpoints;
 using JumpBag.Engine.Recipes;
 using JumpBag.Engine.Session;
 using Microsoft.Win32;
@@ -184,6 +185,22 @@ public sealed class RecipeTests : IDisposable
         Assert.Equal(["undone", "pause", "cleanup"], result.LeftOut.Select(l => l.Entry.Id));
         Assert.Contains("temporary", result.LeftOut[1].Why);
         Assert.Contains("one-off", result.LeftOut[2].Why);
+    }
+
+    [Fact]
+    public void ExportLeavesOutARollbackToACheckpoint()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Entry("set", 1, "test.flag.set", new() { ["value"] = "1" }),
+            Entry("rollback", 2, TimeMachine.RollbackActionId),
+        };
+
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t"));
+
+        Assert.Equal("test.flag.set", Assert.Single(result.Recipe.Steps).Action);
+        Assert.Equal("rollback", Assert.Single(result.LeftOut).Entry.Id);
     }
 
     [Fact]
