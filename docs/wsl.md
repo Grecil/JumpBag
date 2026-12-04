@@ -46,7 +46,7 @@ Safety choices:
 - **The engine's `Invoke-WslManagement` handles the common operations** (`--shutdown`, `--terminate`, `--set-default`, `--manage <distro> --move`, `--unregister`, `--update`), with distro names and folders checked and arguments passed without a shell. Scripts can also call `wsl.exe` directly.
 - **A distro with a disk is never unregistered.** `wsl.distro.forget` refuses while `ext4.vhdx` exists, and while the distro's folder holds anything else, because `wsl --unregister` deletes that folder.
 - **Kernel paths, kernel command lines and debug switches in `.wslconfig` are never written**, only reported.
-- **Firmware and boot settings aren't in the pack yet.** `hypervisorlaunchtype` (for VMware or VirtualBox next to Hyper-V) is a `bcdedit` change: a boot hazard the agent can make from an elevated shell after the user agrees, with `bcdedit /enum` read first so it can be put back.
+- **The hypervisor is the boot pack's.** `boot.hypervisor.set state=off` (for VMware, VirtualBox or anti-cheat next to Hyper-V; it stops WSL 2 too) and `state=auto` change `hypervisorlaunchtype`, tried once on a copy of the boot entry with BitLocker suspended for that restart: if Windows doesn't start, the old entry does. Firmware settings (virtualization in the BIOS or UEFI) stay the user's step.
 - **WSL's registry key is only read.** WSL's service caches its distro list, so edits to the registry wouldn't take effect anyway; every change goes through `wsl.exe`.
 
 `.wslconfig` changes are declarative:

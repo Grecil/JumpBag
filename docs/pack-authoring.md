@@ -51,7 +51,7 @@ The file name is the action id without the pack name: `example.demo-flag.set` li
 | `commands` | no | The commands the scripts run, shown in the plan. It documents; it doesn't limit. Windows modules for the cmdlets listed here are imported for the script |
 | `params` | no | Map of name to `type` (`bool`, `int`, `int[]`, `ip`, `ip[]`, `path`, `string`, `string[]`), `required`, `max`, `max_length` |
 | `preconditions` | no | Checks that must pass before anything runs |
-| `warnings` | no | Built-in warnings shown with the plan (and in the approval dialog) when they apply on this PC; they never stop the action |
+| `warnings` | no | Built-in warnings shown with the plan when they apply on this PC; they never stop the action |
 | `capture` | if reversible | State saved before `apply`, passed to `rollback` |
 | `apply` | yes | `script.ps1#Function` |
 | `verify` | yes | Checks after `apply`. Any failure triggers rollback |

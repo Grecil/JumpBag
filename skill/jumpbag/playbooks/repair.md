@@ -9,9 +9,9 @@
   - `repair.dism-restorehealth` (Confirm): repairs the component store from Windows Update; verified by DISM's own health check.
   - `repair.sfc` (Confirm): `sfc /scannow`; verified from the CBS log.
   - `repair.wu-cache.reset` (Confirm, with undo): sets the Windows Update download cache aside and starts with an empty one.
-  Show `jumpbag plan <action>`, get a yes, then `jumpbag run <action> --yes` from an elevated terminal. DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
+  Show `jumpbag plan <action>`, get a yes, then `jumpbag run <action> --yes` through a session (`jumpbag session start`) or from an elevated terminal. DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
 - **Read-only checks run freely:** `/ScanHealth`, `/AnalyzeComponentStore`, `sfc /verifyonly`, `chkdsk C: /scan`, and reading logs.
-- `chkdsk /f` isn't in the pack yet: Confirm tier, run by the user from an elevated terminal.
+- `chkdsk /f` isn't in the pack yet. After the user agrees, run it with administrator rights (`jumpbag exec -- chkdsk D: /f` in a session). On the system drive it can't run while Windows is using it: it asks to schedule the check for the next restart, so have the user run `chkdsk C: /f` in an elevated terminal and answer Y.
 - **Never run `DISM /StartComponentCleanup /ResetBase`** unless the user explicitly wants it and understands it: it makes every installed update permanent (they can no longer be uninstalled).
 - All of these need administrator rights.
 

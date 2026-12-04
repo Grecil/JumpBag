@@ -52,6 +52,7 @@ A hazard needs the yes whatever the tier, and gets the restore point too.
 - A safety stop or an interrupted change blocks every change, approved or not, until you clear it (`jumpbag safety-stop clear`, or `jumpbag undo` / `jumpbag journal resolve` for the interrupted one). The agent never clears one itself. Undoing an administrator change needs an elevated terminal, and is refused up front without one.
 - An elevated run refuses to use a program, packs or journal that another account on the PC could change (a specific other account, or a group such as Users when someone else can sign in), since that account would get administrator rights, and SYSTEM through the dead-man's switch task. You, Administrators, SYSTEM, TrustedInstaller and app containers running as you are trusted.
 - Pack scripts are ordinary PowerShell in full language mode: any command, .NET, modules. A pack's `commands` list documents what it runs; it doesn't limit it.
+- Recipes ([recipes.md](recipes.md)) run their steps the same way: actions as transactions, commands and scripts as `exec` runs them. There's no signing: `jumpbag recipe show` prints every step, command, check and file before anything runs, and runs nothing from the recipe. `drift` and `apply` run the recipe's checks to tell what's in place, except a check with a hazard, which runs only with `apply --yes`. A git recipe is fetched only by `show`, which runs as you, never through a session; `drift` and `apply` use the commit `show` read. Elevated, `drift` and `apply` refuse a recipe folder another account could change before any check runs. `apply --yes` takes a checkpoint first.
 - The dead-man's switch: during a change's window the engine checks a built-in condition (`internet_reachable`, `gateway_reachable` or `dns_answers`). For elevated runs, a one-off SYSTEM task settles the change if `jumpbag.exe` dies during the window.
 - Restore points are a best-effort extra, not the net: Windows makes at most one a day, and only with System Protection on. Per-action capture is what undo relies on.
 
@@ -62,7 +63,7 @@ These are known and chosen. They are not bugs, and a review that finds them shou
 1. **A hijacked agent can do anything you can.** Prompt injection from a web page, a log or a repository can steer an agent, and in an elevated client it has administrator rights. A session gives it the same, for the agent that opened it. The check is your client's permission prompt on each command, `jumpbag exec` and `jumpbag run ... --yes` included. Running with every command auto-approved is your call.
 2. **Everything the tools return goes to your model provider**: Wi-Fi names and access point addresses, yours and nearby networks', hardware addresses, user names, email addresses, and secrets stored in environment variables or the registry.
 3. **Undo can't undo** data that left the PC, firmware changes, deleted data without a copy, or a wiped disk.
-4. **Packs and scripts from other people run with full power.** Read them first.
+4. **Packs, scripts and recipes from other people run with full power.** Read them first: `jumpbag recipe show` prints everything a recipe runs, including the checks `drift` runs.
 5. **Malware already running as you can ride along**, for example by changing packs, the journal or JumpBag itself in your own folders, which an elevated run, a session and the dead-man's switch task as SYSTEM then use; or by starting itself under the agent that has a session open (the session checks which program a command comes from, but a program running as you can arrange to be that program's child). Another account can't: an elevated run refuses files another account could change. UAC isn't a security boundary, and JumpBag doesn't try to be one.
 
 ## The pack checklist
@@ -74,7 +75,7 @@ These are known and chosen. They are not bugs, and a review that finds them shou
 - Each action declares its tier, elevation need, reboot need and the areas it touches.
 - Reversible actions declare `capture` and `rollback`. Irreversible actions set `irreversible: true` with a reason, and can't use `auto-undo`. At the `auto` tier they may only touch regenerable data.
 - Every action has at least one `verify` check.
-- Actions touching the network, boot, display or input have a `deadman` block with a built-in check.
+- Actions touching the network, display or input have a `deadman` block with a built-in check. Actions touching the boot entry change it through a try-once trial (`Start-BootTrial`).
 - Every script reference (`name.ps1#Function`) points at a script and function that exist, and the script parses.
 - Every reversible action is run for real, then undone, on a disposable machine (`jumpbag pack roundtrip`, in Windows Sandbox), or skipped with a stated reason. Packs with scripts have Pester tests.
 

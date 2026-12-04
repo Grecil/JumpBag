@@ -8,7 +8,7 @@ Goal: find what is using memory and CPU, and whether the machine simply needs mo
    - `committedBytes` close to `commitLimitBytes` means Windows is relying heavily on the pagefile. That is slow, especially on an HDD.
 3. Name the top memory users (`topByMemory`). They are grouped by name, so "chrome" is all Chrome processes. Common patterns:
    - Browsers with many tabs: suggest closing tabs or enabling the browser's memory saver.
-   - `vmmem` / `vmmemWSL`: WSL or other virtual machines. A memory limit in `.wslconfig` caps it (WSL pack, phase 6). `wsl --shutdown` frees it right away.
+   - `vmmem` / `vmmemWSL`: WSL or other virtual machines. A memory limit in `.wslconfig` caps it (`wsl.config.set key=memory value=8GB`). `wsl --shutdown` frees it right away.
    - Electron apps (Discord, Teams, VS Code, Slack) use 300 MB to 1 GB each.
    - `Memory Compression` is Windows compressing memory under pressure. It is a symptom, not the cause.
 4. Name the top CPU users (`topByCpu`). It's a one-second sample, so say "right now". If nothing is busy, the slowness probably isn't CPU.

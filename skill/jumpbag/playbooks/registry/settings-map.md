@@ -103,8 +103,8 @@ These are policies, so they override Settings, and a managed PC may reset them.
 | --- | --- | --- |
 | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` (plus `WOW6432Node` and HKCU) | Installed apps | Settings, Apps, or winget |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\<.ext>\UserChoice` | The default app for a file type. It is hash-protected, and writing it doesn't work | Settings, Default apps |
-| `HKLM\SYSTEM\CurrentControlSet\Services\<name>` | Service start type (`Start`: 2 auto, 3 manual, 4 disabled) | The services pack (phase 3) |
-| `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces` | IP settings per adapter | The network pack (phase 4) |
-| `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss` | WSL distros and their disk locations | `wsl` commands, or the WSL pack (phase 6) |
+| `HKLM\SYSTEM\CurrentControlSet\Services\<name>` | Service start type (`Start`: 2 auto, 3 manual, 4 disabled) | `services.start-type.set` |
+| `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces` | IP settings per adapter | `network.dns.servers.set`, `network.dns.automatic`, `network.ip.automatic` |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss` | WSL distros and their disk locations | `wsl` commands, or the `wsl` pack (`wsl.distro.move`, `wsl.default.set`) |
 | `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server` (`fDenyTSConnections`) | Whether Remote Desktop is on | Settings, System, Remote Desktop |
 | `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion` (`DisplayVersion`, `CurrentBuild`, `UBR`) | The exact Windows version | Nothing to edit |

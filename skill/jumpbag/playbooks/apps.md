@@ -5,7 +5,7 @@
 ## Rules
 
 - **Reading is free:** `winget search`, `show`, `list`, `upgrade` (without `--all` or an ID, it only lists).
-- **Installing, upgrading and uninstalling are Confirm tier.** Show what will happen (the exact package ID, version and publisher), get a yes, then run it. The apps pack (phase 3) will add undo. Until then, say that undoing an install means uninstalling, and undoing an upgrade means reinstalling the old version.
+- **Installing, upgrading and uninstalling are Confirm tier.** Show what will happen (the exact package ID, version and publisher), get a yes, then run it. There's no apps pack, so no undo: say that undoing an install means uninstalling, and undoing an upgrade means reinstalling the old version. A checkpoint taken first makes `jumpbag diff` list what the installer added (programs, services, startup entries, scheduled tasks); rollback puts back the settings it changed, but doesn't uninstall the program.
 - **Always use exact IDs:** `--id <Id> --exact`. Names are ambiguous; a search for "zoom" returns several packages.
 - **Accepting terms is the user's decision.** `--accept-package-agreements` and `--accept-source-agreements` accept licenses on their behalf; only add them after the user approved the install, and say so.
 - Only official sources: `winget` (the community repository, with publisher-verified manifests) and `msstore`. Don't add third-party sources.
@@ -30,7 +30,7 @@
 2. Review the list with the user and remove what they don't want.
 3. On the new PC: `winget import -i apps.json` (Confirm tier: it installs everything listed).
 
-This becomes part of declarative state and migration in phase 9.
+To keep installs with the rest of a PC's setup, put them in a recipe (see the [recipes](recipes.md) playbook): a step `exec: [winget, install, --id, <Id>, --exact]` with `check: [winget, list, --id, <Id>, --exact]`, which succeeds only when it's installed, so apply skips it then.
 
 ## Microsoft Store apps
 

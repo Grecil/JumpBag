@@ -20,7 +20,7 @@ jumpbag rollback --yes                 # put it back
 | `power` | Every power plan, which one is active, and each setting's effective value plugged in and on battery (read through Windows' power API, since a plan stores only what was overridden); each plan is exported too | `powercfg`: settings, the active plan, a deleted plan imported again, a new plan deleted |
 | `tasks` | Every scheduled task: on or off, and its definition | `schtasks`: turned back on or off, re-created from the saved XML, or deleted |
 | `files` | The hosts file, `.wslconfig`, both Startup folders; more with `--file <path>` | The saved copy is written back; a file added since is moved to the checkpoint's `set-aside` folder, never deleted |
-| `boot` | The boot configuration (BCD), elevated only | `bcdedit /import`: a boot hazard. There's no try-once boot or BitLocker suspension yet (phase 4), so have the BitLocker recovery key at hand first |
+| `boot` | The boot configuration (BCD), elevated only | `bcdedit /import`: a boot hazard. Unlike the boot actions' changes, it isn't tried once and BitLocker isn't suspended for it, so have the BitLocker recovery key at hand first |
 | `features` | Optional Windows features, on or off, elevated only | DISM; applies after a restart |
 | `apps` | Installed programs and your Store apps | A Store app is registered again while its files are still on disk. Nothing else is reinstalled, and nothing installed since is uninstalled. |
 | `defender` | Microsoft Defender's exclusions, elevated only | `Add-MpPreference` and `Remove-MpPreference` |

@@ -37,4 +37,4 @@ Work down until one fails:
 
 ## What the agent doesn't do
 
-Create shares, change share or NTFS permissions on a user's folders (phase 7's accounts and permissions part covers ownership with undo), or change router settings.
+There are no actions for creating shares or changing share and NTFS permissions on a user's folders (`permissions.ownership.take` covers taking ownership of data from another PC or an old drive, with undo). With the user's yes, use your shell: take a checkpoint first for shares (their definitions are in the Server service's registry key, which a checkpoint saves; `jumpbag diff` lists a new one, and `Remove-SmbShare` takes it away at once, while a rollback takes effect when the Server service next starts), and save permissions with `icacls ... /save` before changing them so `/restore` can put them back. Router settings are the user's to change.

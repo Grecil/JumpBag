@@ -55,7 +55,6 @@ A `.wsb` file is XML; double-clicking it starts the sandbox with those settings.
 - **Try a downloaded installer** before installing it for real: read-only folder, no network unless the installer needs it.
 - **Test a registry tweak or a script** before applying it with the registry pack: run it in the sandbox, check the effect, then apply it for real (with undo).
 - **Open a suspicious document** with networking off.
-- Rehearsing actions on a copy before applying them (in the spec's transaction engine) will use this in a later phase.
 
 ## Limits
 
