@@ -102,14 +102,33 @@ public sealed class WatchStore
     {
         lock (gate)
         {
-            if (e.RecordId > 0 && events.Any(x => x.RecordId == e.RecordId && x.Log.Equals(e.Log, StringComparison.OrdinalIgnoreCase)))
-                return false;
+            if (e.RecordId > 0 && events.Find(x => x.RecordId == e.RecordId && x.Log.Equals(e.Log, StringComparison.OrdinalIgnoreCase)) is { } stored)
+            {
+                if (stored.Time == e.Time)
+                    return false;
+
+                // Same record id at another time: the log was cleared and its ids started over.
+                ResetLog(e.Log);
+            }
+
             events.Add(e);
             File.AppendAllText(EventsFile, JsonSerializer.Serialize(e, Json) + "\n", Encoding.UTF8);
             if (e.RecordId > bookmarks.GetValueOrDefault(e.Log))
                 bookmarks[e.Log] = e.RecordId;
             AtomicFile.Write(BookmarksFile, JsonSerializer.Serialize(bookmarks, Json), Encoding.UTF8);
             return true;
+        }
+    }
+
+    /// <summary>Forgets a log's events and bookmark, after the log was cleared and its record ids started over.</summary>
+    public void ResetLog(string log)
+    {
+        lock (gate)
+        {
+            events.RemoveAll(e => e.Log.Equals(log, StringComparison.OrdinalIgnoreCase));
+            bookmarks.Remove(log);
+            AtomicFile.Write(EventsFile, string.Concat(events.Select(e => JsonSerializer.Serialize(e, Json) + "\n")), Encoding.UTF8);
+            AtomicFile.Write(BookmarksFile, JsonSerializer.Serialize(bookmarks, Json), Encoding.UTF8);
         }
     }
 

@@ -167,6 +167,50 @@ public sealed class WatcherTests : IDisposable
         Assert.Single(WatchStore.ReadFindings(folder));
     }
 
+    private static WatchEvent SystemEvent(long recordId, DateTime time) => new()
+    {
+        Time = time,
+        Log = "System",
+        Provider = "Service Control Manager",
+        Id = 7031,
+        RecordId = recordId,
+    };
+
+    [Fact]
+    public void ResettingALogForgetsItsEventsAndBookmark()
+    {
+        var store = new WatchStore(folder);
+        var time = DateTime.UtcNow.AddHours(-2);
+        store.Add(SystemEvent(100, time));
+
+        store.ResetLog("System");
+
+        Assert.Equal(0, store.Bookmark("System"));
+        Assert.DoesNotContain(store.Events, e => e.Log == "System");
+        Assert.True(store.Add(SystemEvent(5, time.AddHours(1))));
+    }
+
+    [Fact]
+    public void ARepeatedRecordIdWithANewTimeMeansTheLogWasCleared()
+    {
+        var store = new WatchStore(folder);
+        var time = DateTime.UtcNow.AddDays(-2);
+        store.Add(SystemEvent(5, time));
+
+        Assert.True(store.Add(SystemEvent(5, time.AddDays(1))));
+        Assert.Equal(time.AddDays(1), Assert.Single(store.Events).Time);
+    }
+
+    [Fact]
+    public void TheSameEventTwiceIsStillOneEvent()
+    {
+        var store = new WatchStore(folder);
+        var time = DateTime.UtcNow.AddDays(-2);
+        store.Add(SystemEvent(5, time));
+
+        Assert.False(store.Add(SystemEvent(5, time)));
+    }
+
     [Fact]
     public void ScansThisPcsHistoryWithoutProblems()
     {

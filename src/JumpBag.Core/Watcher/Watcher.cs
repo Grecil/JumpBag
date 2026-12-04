@@ -42,6 +42,22 @@ public sealed class Watcher : IDisposable
     /// <summary>Reads the last month of each rule's events that the store hasn't seen, oldest first, and evaluates them.</summary>
     public List<Finding> CatchUp(int days = HistoryDays)
     {
+        // A log whose newest record id is below the bookmark was cleared; its ids started over.
+        foreach (var log in Rules.Select(r => r.Events.Log).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var newest = new EventLogReader(new EventLogQuery(log, PathType.LogName) { ReverseDirection = true });
+                using var record = newest.ReadEvent();
+                if ((record?.RecordId ?? 0) < Store.Bookmark(log))
+                    Store.ResetLog(log);
+            }
+            catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException)
+            {
+                // The loop below reads the same log and reports it.
+            }
+        }
+
         var events = new List<WatchEvent>();
         foreach (var rule in Rules)
         {
