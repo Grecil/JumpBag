@@ -1,6 +1,7 @@
 using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JumpBag.Core;
 
 namespace JumpBag.Engine.Session;
 
@@ -102,8 +103,7 @@ public sealed class SessionState
     public void Save()
     {
         Directory.CreateDirectory(Folder);
-        File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(this, Json));
-        File.Move(FilePath + ".tmp", FilePath, overwrite: true);
+        AtomicFile.Write(FilePath, JsonSerializer.Serialize(this, Json));
     }
 
     /// <summary>The session in the file, if its broker is still the process that wrote it.</summary>
@@ -111,7 +111,7 @@ public sealed class SessionState
     {
         try
         {
-            if (!File.Exists(FilePath) || JsonSerializer.Deserialize<SessionState>(File.ReadAllText(FilePath), Json) is not { } state)
+            if (!File.Exists(FilePath) || JsonSerializer.Deserialize<SessionState>(AtomicFile.Read(FilePath), Json) is not { } state)
                 return null;
             if (ProcessTree.Identify(state.BrokerPid) is not { } broker || Math.Abs((broker.Started - state.BrokerStarted).TotalSeconds) > 1)
                 return null; // the broker is gone; the file is left over

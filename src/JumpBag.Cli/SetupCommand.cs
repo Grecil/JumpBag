@@ -263,7 +263,7 @@ internal static class SetupCommand
                 var updated = McpClients.Edit(client.Format, existing, server);
                 if (existing is not null)
                     InstallLayout.BackUpOnce(file);
-                File.WriteAllText(file, updated);
+                AtomicFile.Write(file, updated);
                 stdout.WriteLine($"{client.Name}: registered in {file}{(existing is null ? "" : " (the file as it was before JumpBag is kept as .jumpbag-backup)")}.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
@@ -298,7 +298,7 @@ internal static class SetupCommand
             if (McpClients.RegisteredCommand(client.Format, existing) is not { } current || !IsOurs(current))
                 continue;
             InstallLayout.BackUpOnce(file);
-            File.WriteAllText(file, McpClients.Edit(client.Format, existing, null));
+            AtomicFile.Write(file, McpClients.Edit(client.Format, existing, null));
             stdout.WriteLine($"{client.Name}: unregistered from {file}.");
         }
 

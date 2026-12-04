@@ -54,7 +54,8 @@ public sealed class Watcher : IDisposable
             }
             catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException)
             {
-                Problems.Add($"{rule.Id}: the {log} log couldn't be read ({ex.Message.Trim()}).");
+                lock (Problems)
+                    Problems.Add($"{rule.Id}: the {log} log couldn't be read ({ex.Message.Trim()}).");
             }
         }
 
@@ -83,11 +84,20 @@ public sealed class Watcher : IDisposable
                         return;
                     using (record)
                     {
-                        List<Finding> found;
-                        lock (gate)
-                            found = Engine.Process(ToWatchEvent(record, log));
-                        foreach (var finding in found)
-                            onFinding(finding);
+                        try
+                        {
+                            List<Finding> found;
+                            lock (gate)
+                                found = Engine.Process(ToWatchEvent(record, log));
+                            foreach (var finding in found)
+                                onFinding(finding);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // An exception here would end the service; one failed save shouldn't.
+                            lock (Problems)
+                                Problems.Add($"{rule.Id}: an event from the {log} log couldn't be saved ({ex.Message.Trim()}).");
+                        }
                     }
                 };
                 watcher.Enabled = true;

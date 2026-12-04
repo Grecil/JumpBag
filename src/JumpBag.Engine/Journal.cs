@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using JumpBag.Core;
 using JumpBag.Core.Insight;
 
 namespace JumpBag.Engine;
@@ -86,9 +87,7 @@ public sealed class Journal(string directory)
     {
         System.IO.Directory.CreateDirectory(Directory);
         var path = PathOf(entry.Id);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(entry, Options));
-        File.Move(temp, path, overwrite: true); // atomic replace, so a crash never leaves half an entry
+        AtomicFile.Write(path, JsonSerializer.Serialize(entry, Options)); // a crash never leaves half an entry
 
         // Entries still in progress, or interrupted and not yet dealt with, carry a marker, so the check
         // for interrupted changes on every run reads only those instead of the whole journal.
@@ -119,7 +118,7 @@ public sealed class Journal(string directory)
             return null;
 
         var path = PathOf(id);
-        return File.Exists(path) ? JsonSerializer.Deserialize<JournalEntry>(File.ReadAllText(path), Options) : null;
+        return File.Exists(path) ? JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options) : null;
     }
 
     /// <summary>
@@ -166,7 +165,7 @@ public sealed class Journal(string directory)
     {
         try
         {
-            return JsonSerializer.Deserialize<JournalEntry>(File.ReadAllText(path), Options);
+            return JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options);
         }
         catch (JsonException)
         {

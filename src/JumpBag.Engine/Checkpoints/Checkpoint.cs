@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JumpBag.Core;
 using JumpBag.Core.Safety;
 
 namespace JumpBag.Engine.Checkpoints;
@@ -135,8 +136,7 @@ public sealed class CheckpointStore(string directory)
         var folder = FolderOf(info.Id);
         System.IO.Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "checkpoint.json");
-        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(info, Json));
-        File.Move(path + ".tmp", path, overwrite: true);
+        AtomicFile.Write(path, JsonSerializer.Serialize(info, Json));
     }
 
     /// <summary>Newest first. A folder without checkpoint.json (one still being written, or broken) is skipped.</summary>
@@ -215,7 +215,7 @@ public sealed class CheckpointStore(string directory)
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<CheckpointInfo>(File.ReadAllText(path), Json) : null;
+            return File.Exists(path) ? JsonSerializer.Deserialize<CheckpointInfo>(AtomicFile.Read(path), Json) : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {

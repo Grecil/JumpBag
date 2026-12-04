@@ -108,7 +108,7 @@ public sealed class WatchStore
             File.AppendAllText(EventsFile, JsonSerializer.Serialize(e, Json) + "\n", Encoding.UTF8);
             if (e.RecordId > bookmarks.GetValueOrDefault(e.Log))
                 bookmarks[e.Log] = e.RecordId;
-            WriteAtomically(BookmarksFile, JsonSerializer.Serialize(bookmarks, Json));
+            AtomicFile.Write(BookmarksFile, JsonSerializer.Serialize(bookmarks, Json), Encoding.UTF8);
             return true;
         }
     }
@@ -123,7 +123,7 @@ public sealed class WatchStore
             var keep = findings.OrderByDescending(f => f.Time).Take(KeepFindings).ToList();
             findings.Clear();
             findings.AddRange(keep);
-            WriteAtomically(FindingsFile, JsonSerializer.Serialize(findings.OrderByDescending(f => f.Time), Json));
+            AtomicFile.Write(FindingsFile, JsonSerializer.Serialize(findings.OrderByDescending(f => f.Time), Json), Encoding.UTF8);
         }
     }
 
@@ -135,9 +135,9 @@ public sealed class WatchStore
             return [];
         try
         {
-            return JsonSerializer.Deserialize<List<Finding>>(File.ReadAllText(file), Json) ?? [];
+            return JsonSerializer.Deserialize<List<Finding>>(AtomicFile.Read(file), Json) ?? [];
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException)
         {
             return [];
         }
@@ -162,7 +162,7 @@ public sealed class WatchStore
             }
 
             // Rewrite without what aged out.
-            WriteAtomically(EventsFile, string.Concat(events.Select(e => JsonSerializer.Serialize(e, Json) + "\n")));
+            AtomicFile.Write(EventsFile, string.Concat(events.Select(e => JsonSerializer.Serialize(e, Json) + "\n")), Encoding.UTF8);
         }
 
         findings.AddRange(ReadFindings(Folder));
@@ -170,19 +170,12 @@ public sealed class WatchStore
         {
             try
             {
-                foreach (var (log, id) in JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(BookmarksFile), Json) ?? [])
+                foreach (var (log, id) in JsonSerializer.Deserialize<Dictionary<string, long>>(AtomicFile.Read(BookmarksFile), Json) ?? [])
                     bookmarks[log] = id;
             }
             catch (JsonException)
             {
             }
         }
-    }
-
-    private static void WriteAtomically(string path, string text)
-    {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, text, Encoding.UTF8);
-        File.Move(temp, path, overwrite: true);
     }
 }

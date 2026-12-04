@@ -48,7 +48,7 @@ public static class WslConfigWriter
         var written = value?.Trim();
         if (written is not null && setting.Kind == "path")
             written = EscapeBackslashes(written.Trim('"'));
-        File.WriteAllText(FilePath, WslConfigFile.Set(text, setting.Section, setting.Key, written), Utf8NoBom);
+        AtomicFile.Write(FilePath, WslConfigFile.Set(text, setting.Section, setting.Key, written), Utf8NoBom);
     }
 
     /// <summary>Microsoft's docs ask for escaped backslashes in .wslconfig paths (D:\\WSL); Windows reads either form.</summary>
@@ -70,7 +70,7 @@ public static class WslConfigWriter
     public static void Restore(JsonNode? state)
     {
         if (state?["exists"]?.GetValue<bool>() == true)
-            File.WriteAllText(FilePath, state["text"]?.GetValue<string>() ?? "", Utf8NoBom);
+            AtomicFile.Write(FilePath, state["text"]?.GetValue<string>() ?? "", Utf8NoBom);
         else if (File.Exists(FilePath))
             File.Delete(FilePath);
     }
