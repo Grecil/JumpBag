@@ -56,8 +56,8 @@ public sealed class DisplayChangeTests : IDisposable
     [Fact]
     public void DisplayChangesMustBeConfirmedByAPerson()
     {
-        Assert.Contains("action.deadman-check", Errors(Valid.Replace("check: display_confirmed", "check: display_active", StringComparison.Ordinal)));
-        Assert.Contains("action.deadman", Errors(Valid.Replace("deadman:\n  window_s: 15\n  check: display_confirmed", "", StringComparison.Ordinal)));
+        Assert.Contains("action.deadman-check", Errors(Valid.ReplaceLineEndings("\n").Replace("check: display_confirmed", "check: display_active", StringComparison.Ordinal)));
+        Assert.Contains("action.deadman", Errors(Valid.ReplaceLineEndings("\n").Replace("deadman:\n  window_s: 15\n  check: display_confirmed", "", StringComparison.Ordinal)));
     }
 
     [Fact]
