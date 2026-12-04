@@ -21,7 +21,7 @@ public sealed record FixOutcome(bool Kept, string Message)
 /// <summary>
 /// The offline fixers' conversation ('jumpbag network fix', 'jumpbag repair fix', 'jumpbag drivers fix'):
 /// check, explain, offer the fixes for the first problem, show the plan, ask, run it the way 'jumpbag run'
-/// does (journaled, verified, undoable; with the JumpBag service, its dialog approves), and check again.
+/// does (journaled, verified, undoable), and check again.
 /// No internet and no model needed.
 /// </summary>
 public sealed class Doctor(
@@ -124,6 +124,8 @@ public sealed class Doctor(
                 output.WriteLine($"  {step}");
             foreach (var warning in actionPlan.Warnings)
                 output.WriteLine($"  Warning: {warning}");
+            foreach (var hazard in actionPlan.Hazards)
+                output.WriteLine($"  HAZARD: {hazard}");
 
             if (!actionPlan.CanRun)
             {
@@ -132,10 +134,10 @@ public sealed class Doctor(
                 return 1;
             }
 
-            // Confirm-tier changes need a typed "yes", not just "y".
-            var confirmTier = actionPlan.Action.Manifest.Tier == "confirm";
-            var answer = Ask(confirmTier ? "This change needs your approval. Type yes to go ahead: " : "Go ahead? [y/N] ");
-            if (!(confirmTier ? answer == "yes" : answer is "y" or "yes"))
+            // Confirm-tier changes and hazards need a typed "yes", not just "y".
+            var needsApproval = actionPlan.NeedsApproval;
+            var answer = Ask(needsApproval ? "This change needs your approval. Type yes to go ahead: " : "Go ahead? [y/N] ");
+            if (!(needsApproval ? answer == "yes" : answer is "y" or "yes"))
             {
                 output.WriteLine("Nothing was changed.");
                 return 1;

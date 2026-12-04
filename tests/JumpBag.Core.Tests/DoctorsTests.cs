@@ -2,6 +2,7 @@ using JumpBag.Core.Devices;
 using JumpBag.Core.Insight;
 using JumpBag.Core.Network;
 using JumpBag.Core.Packs;
+using JumpBag.Core.Safety;
 using JumpBag.Engine;
 
 namespace JumpBag.Core.Tests;
@@ -147,5 +148,41 @@ public sealed class DoctorsTests
         Assert.Equal(0, doctor.Run());
         Assert.Contains("committed  repair.sfc", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("Windows looks healthy", output.ToString(), StringComparison.Ordinal);
+    }
+
+    private static ActionPlan HazardPlan(SuggestedFix fix) =>
+        new(new CatalogAction("repair", "", "", new ActionManifest { Id = fix.Action, Tier = "auto-undo" }), new Dictionary<string, object>(), ["Apply: sfc"], [])
+        {
+            Hazards = [new Hazard("driver", "Removing a driver from the driver store", "Windows can stop starting.", "Undo puts it back.")],
+        };
+
+    [Fact]
+    public void AHazardIsShownAndAShortYesRunsNothing()
+    {
+        var output = new StringWriter();
+        var doctor = new Doctor("intro", "working",
+            () => Doctors.Repair(Repair(unrepairable: 2)),
+            HazardPlan,
+            _ => throw new InvalidOperationException("nothing should run"),
+            new StringReader("y\n"),
+            output);
+
+        Assert.Equal(1, doctor.Run());
+        Assert.Contains("HAZARD: Removing a driver from the driver store", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHazardRunsAfterATypedYes()
+    {
+        var output = new StringWriter();
+        var reports = new Queue<DoctorReport>([Doctors.Repair(Repair(unrepairable: 2)), Doctors.Repair(Repair())]);
+        var doctor = new Doctor("intro", "working",
+            () => reports.Count > 1 ? reports.Dequeue() : reports.Peek(),
+            HazardPlan,
+            _ => new FixOutcome(true, "done"),
+            new StringReader("yes\n"),
+            output);
+
+        Assert.Equal(0, doctor.Run());
     }
 }
