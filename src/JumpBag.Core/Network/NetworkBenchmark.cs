@@ -148,6 +148,8 @@ public static class NetworkBenchmarker
             catch (PingException)
             {
                 sent++;
+                // Without a pause a down network would spin this loop.
+                if (cancel.WaitHandle.WaitOne(200)) break;
             }
             catch (OperationCanceledException)
             {
@@ -259,9 +261,18 @@ public static class NetworkBenchmarker
             // Pings run for as long as the transfer does; the cancellation ends them, not a count.
             var pings = PingSeries(Cloudflare, int.MaxValue, stop.Token);
             var watch = Stopwatch.StartNew();
-            var counts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Loop(transfer, budgetBytes / 4, stop.Token)));
-            var seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.1);
-            stop.Cancel();
+            long[] counts;
+            double seconds;
+            try
+            {
+                counts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Loop(transfer, budgetBytes / 4, stop.Token)));
+                seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.1);
+            }
+            finally
+            {
+                // A disposed timeout never fires, so a failed transfer must stop the pings itself.
+                stop.Cancel();
+            }
             var loaded = await pings;
             var bytes = counts.Sum();
             used += bytes;
