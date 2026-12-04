@@ -202,6 +202,22 @@ public sealed class WatcherTests : IDisposable
     }
 
     [Fact]
+    public void ALiveClearKeepsTheEventsStoredSinceTheClear()
+    {
+        var store = new WatchStore(folder);
+        var time = DateTime.UtcNow.AddDays(-5);
+        store.Add(SystemEvent(10, time));
+        store.Add(SystemEvent(1, time.AddDays(1)));
+        store.Add(SystemEvent(2, time.AddDays(1)));
+
+        Assert.True(store.Add(SystemEvent(10, time.AddDays(2))));
+        Assert.Equal(
+            [(1L, time.AddDays(1)), (2L, time.AddDays(1)), (10L, time.AddDays(2))],
+            store.Events.Where(e => e.Log == "System").Select(e => (e.RecordId, e.Time)).OrderBy(x => x.RecordId));
+        Assert.Equal(10, store.Bookmark("System"));
+    }
+
+    [Fact]
     public void TheSameEventTwiceIsStillOneEvent()
     {
         var store = new WatchStore(folder);

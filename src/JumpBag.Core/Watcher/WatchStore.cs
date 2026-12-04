@@ -107,8 +107,13 @@ public sealed class WatchStore
                 if (stored.Time == e.Time)
                     return false;
 
-                // Same record id at another time: the log was cleared and its ids started over.
-                ResetLog(e.Log);
+                // Same record id at another time: the log was cleared; drop only the old events that can still collide.
+                events.RemoveAll(x => x.RecordId >= e.RecordId && x.Log.Equals(e.Log, StringComparison.OrdinalIgnoreCase));
+                events.Add(e);
+                bookmarks[e.Log] = e.RecordId;
+                AtomicFile.Write(EventsFile, string.Concat(events.Select(x => JsonSerializer.Serialize(x, Json) + "\n")), Encoding.UTF8);
+                AtomicFile.Write(BookmarksFile, JsonSerializer.Serialize(bookmarks, Json), Encoding.UTF8);
+                return true;
             }
 
             events.Add(e);
