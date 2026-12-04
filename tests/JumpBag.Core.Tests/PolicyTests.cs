@@ -77,6 +77,14 @@ public sealed class PolicyTests
     }
 
     [Fact]
+    public void ARegistryEditorBlockedWithTwoIsAMalwareSign()
+    {
+        var report = Build(Home, null, P(@"CurrentVersion\Policies\System", "DisableRegistryTools", "2", scope: "user"));
+
+        Assert.Contains(report.Findings, f => f.Contains("malware sign", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AnAllowedTaskManagerIsNoMalwareSign()
     {
         var report = Build(Home, null, P(@"CurrentVersion\Policies\System", "DisableTaskMgr", "0", scope: "user"));

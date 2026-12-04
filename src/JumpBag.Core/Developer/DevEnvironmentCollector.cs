@@ -208,8 +208,8 @@ public static class DevEnvironmentCollector
         if (!File.Exists(smi))
             return null;
 
-        var output = Run(smi, "", notes);
-        var query = Run(smi, "--query-gpu=name,driver_version --format=csv,noheader", notes);
+        var output = Run(smi, "", notes, requireSuccess: true);
+        var query = Run(smi, "--query-gpu=name,driver_version --format=csv,noheader", notes, requireSuccess: true);
         var parts = query?.Split('\n')[0].Split(',').Select(p => p.Trim()).ToArray() ?? [];
         var cuda = output is null ? null : Regex.Match(output, @"CUDA (UMD )?Version:\s*(?<v>\d+\.\d+)") is { Success: true } m ? m.Groups["v"].Value : null;
 
@@ -252,10 +252,10 @@ public static class DevEnvironmentCollector
         return (enabled, drives);
     }
 
-    private static string? Run(string file, string arguments, List<string> notes)
+    private static string? Run(string file, string arguments, List<string> notes, bool requireSuccess = false)
     {
         var result = ProcessRunner.Run(file, arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), TimeSpan.FromSeconds(10), notes);
-        return result is { Succeeded: true } ? result.Output : null;
+        return result is { TimedOut: false } && (!requireSuccess || result.Succeeded) ? result.Output : null;
     }
 
     /// <summary>Folders installers add before they exist; they fill up when a tool is first installed there.</summary>
