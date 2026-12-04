@@ -46,6 +46,12 @@ internal sealed class TasksArea : ICheckpointArea
         // A folder that couldn't be read then (or now) is left out: run elevated, a checkpoint taken without
         // administrator rights would otherwise see Windows' own tasks as added since, and rollback would delete them.
         var hidden = old.Unreadable.Concat(unreadableNow).ToList();
+        if (!info.Elevated && Elevation.IsElevated())
+        {
+            hidden.Add(@"\Microsoft\");
+            notes.Add(@"tasks: this checkpoint was taken without administrator rights, so Windows' own tasks (\Microsoft\) are left out.");
+        }
+
         bool Visible(SavedTask task) => !hidden.Any(f => task.Path.StartsWith(f.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase));
         return Compare(old.Tasks.Where(Visible).ToList(), now.Where(Visible).ToList());
     }

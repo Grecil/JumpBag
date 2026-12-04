@@ -65,8 +65,8 @@ Log '== jumpbag setup vscode cursor codex --service'
 & $exe setup vscode cursor codex --service *>&1 | ForEach-Object { Log "   $_" }
 Check 'setup exit code 0' ($LASTEXITCODE -eq 0)
 
-$server = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'JumpBag\mcp') -Recurse -Filter 'jumpbag-mcp.exe' | Select-Object -First 1 -ExpandProperty FullName
-Check "server installed ($server)" ([bool] $server)
+$server = Join-Path $env:LOCALAPPDATA 'JumpBag\mcp\current\jumpbag-mcp.exe'
+Check "server installed ($server)" (Test-Path $server)
 Check 'user CLI installed' (Test-Path (Join-Path $env:LOCALAPPDATA 'JumpBag\cli\jumpbag.exe'))
 Check 'user packs installed' (Test-Path (Join-Path $env:LOCALAPPDATA 'JumpBag\packs\network\pack.yaml'))
 $vscode = Get-Content $files.vscode -Raw | ConvertFrom-Json
