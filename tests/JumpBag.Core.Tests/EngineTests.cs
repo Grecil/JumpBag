@@ -238,6 +238,29 @@ public sealed class EngineTests : IDisposable
     }
 
     [Fact]
+    public void ArmsTheDeadmanBackstopOnlyForAdminActions()
+    {
+        var armed = 0;
+        var options = new EngineOptions
+        {
+            DeadmanWindowOverride = TimeSpan.Zero,
+            DeadmanCheck = _ => new CheckResult(true, "ok"),
+            DeadmanBackstop = (_, _) => { armed++; return null; },
+            IsElevated = () => true,
+        };
+        var perUser = Manifest(extra: "deadman: { window_s: 15, check: internet_reachable }");
+
+        var (engine, _) = Setup(perUser, Script(), options);
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+        Assert.Equal(0, armed);
+
+        // Setup rewrites the same pack in place, so the second run sees the admin manifest.
+        (engine, _) = Setup(perUser.Replace("elevation: none", "elevation: required", StringComparison.Ordinal), Script(), options);
+        Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+        Assert.Equal(1, armed);
+    }
+
+    [Fact]
     public void ScriptsMayRunCommandsTheyDontList()
     {
         // commands documents what a script runs; it doesn't limit it.

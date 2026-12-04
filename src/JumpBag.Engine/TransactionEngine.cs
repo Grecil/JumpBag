@@ -381,7 +381,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
             // If this process dies while waiting, the backstop finishes the check (jumpbag journal settle).
             // Only automatic checks: a person's confirmation needs their session.
-            using var backstop = asksPerson ? null : options.DeadmanBackstop?.Invoke(entry, window);
+            // Only admin actions: as SYSTEM, a per-user action's rollback would write SYSTEM's own HKCU, not the person's.
+            using var backstop = asksPerson || manifest.Elevation != "required" ? null : options.DeadmanBackstop?.Invoke(entry, window);
             if (!asksPerson)
                 Thread.Sleep(window);
 

@@ -20,7 +20,7 @@ public sealed class DeadmanBackstopTests : IDisposable
                 version: 1.0.0
                 title: Set a flag that pretends to touch the network
                 tier: auto-undo
-                elevation: none
+                elevation: required
                 reboot: none
                 touches: [registry, network]
                 set_registry:
@@ -53,6 +53,7 @@ public sealed class DeadmanBackstopTests : IDisposable
         string? id = null;
         var engine = new TransactionEngine(catalog, journal, TestEngineOptions.Safe(new EngineOptions
         {
+            IsElevated = () => true,
             DeadmanBackstop = (entry, _) =>
             {
                 id = entry.Id;
