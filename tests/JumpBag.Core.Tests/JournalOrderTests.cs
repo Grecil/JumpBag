@@ -52,6 +52,18 @@ public sealed class JournalOrderTests : IDisposable
     }
 
     [Fact]
+    public void ListsEveryEntryNewestFirstWithoutALimit()
+    {
+        var journal = new Journal(folder);
+        foreach (var i in Enumerable.Range(1, 300).OrderBy(_ => Random.Shared.Next()))
+            journal.Save(Entry($"e{i:000}", minutesAgo: i));
+
+        var expected = Enumerable.Range(1, 300).Select(i => $"e{i:000}").ToList();
+        Assert.Equal(expected, journal.List(int.MaxValue).Select(e => e.Id));
+        Assert.Equal(expected.Take(5), journal.List(5).Select(e => e.Id));
+    }
+
+    [Fact]
     public void FindsInterruptedChangesThroughMarkers()
     {
         var journal = new Journal(folder);

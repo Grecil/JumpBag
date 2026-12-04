@@ -141,11 +141,16 @@ public sealed class Journal(string directory)
             if (Read(file.FullName) is not { } entry)
                 continue;
             best.Add(entry);
-            best = best.OrderByDescending(e => e.Started).ThenByDescending(e => e.Id, StringComparer.Ordinal).Take(max).ToList();
+            // Sorted only once full, so the check above sees the oldest kept entry; a whole-journal list sorts once.
+            if (best.Count >= max)
+                best = Newest(best, max);
         }
 
-        return best;
+        return Newest(best, max);
     }
+
+    private static List<JournalEntry> Newest(IEnumerable<JournalEntry> entries, int max) =>
+        entries.OrderByDescending(e => e.Started).ThenByDescending(e => e.Id, StringComparer.Ordinal).Take(max).ToList();
 
     /// <summary>Entries that started after <paramref name="started"/>, read without opening older files.</summary>
     public List<JournalEntry> Since(DateTimeOffset started)
