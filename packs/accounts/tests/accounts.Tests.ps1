@@ -9,6 +9,12 @@ Describe 'Account names' {
         { Get-Account -Name "x' OR Name<>'" } | Should -Throw "*isn't a local account name*"
         { Get-Account -Name 'a/b' } | Should -Throw "*isn't a local account name*"
     }
+
+    It 'escapes an apostrophe in the WMI filter' {
+        Mock Get-CimInstance { [pscustomobject] @{ Name = "O'Brien"; SID = 'S-1-5-21-1-2-3-1001'; Disabled = $false } }
+        (Get-Account -Name "O'Brien").Name | Should -Be "O'Brien"
+        Should -Invoke Get-CimInstance -Times 1 -Exactly -ParameterFilter { $Filter -like "*Name = 'O\'Brien'*" }
+    }
 }
 
 Describe 'Revoking' {

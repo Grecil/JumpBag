@@ -6,7 +6,7 @@ $MaxItems = 2000
 
 function Get-MySid {
     $sid = "$(Get-ItemSecurity -CurrentUser)"
-    if ($sid -notmatch '^S-1-5-21-') { throw 'Could not read your account''s SID.' }
+    if ($sid -notmatch '^S-1-(5-21|12-1)-') { throw 'Could not read your account''s SID.' }
     return $sid
 }
 

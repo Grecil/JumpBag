@@ -340,7 +340,7 @@ public static class PolicyCollector
             findings.Add($"{browser} has {count} policies, so it says \"Managed by your organization\"{(forced > 0 ? $", and force-installs {forced} extension(s) that can't be removed: on a home PC, check each one, as adware uses this" : "")}. {browser}'s policy page (edge://policy, chrome://policy) lists them.");
         }
 
-        if (entries.Any(e => e.Area.StartsWith("CurrentVersion", StringComparison.Ordinal) && e.Name is "DisableTaskMgr" or "DisableRegistryTools") && !m.ByOrganisation)
+        if (entries.Any(e => e.Area.StartsWith("CurrentVersion", StringComparison.Ordinal) && e.Name is "DisableTaskMgr" or "DisableRegistryTools" && e.Value == "1") && !m.ByOrganisation)
             findings.Add("Task Manager or Registry Editor is blocked on a PC no organisation manages. That is a classic malware sign: run a full Microsoft Defender scan (or the offline scan) before removing the block.");
 
         return findings;

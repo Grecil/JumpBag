@@ -11,7 +11,7 @@ function Resolve-RegistryPath {
     param([string] $Path)
 
     # Accept HKCU\..., HKEY_CURRENT_USER\... and HKCU:\... alike; PowerShell needs the drive form.
-    $resolved = $Path.Trim() -replace '^HKEY_CURRENT_USER\\', 'HKCU:\' -replace '^HKEY_LOCAL_MACHINE\\', 'HKLM:\' -replace '^(HKCU|HKLM)\\', '$1:\'
+    $resolved = $Path.Trim().Replace('/', '\') -replace '^HKEY_CURRENT_USER\\', 'HKCU:\' -replace '^HKEY_LOCAL_MACHINE\\', 'HKLM:\' -replace '^(HKCU|HKLM)\\', '$1:\'
     return $resolved.TrimEnd('\')
 }
 

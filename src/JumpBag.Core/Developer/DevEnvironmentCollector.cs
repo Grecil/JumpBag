@@ -255,7 +255,7 @@ public static class DevEnvironmentCollector
     private static string? Run(string file, string arguments, List<string> notes)
     {
         var result = ProcessRunner.Run(file, arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), TimeSpan.FromSeconds(10), notes);
-        return result is { TimedOut: false } ? result.Output : null;
+        return result is { Succeeded: true } ? result.Output : null;
     }
 
     /// <summary>Folders installers add before they exist; they fill up when a tool is first installed there.</summary>

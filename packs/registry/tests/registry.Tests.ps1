@@ -13,6 +13,10 @@ Describe 'registry values' {
         Resolve-RegistryPath -Path 'HKEY_LOCAL_MACHINE\Software\X\' | Should -Be 'HKLM:\Software\X'
     }
 
+    It 'accepts forward slashes, as the engine does' {
+        Resolve-RegistryPath -Path 'HKCU/Software/X' | Should -Be 'HKCU:\Software\X'
+    }
+
     It 'sets each type' {
         SetValue -Path $Key -Name 'S' -Type 'String' -Value 'hello'
         SetValue -Path $Key -Name 'D' -Type 'DWord' -Value '1'

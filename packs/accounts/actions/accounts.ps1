@@ -19,14 +19,14 @@ function Get-EnabledAdminNames {
     $admins = Get-AdminNames
     return , @($admins | Where-Object {
             $member = $_
-            @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount = TRUE AND Name = '$member' AND Disabled = FALSE").Count -gt 0
+            @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount = TRUE AND Name = '$($member.Replace("'", "\'"))' AND Disabled = FALSE").Count -gt 0
         })
 }
 
 function Get-Account {
     param([string] $Name)
     if ($Name -notmatch '^[^"/\\\[\]:;|=,+*?<>@]{1,20}$') { throw "'$Name' isn't a local account name." }
-    $account = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount = TRUE AND Name = '$Name'")
+    $account = @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount = TRUE AND Name = '$($Name.Replace("'", "\'"))'")
     if ($account.Count -eq 0) { throw "There's no local account named '$Name'. get_accounts lists them." }
     return $account[0]
 }

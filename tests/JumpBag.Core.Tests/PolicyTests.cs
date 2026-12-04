@@ -77,6 +77,14 @@ public sealed class PolicyTests
     }
 
     [Fact]
+    public void AnAllowedTaskManagerIsNoMalwareSign()
+    {
+        var report = Build(Home, null, P(@"CurrentVersion\Policies\System", "DisableTaskMgr", "0", scope: "user"));
+
+        Assert.DoesNotContain(report.Findings, f => f.Contains("malware sign", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ExplainsAnAppPermissionForcedOff()
     {
         var entry = Assert.Single(Build(Home, null, P(@"Microsoft\Windows\AppPrivacy", "LetAppsAccessCamera", "2")).Explained);
