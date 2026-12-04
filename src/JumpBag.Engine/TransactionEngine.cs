@@ -93,7 +93,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                     problems.Add(bad);
             }
         }
-        catch (Exception ex) when (ex is EngineException or InvalidOperationException)
+        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
         {
             problems.Add(ex.Message);
         }
@@ -210,7 +210,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 result = runner.Check(name, args);
             }
-            catch (Exception ex) when (IsStepFailure(ex))
+            catch (Exception ex) when (StepRunner.IsStepFailure(ex))
             {
                 result = new CheckResult(false, ex.Message);
             }
@@ -299,7 +299,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 entry.Record("capture", name, true, "current state saved");
             }
         }
-        catch (Exception ex) when (IsStepFailure(ex))
+        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
         {
             return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {ex.Message}");
         }
@@ -353,7 +353,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 entry.Record("apply", applyName, true, report ?? "done");
             }
         }
-        catch (Exception ex) when (IsStepFailure(ex))
+        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
         {
             entry.Record("apply", applyName, false, ex.Message);
             return Rollback(entry, action, runner, $"Apply failed: {ex.Message}");
@@ -661,7 +661,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
             record.Record(phase, rollback, true, "done");
         }
-        catch (Exception ex) when (IsStepFailure(ex))
+        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
         {
             record.Record(phase, rollback, false, ex.Message);
             return false;
@@ -675,7 +675,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 matches = runner.Matches(state.Provider, state.Args, state.State);
             }
-            catch (Exception ex) when (IsStepFailure(ex))
+            catch (Exception ex) when (StepRunner.IsStepFailure(ex))
             {
                 matches = false;
             }
@@ -850,10 +850,6 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 yield return text;
         }
     }
-
-    private static bool IsStepFailure(Exception ex) =>
-        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException
-            or InvalidOperationException or FormatException or System.Security.SecurityException or ArgumentException;
 
     private static string Major(string version) => version.Split('.')[0];
 }

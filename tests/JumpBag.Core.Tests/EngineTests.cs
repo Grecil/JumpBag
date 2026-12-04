@@ -137,6 +137,20 @@ public sealed class EngineTests : IDisposable
     }
 
     [Fact]
+    public void RollsBackWhenAVerifyCheckThrows()
+    {
+        // An unknown .wslconfig key throws InvalidOperationException, like a WMI check throws ManagementException on a broken PC.
+        var manifest = Manifest().ReplaceLineEndings("\n").Replace("verify:\n", "verify:\n  - wsl_config_is: { key: not-a-setting }\n", StringComparison.Ordinal);
+        var (engine, _) = Setup(manifest, Script());
+
+        var run = engine.Run("test.flag.set", On, new RunRequest());
+
+        Assert.Equal(Outcomes.RolledBack, run.Outcome);
+        Assert.False(KeyExists());
+        Assert.Contains(run.Steps, s => s is { Phase: "verify", Name: "wsl_config_is", Ok: false });
+    }
+
+    [Fact]
     public void RollsBackWhenApplyThrows()
     {
         var (engine, _) = Setup(Manifest(), Script(apply: "throw 'boom'"));

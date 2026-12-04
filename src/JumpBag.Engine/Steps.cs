@@ -156,12 +156,16 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
         }
-        catch (Exception ex) when (ex is EngineException or ScriptFailedException)
+        catch (Exception ex) when (IsStepFailure(ex))
         {
-            // A script check that throws fails with its message, which is usually the clearest explanation.
+            // A check that throws fails with its message, which is usually the clearest explanation.
             return new CheckResult(false, ex.Message);
         }
     }
+
+    internal static bool IsStepFailure(Exception ex) =>
+        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException
+            or InvalidOperationException or FormatException or System.Security.SecurityException or ArgumentException;
 
     // ----- scripts -----
 
