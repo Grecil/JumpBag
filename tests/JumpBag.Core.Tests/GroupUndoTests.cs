@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 namespace JumpBag.Core.Tests;
 
-/// <summary>jumpbag undo --since: the range across both journals, newest first, one approval, and stopping at a failure.</summary>
+/// <summary>jumpbag undo --since: the range, newest first, one approval, and stopping at a failure.</summary>
 public sealed class GroupUndoTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 26, 10, 0, 0, TimeSpan.Zero);
@@ -23,27 +23,6 @@ public sealed class GroupUndoTests : IDisposable
     // ----- the plan -----
 
     [Fact]
-    public void InterleavesBothJournalsNewestFirst()
-    {
-        var user = new[] { Entry("u1", 1), Entry("u3", 3), Entry("u5", 5) };
-        var machine = new[] { Entry("m2", 2), Entry("m4", 4) };
-
-        var plan = GroupUndo.Plan("u1", user, machine);
-
-        Assert.Null(plan.Error);
-        Assert.Equal(["u5", "m4", "u3", "m2", "u1"], plan.ToUndo.Select(i => i.Entry.Id));
-        Assert.Equal(JournalSide.Machine, plan.ToUndo[1].Side);
-    }
-
-    [Fact]
-    public void StartsAtTheNamedChangeEvenInTheOtherJournal()
-    {
-        var plan = GroupUndo.Plan("m2", [Entry("u1", 1), Entry("u3", 3)], [Entry("m2", 2)]);
-
-        Assert.Equal(["u3", "m2"], plan.ToUndo.Select(i => i.Entry.Id));
-    }
-
-    [Fact]
     public void LeavesOutUndosUndoneAndUnfinishedChanges()
     {
         var user = new[]
@@ -56,24 +35,16 @@ public sealed class GroupUndoTests : IDisposable
             Entry("e", 6),
         };
 
-        Assert.Equal(["e", "a"], GroupUndo.Plan("a", user, null).ToUndo.Select(i => i.Entry.Id));
+        Assert.Equal(["e", "a"], GroupUndo.Plan("a", user).ToUndo.Select(i => i.Entry.Id));
     }
 
     [Fact]
     public void ListsIrreversibleChangesWithoutUndoingThem()
     {
-        var plan = GroupUndo.Plan("a", [Entry("a", 1), Entry("sfc", 2, irreversible: true), Entry("c", 3)], null);
+        var plan = GroupUndo.Plan("a", [Entry("a", 1), Entry("sfc", 2, irreversible: true), Entry("c", 3)]);
 
         Assert.Equal(["c", "a"], plan.ToUndo.Select(i => i.Entry.Id));
         Assert.Equal("sfc", Assert.Single(plan.Irreversible).Entry.Id);
-    }
-
-    [Fact]
-    public void ARangeCanStartAtATime()
-    {
-        var plan = GroupUndo.Plan(T0.AddMinutes(3).ToString("o"), [], [Entry("m2", 2), Entry("m4", 4)]);
-
-        Assert.Equal(["m4"], plan.ToUndo.Select(i => i.Entry.Id));
     }
 
     [Theory]
@@ -81,7 +52,7 @@ public sealed class GroupUndoTests : IDisposable
     [InlineData("a-undo", "itself an undo")]
     public void SaysWhyThereIsNoPlan(string since, string error)
     {
-        var plan = GroupUndo.Plan(since, [Entry("a", 1, undoneBy: "a-undo"), Entry("a-undo", 2, Outcomes.Undone, undoOf: "a")], null);
+        var plan = GroupUndo.Plan(since, [Entry("a", 1, undoneBy: "a-undo"), Entry("a-undo", 2, Outcomes.Undone, undoOf: "a")]);
 
         Assert.Contains(error, plan.Error, StringComparison.Ordinal);
         Assert.Empty(plan.ToUndo);
@@ -89,14 +60,14 @@ public sealed class GroupUndoTests : IDisposable
 
     [Fact]
     public void NothingLeftToUndoIsSaid() =>
-        Assert.Contains("Nothing to undo", GroupUndo.Plan("a", [Entry("a", 1, undoneBy: "x")], null).Error, StringComparison.Ordinal);
+        Assert.Contains("Nothing to undo", GroupUndo.Plan("a", [Entry("a", 1, undoneBy: "x")]).Error, StringComparison.Ordinal);
 
     // ----- running it -----
 
     [Fact]
     public void StopsAtTheFirstFailureAndReportsWhatsLeft()
     {
-        var plan = GroupUndo.Plan("a", [Entry("a", 1), Entry("b", 2), Entry("c", 3), Entry("d", 4)], null);
+        var plan = GroupUndo.Plan("a", [Entry("a", 1), Entry("b", 2), Entry("c", 3), Entry("d", 4)]);
         var tried = new List<string>();
 
         var result = GroupUndo.Run(plan, item =>
@@ -194,7 +165,7 @@ public sealed class GroupUndoTests : IDisposable
 
         // The newest was already undone by itself: the group skips it and still ends where the first began.
         Assert.Equal(Outcomes.Undone, engine.Undo(third.Id, new RunRequest()).Outcome);
-        var plan = GroupUndo.Plan(first.Id, journal.Since(first.Started.AddSeconds(-1)), null);
+        var plan = GroupUndo.Plan(first.Id, journal.Since(first.Started.AddSeconds(-1)));
         Assert.Equal(2, plan.ToUndo.Count);
 
         var result = GroupUndo.Run(plan, item =>
@@ -211,9 +182,9 @@ public sealed class GroupUndoTests : IDisposable
     [Fact]
     public void OnlyNarrowsTheGroupToTheseChanges()
     {
-        var plan = GroupUndo.Only(GroupUndo.Plan("u1", [Entry("u1", 1), Entry("u3", 3)], [Entry("m2", 2), Entry("m4", 4)]), new HashSet<string> { "u1", "m4" });
+        var plan = GroupUndo.Only(GroupUndo.Plan("a", [Entry("a", 1), Entry("b", 2), Entry("c", 3), Entry("d", 4)]), new HashSet<string> { "a", "d" });
 
-        Assert.Equal(["m4", "u1"], plan.ToUndo.Select(i => i.Entry.Id)); // u3 and m2, made meanwhile, stay
+        Assert.Equal(["d", "a"], plan.ToUndo.Select(i => i.Entry.Id)); // b and c, made meanwhile, stay
     }
 
     // ----- the fixers offer to put their fixes back -----

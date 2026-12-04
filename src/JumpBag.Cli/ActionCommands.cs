@@ -187,7 +187,7 @@ internal static class ActionCommands
             return Fail(stdout, $"No change {since} in the journal. 'jumpbag journal' lists them.");
 
         var window = startEntry.Started.AddSeconds(-1);
-        var plan = GroupUndo.Plan(since, journal.Since(window), null);
+        var plan = GroupUndo.Plan(since, journal.Since(window));
         if (options.Only is { } only)
             plan = GroupUndo.Only(plan, only); // exactly these changes (a fixer's own), not everything since
         if (options.List)

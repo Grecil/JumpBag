@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using JumpBag.Core;
 using JumpBag.Core.Safety;
+using JumpBag.Engine.Recipes;
 
 namespace JumpBag.Engine.Session;
 
@@ -263,7 +264,7 @@ public sealed class ExecRunner(Journal journal)
         }
 
         var journaled = !own;
-        var commandLine = string.Join(' ', [Quote(request.Program), .. request.Arguments.Select(Quote)]);
+        var commandLine = string.Join(' ', [RecipeStep.Quote(request.Program), .. request.Arguments.Select(RecipeStep.Quote)]);
         var now = DateTimeOffset.Now;
         var entry = new JournalEntry
         {
@@ -401,7 +402,4 @@ public sealed class ExecRunner(Journal journal)
 
         return SessionRequest.IsForwarded(request.Arguments, command);
     }
-
-    private static string Quote(string argument) =>
-        argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"') ? argument : "\"" + argument.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 }

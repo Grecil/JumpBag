@@ -163,8 +163,6 @@ public static partial class PackValidator
 
         RequireOneOf(action.Elevation, Vocabulary.Elevation, "action.elevation", "elevation", file, issues);
         RequireOneOf(action.Reboot, Vocabulary.Reboot, "action.reboot", "reboot", file, issues);
-        if (action.RunsAsUser && action.Elevation != "required")
-            issues.Add(Error("action.runs-as-user", file, "runs_as_user only applies to actions with elevation: required; other actions always run as the signed-in person."));
 
         // Areas and allowed commands
         if (action.Touches.Count == 0)

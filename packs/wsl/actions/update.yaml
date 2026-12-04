@@ -10,7 +10,6 @@ tier: confirm
 irreversible: true
 irreversible_reason: wsl --update installs the latest WSL; there's no supported way back to the older version.
 elevation: required
-runs_as_user: true
 reboot: none
 applies: wsl-restart
 touches: [wsl, apps]
