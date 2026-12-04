@@ -32,11 +32,24 @@ function Test-RecentUnrepairable {
     return $false
 }
 
+function Select-LastScan {
+    param([string[]] $Lines)
+
+    $start = 0
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        if ($Lines[$i] -match '\[SR\] Beginning Verify and Repair transaction') { $start = $i + 1 }
+    }
+    if ($start -ge $Lines.Count) { return @() }
+    return $Lines[$start..($Lines.Count - 1)]
+}
+
 function TestSystemFilesRepaired {
     # SFC writes "[SR] Cannot repair member file" to the CBS log (always in English) for files it couldn't fix.
+    # Only the latest scan counts: SFC run again after DISM would otherwise fail on the first run's lines.
     $log = Join-Path $env:windir 'Logs\CBS\CBS.log'
-    $lines = @(Select-String -LiteralPath $log -Pattern '\[SR\] Cannot repair member file' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
-    if (Test-RecentUnrepairable -Lines $lines -Since (Get-Date).AddHours(-3)) {
+    $lines = @(Select-String -LiteralPath $log -Pattern '\[SR\] Beginning Verify and Repair transaction', '\[SR\] Cannot repair member file' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+    $unrepairable = @(Select-LastScan -Lines $lines | Where-Object { $_ -match '\[SR\] Cannot repair member file' })
+    if (Test-RecentUnrepairable -Lines $unrepairable -Since (Get-Date).AddHours(-3)) {
         throw 'SFC found system files it could not repair. Run repair.dism-restorehealth first, then SFC again.'
     }
     return $true
