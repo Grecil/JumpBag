@@ -222,7 +222,8 @@ public static partial class Checkup
                 {
                     var health = disk["health"]?.GetValue<string>() ?? "";
                     var wear = disk["wearPercent"]?.GetValue<int?>();
-                    if (!health.Equals("Healthy", StringComparison.OrdinalIgnoreCase) && health.Length > 0)
+                    // "unknown" is common for USB drives, card readers and virtual disks, so only a real warning counts.
+                    if (health.Equals("warning", StringComparison.OrdinalIgnoreCase) || health.Equals("unhealthy", StringComparison.OrdinalIgnoreCase))
                         yield return Cause("health", Problem, $"Disk {disk["name"]?.GetValue<string>() ?? "?"} reports its health as {health}. Back up now; a failing disk explains crashes, freezes and failed repairs.", source.Tool);
                     else if (wear >= 90)
                         yield return Cause("health", Problem, $"Disk {disk["name"]?.GetValue<string>() ?? "?"} is {wear}% worn. Back up now and plan to replace it.", source.Tool);

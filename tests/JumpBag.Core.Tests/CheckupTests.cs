@@ -34,6 +34,20 @@ public sealed class CheckupTests
         Assert.DoesNotContain(report.Findings, f => !f.Cause && f.Text.StartsWith("A restart is pending", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void UnknownDiskHealthIsNotAFailingDisk()
+    {
+        var results = new List<(Checkup.Checkup.Source, JsonNode)>
+        {
+            Report("health", """{ "disks": [ { "name": "USB stick", "health": "unknown" }, { "name": "SSD", "health": "warning" } ] }"""),
+        };
+
+        var report = Checkup.Checkup.Build(results, [], [], DateTimeOffset.Now, 1);
+
+        Assert.Contains(report.Findings, f => f.Cause && f.Text.Contains("Disk SSD reports its health as warning", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Findings, f => f.Text.Contains("USB stick", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("The Windows Audio service is disabled (Stopped, start Disabled), so there is no sound.", "problem")]
     [InlineData("Connections to the internet fail because a firewall rule blocks web traffic for all programs.", "problem")]
