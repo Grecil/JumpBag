@@ -14,6 +14,18 @@ public sealed class StartupMissingProgramTests
     public void FindsTheProgram(string command, string? expected) =>
         Assert.Equal(expected, StartupCollector.ProgramPath(command));
 
+    // The Startup folder sits under "Start Menu", so an unquoted script path would be cut at the space.
+    [Fact]
+    public void AStartupFolderScriptKeepsItsFullPath()
+    {
+        const string script = @"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\sync.bat";
+        Assert.Equal(script, StartupCollector.ProgramPath(StartupCollector.CommandLine(script, null)));
+    }
+
+    [Fact]
+    public void CommandLineDoesNotQuoteTwice() =>
+        Assert.Equal("\"C:\\a b\\x.exe\" -y", StartupCollector.CommandLine("\"C:\\a b\\x.exe\"", "-y"));
+
     [Fact]
     public void ExpandsEnvironmentVariables() =>
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"),

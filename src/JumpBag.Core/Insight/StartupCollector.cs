@@ -97,7 +97,7 @@ public static class StartupCollector
             foreach (var file in Directory.EnumerateFiles(folder).Where(f => !Path.GetFileName(f).Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)))
             {
                 var name = Path.GetFileName(file);
-                items.Add(new StartupItem(name, ShortcutTarget(file) ?? file, location, IsApproved(hive, "StartupFolder", name)));
+                items.Add(new StartupItem(name, ShortcutTarget(file) ?? CommandLine(file, null), location, IsApproved(hive, "StartupFolder", name)));
             }
         }
     }
@@ -192,6 +192,10 @@ public static class StartupCollector
         return program.Length == 0 ? null : program;
     }
 
+    /// <summary>A command line with the program quoted, so ProgramPath keeps a path with spaces whole.</summary>
+    internal static string CommandLine(string program, string? arguments) =>
+        $"{(program.StartsWith('"') ? program : $"\"{program}\"")} {arguments}".Trim();
+
     /// <summary>
     /// Task Manager records disabled startup entries under StartupApproved. The first byte of the value is
     /// even when the entry is enabled and odd when it is disabled. A missing value means enabled.
@@ -216,7 +220,7 @@ public static class StartupCollector
                 dynamic shortcut = shell.CreateShortcut(path);
                 string target = shortcut.TargetPath;
                 string arguments = shortcut.Arguments;
-                return string.IsNullOrWhiteSpace(target) ? null : $"{target} {arguments}".Trim();
+                return string.IsNullOrWhiteSpace(target) ? null : CommandLine(target, arguments);
             });
         }
         catch (COMException)
@@ -314,7 +318,7 @@ public static class StartupCollector
 
             string path = action.Path;
             string? arguments = action.Arguments;
-            return $"{path} {arguments}".Trim();
+            return CommandLine(path, arguments);
         }
 
         return null;
