@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using JumpBag.Core.Insight;
 using JumpBag.Core.Safety;
 
@@ -128,8 +129,10 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
         {
             foreach (var captured in entry.Captured)
             {
-                var path = captured.Args?["path"]?.ToString() is { } raw ? RegistryPaths.Normalize(raw) : null;
-                var name = captured.Args?["name"]?.ToString();
+                // A script capture's args are a single value, not an object.
+                var args = captured.Args as JsonObject;
+                var path = args?["path"]?.ToString() is { } raw ? RegistryPaths.Normalize(raw) : null;
+                var name = args?["name"]?.ToString();
                 foreach (var change in changes.Where(c => c.By is null))
                 {
                     var matches = change.Key switch
@@ -251,7 +254,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             // JumpBag's own changes since a checkpoint are gone with it: undoing them later would write stale state.
             if (checkpoint.Kind == CheckpointKinds.Checkpoint)
             {
-                foreach (var later in journal.Since(checkpoint.Created).Where(e => e.Id != entry.Id && e.UndoOf is null && e.UndoneBy is null && e.Outcome == Outcomes.Committed))
+                foreach (var later in journal.Since(checkpoint.Created).Where(e => e.Id != entry.Id && e.UndoOf is null && e.UndoneBy is null && e.Outcome == Outcomes.Committed && Covers(checkpoint, e)))
                 {
                     later.UndoneBy = entry.Id;
                     journal.Save(later);
@@ -277,6 +280,22 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
 
         return new RollbackResult(checkpoint, before, entry, log.Results, still, diff.CantPutBack, after.Notes);
     }
+
+    /// <summary>True when everything the entry saved before it ran lies inside what the checkpoint saved.</summary>
+    internal static bool Covers(CheckpointInfo checkpoint, JournalEntry entry) =>
+        entry.Captured.Count > 0 && entry.Captured.All(captured =>
+        {
+            var args = captured.Args as JsonObject;
+            var key = captured.Provider switch
+            {
+                "registry_value" => args?["path"]?.ToString() is { } raw ? RegistryPaths.Normalize(raw) : null,
+                "service_state" => args?["name"]?.ToString() is { } name ? $@"HKLM\SYSTEM\CurrentControlSet\Services\{name}" : null,
+                _ => null,
+            };
+            return captured.Provider == "windows_feature"
+                ? checkpoint.Areas.Contains("features")
+                : key is not null && checkpoint.Areas.Contains("registry") && checkpoint.RegistryRoots.Any(root => RegistryArea.Under(key, root));
+        });
 
     public const string RollbackActionId = "checkpoint.rollback";
 }

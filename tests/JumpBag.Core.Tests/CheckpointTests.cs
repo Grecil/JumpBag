@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using JumpBag.Engine;
 using JumpBag.Engine.Checkpoints;
 using Microsoft.Win32;
@@ -48,6 +49,9 @@ public sealed class CheckpointTests : IDisposable
     }
 
     private string Key => $@"HKCU\{keySubpath}";
+
+    private CapturedState FlagCapture() =>
+        new("registry_value", JsonNode.Parse($$"""{"path":"HKCU:\\{{keySubpath.Replace(@"\", @"\\", StringComparison.Ordinal)}}","name":"Flag"}"""), new JsonObject());
 
     private CheckpointInfo Capture(string kind = CheckpointKinds.Capture) =>
         machine.Create(new CheckpointRequest("test", kind, ["registry", "files"], [Key], [Path.Combine(scratch, "folder")]));
@@ -212,7 +216,7 @@ public sealed class CheckpointTests : IDisposable
         var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
         using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
             key.SetValue("Flag", 5, RegistryValueKind.DWord);
-        journal.Save(new JournalEntry { Id = "20991231-000000-later2", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed });
+        journal.Save(new JournalEntry { Id = "20991231-000000-later2", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture()] });
         var first = machine.Rollback(checkpoint);
         Assert.Equal(first.Entry.Id, journal.Load("20991231-000000-later2")!.UndoneBy);
 
@@ -263,12 +267,53 @@ public sealed class CheckpointTests : IDisposable
         var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
         using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
             key.SetValue("Flag", 5, RegistryValueKind.DWord);
-        journal.Save(new JournalEntry { Id = "20991231-000000-later1", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed });
+        journal.Save(new JournalEntry { Id = "20991231-000000-later1", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture()] });
 
         var result = machine.Rollback(checkpoint);
 
         Assert.True(result.Complete);
         Assert.Equal(result.Entry.Id, journal.Load("20991231-000000-later1")!.UndoneBy);
+    }
+
+    [Fact]
+    public void AFullRollbackKeepsUndoForAChangeItDoesNotCover()
+    {
+        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
+            key.SetValue("Flag", 5, RegistryValueKind.DWord);
+        journal.Save(new JournalEntry { Id = "20991231-000000-later3", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [new CapturedState("script", JsonValue.Create("x.ps1#Get"), new JsonObject())] });
+
+        var result = machine.Rollback(checkpoint);
+
+        Assert.True(result.Complete);
+        Assert.Null(journal.Load("20991231-000000-later3")!.UndoneBy);
+    }
+
+    [Fact]
+    public void AFullRollbackKeepsUndoForAChangeItOnlyPartlyCovers()
+    {
+        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
+            key.SetValue("Flag", 5, RegistryValueKind.DWord);
+        journal.Save(new JournalEntry { Id = "20991231-000000-later4", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture(), new CapturedState("script", JsonValue.Create("x.ps1#Get"), new JsonObject())] });
+
+        var result = machine.Rollback(checkpoint);
+
+        Assert.True(result.Complete);
+        Assert.Null(journal.Load("20991231-000000-later4")!.UndoneBy);
+    }
+
+    [Fact]
+    public void APartialCheckpointKeepsUndoForChangesOutsideIt()
+    {
+        var checkpoint = machine.Create(new CheckpointRequest("files", CheckpointKinds.Checkpoint, ["files"], null, [Path.Combine(scratch, "folder")]));
+        File.WriteAllText(Path.Combine(scratch, "folder", "a.txt"), "edited");
+        journal.Save(new JournalEntry { Id = "20991231-000000-later5", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture()] });
+
+        var result = machine.Rollback(checkpoint);
+
+        Assert.True(result.Complete);
+        Assert.Null(journal.Load("20991231-000000-later5")!.UndoneBy);
     }
 
     [Fact]
