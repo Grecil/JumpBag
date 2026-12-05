@@ -21,6 +21,7 @@ params:
     type: string
     required: true
     values: [always, default, no-dim, never]
+setting_key: []
 
 preconditions:
   - registry_write_allowed:

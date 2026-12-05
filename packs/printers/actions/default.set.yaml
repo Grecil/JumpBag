@@ -17,6 +17,7 @@ params:
     type: string
     required: true
     max_length: 256
+setting_key: []
 
 preconditions:
   - script: printers.ps1#CanSetDefault

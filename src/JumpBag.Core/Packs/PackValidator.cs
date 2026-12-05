@@ -201,6 +201,13 @@ public static partial class PackValidator
             issues.Add(Error("action.recipe", file, $"recipe '{recipe}' must be one of: {Join(Vocabulary.RecipeKinds)}."));
         if (action.State.Count > 0 && action.RecipeKind != "setting")
             issues.Add(Error("action.state", file, "state checks are for settings a recipe keeps; a one-off or temporary action has none."));
+        if (action.SettingKey is { } key)
+        {
+            if (action.RecipeKind != "setting")
+                issues.Add(Error("action.setting-key", file, "setting_key is for settings a recipe keeps; a one-off or temporary action has none."));
+            foreach (var name in key.Where(k => !action.Params.ContainsKey(k)))
+                issues.Add(Error("action.setting-key", file, $"setting_key names '{name}', which isn't one of the action's parameters."));
+        }
 
         if (action.SetWslConfig is not null)
         {

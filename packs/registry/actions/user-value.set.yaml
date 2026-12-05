@@ -26,6 +26,7 @@ params:
     type: string
     required: true
     max_length: 4096
+setting_key: [path, name]
 preconditions:
   - registry_write_allowed:
       path: $path

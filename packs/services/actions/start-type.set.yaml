@@ -24,6 +24,7 @@ params:
     type: string
     required: true
     values: [Automatic, AutomaticDelayed, Manual, Disabled]
+setting_key: [name]
 
 preconditions:
   - service_change_allowed:

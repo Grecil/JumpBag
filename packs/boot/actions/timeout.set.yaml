@@ -19,6 +19,7 @@ params:
     type: int
     required: true
     max: 300
+setting_key: []
 
 capture:
   - script: boot.ps1#GetTimeout

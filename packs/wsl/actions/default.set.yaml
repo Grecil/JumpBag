@@ -17,6 +17,7 @@ params:
     type: string
     required: true
     max_length: 128
+setting_key: []
 
 preconditions:
   - wsl_distro_exists:

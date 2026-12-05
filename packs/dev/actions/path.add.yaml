@@ -22,6 +22,7 @@ params:
     type: string
     required: false
     values: [start, end]
+setting_key: [entry]
 
 capture:
   - registry_value:

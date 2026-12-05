@@ -21,6 +21,7 @@ params:
     type: string
     required: true
     values: [off, auto]
+setting_key: []
 
 preconditions:
   - script: boot.ps1#NoTrialPending

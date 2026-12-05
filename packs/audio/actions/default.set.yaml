@@ -25,6 +25,7 @@ params:
     type: string
     required: true
     values: [all, apps, calls]
+setting_key: [direction, role]
 
 set_audio_default:
   device: $device

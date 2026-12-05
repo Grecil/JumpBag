@@ -47,7 +47,7 @@ In `exec` and `check`, `{recipe}` is the recipe's folder, so files kept next to 
 `jumpbag recipe export <folder> [--since <checkpoint | journal entry>] [--title T] [--execs] [--force]` reads the journal and writes `recipe.yaml`:
 
 - Every action still in effect is a step. Changes undone since, failed or refused runs, and one-off and temporary actions are left out, and the output lists each with why.
-- When the same action ran more than once, an earlier value a later run replaced (it isn't in place now) is dropped, and a run repeated exactly is written once.
+- When the same action changed the same setting more than once, an earlier value a later run replaced (it isn't in place now) is dropped, and a run repeated exactly is written once. The action's `setting_key` says which runs changed the same setting: two registry values with different names are two settings, so one that has changed back since stays in the recipe, where drift reports it.
 - Commands `jumpbag exec` ran are written commented out, with when they ran: export can't tell a command that changed something from one that only looked. Take out the `#`s of the ones that belong, and add a check. `--execs` writes them all as steps. Commands that failed and JumpBag's own commands are left out. `exec --ps` comes back as a `ps` step, and a script run with `powershell -File` is copied into the recipe's `scripts` folder. A step another recipe ran comes back with that recipe's folder written as `{recipe}`, and a note saying where its files are.
 - `--since` starts from a checkpoint or a journal entry, such as the checkpoint taken on a fresh install.
 
@@ -73,11 +73,12 @@ Applying a recipe twice is safe: the second run skips what's in place. A step th
 
 **Git and what runs.** Only `show` fetches. `drift` and `apply` read the commit `show` fetched, so what runs is what was read; they refuse a URL `show` never fetched. To take an update, run `show` again and read it. Private repositories work with credentials git already has (a credential manager or an SSH key); git never prompts.
 
-## Pack authors: `recipe` and `state`
+## Pack authors: `recipe`, `setting_key` and `state`
 
-Two optional fields in an action's manifest decide how recipes treat it:
+Three optional fields in an action's manifest decide how recipes treat it:
 
 - `recipe: setting | one-off | temporary`. A setting is kept by recipes and checked by drift. A one-off (cleanup, repair, rollback) and a temporary change (a pause with a timer, ownership taken for one tweak) aren't exported, and apply runs them every time. The default is `one-off` for an irreversible action and `setting` otherwise.
+- `setting_key:` the parameters that name which setting a run changes: `[path, name]` for a registry value, `[adapter]` for DNS servers, `[]` for an action with one setting such as the time zone. Runs that agree on them change the same setting, so export drops an earlier value a later run replaced. Without it, every parameter counts, and runs with different parameters are different settings (two folders added to PATH, two Defender exclusions). Settings only.
 - `state:` checks, in the same form as `verify`, for when the setting is in place and `verify` doesn't say it: a boot change is verified as armed for its trial restart, but it's in place when the boot entry has the value. Without `state`, drift reads `verify`. When an action that needs administrator rights doesn't pass its checks unelevated, drift reports it as can't tell rather than drifted, since the checks may only have failed to read.
 
 See [pack-authoring.md](pack-authoring.md).

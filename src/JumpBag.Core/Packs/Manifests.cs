@@ -115,6 +115,14 @@ public sealed class ActionManifest
     public string RecipeKind => Recipe ?? (Irreversible ? "one-off" : "setting");
 
     /// <summary>
+    /// The parameters that name which setting a run changes, for recipes: runs that agree on them change the same
+    /// setting, so a later one replaces an earlier one ([path, name] for a registry value; [] when the action has one
+    /// setting, such as the time zone). Default: every parameter, so runs with different parameters are different
+    /// settings and none is dropped from a recipe as replaced.
+    /// </summary>
+    public List<string>? SettingKey { get; set; }
+
+    /// <summary>
     /// Checks that the setting is in place, for recipes (drift, and skipping a step already done), when verify checks
     /// something else, such as a boot change armed for its trial restart rather than in effect. Default: verify.
     /// </summary>

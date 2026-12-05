@@ -23,6 +23,7 @@ params:
     type: int
     required: true
     max: 600
+setting_key: [display]
 
 set_display:
   display: $display

@@ -23,6 +23,7 @@ params:
     type: int
     required: true
     max: 23
+setting_key: []
 
 preconditions:
   - script: updates.ps1#CanSetActiveHours

@@ -22,6 +22,7 @@ params:
     type: string
     required: true
     max_length: 260
+setting_key: [key]
 
 set_wsl_config:
   key: $key

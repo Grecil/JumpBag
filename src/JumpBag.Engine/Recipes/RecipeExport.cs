@@ -1,4 +1,5 @@
 using System.Text.Json;
+using JumpBag.Core.Safety;
 using JumpBag.Engine.Checkpoints;
 using JumpBag.Engine.Session;
 
@@ -24,8 +25,8 @@ public sealed record ExportOptions(string Title, string? Folder = null, bool Inc
 /// <summary>
 /// Turns the journal into a recipe: each setting a JumpBag action made and that's still in place (not undone), and
 /// each command exec ran that finished without an error, oldest first. One-off actions (cleanups, repairs) and
-/// temporary ones (pauses) are left out, as are changes that were undone, and a setting a later run of the same
-/// action changed again that's no longer in place (an earlier value of the same setting).
+/// temporary ones (pauses) are left out, as are changes that were undone, and an earlier value of a setting a later
+/// run of the same action changed again (same setting key) that's no longer in place.
 /// </summary>
 public static class RecipeExport
 {
@@ -89,7 +90,8 @@ public static class RecipeExport
             for (var i = 0; i < steps.Count; i++)
             {
                 var step = steps[i];
-                var later = step.Action is { } id && steps.Skip(i + 1).Any(s => s.Action == id);
+                var later = step.Action is { } id
+                    && steps.Skip(i + 1).Any(s => s.Action == id && SameSetting(step, s, catalog.Find(id)?.Manifest.SettingKey));
                 if (later && step.From is { } from && inPlace(step) == false)
                     leftOut.Add(new(from, $"superseded: a later {step.Action} changed it again, and this value isn't in place now"));
                 else
@@ -101,6 +103,19 @@ public static class RecipeExport
 
         return new ExportResult(new Recipe { Title = options.Title, Steps = steps }, leftOut.OrderBy(l => l.Entry.Started).ToList(), scripts);
     }
+
+    /// <summary>
+    /// Whether two runs of an action changed the same setting: they agree on the action's setting key (Windows names,
+    /// so case doesn't matter, and a registry key spelled HKCU\, HKCU:\ or HKEY_CURRENT_USER\ is one key), or on every
+    /// parameter when it has none.
+    /// </summary>
+    private static bool SameSetting(RecipeStep a, RecipeStep b, List<string>? key) =>
+        key is null
+            ? a.Params.Count == b.Params.Count && a.Params.All(p => b.Params.TryGetValue(p.Key, out var v) && v == p.Value)
+            : key.All(k => string.Equals(KeyValue(a, k), KeyValue(b, k), StringComparison.OrdinalIgnoreCase));
+
+    private static string? KeyValue(RecipeStep step, string name) =>
+        step.Params.GetValueOrDefault(name) is { } value ? RegistryPaths.Normalize(value) ?? value : null;
 
     /// <summary>A later step doing the same thing replaces an earlier one, so each runs once, where it last ran.</summary>
     private static void Add(List<RecipeStep> steps, RecipeStep step)

@@ -120,6 +120,10 @@ public class PackValidatorTests
     [InlineData("state:\n  - registry_value_equals: { path: 'HKCU:\\Software\\Test', name: Flag, value: '1' }", null)]
     [InlineData("recipe: one-off\nstate:\n  - registry_value_equals: { path: 'HKCU:\\Software\\Test', name: Flag, value: '1' }", "action.state")]
     [InlineData("state:\n  - registry_value_equalz: { path: 'HKCU:\\Software\\Test', name: Flag, value: '1' }", "action.state")]
+    [InlineData("setting_key: []", null)]
+    [InlineData("params:\n  name: { type: string }\nsetting_key: [name]", null)]
+    [InlineData("params:\n  name: { type: string }\nsetting_key: [nmae]", "action.setting-key")]
+    [InlineData("recipe: one-off\nsetting_key: []", "action.setting-key")]
     public void ChecksHowARecipeTreatsTheAction(string extra, string? error)
     {
         using var pack = WithAction(TempPack.ActionYaml.ReplaceLineEndings("\n") + "\n" + extra + "\n");

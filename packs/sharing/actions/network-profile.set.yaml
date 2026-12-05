@@ -22,6 +22,7 @@ params:
     type: string
     required: true
     values: [Private, Public]
+setting_key: [adapter]
 
 capture:
   - script: sharing.ps1#GetCategory

@@ -225,6 +225,72 @@ public sealed class RecipeTests : IDisposable
     }
 
     [Fact]
+    public void KeepsASettingThatChangedBackWhenALaterRunChangedAnotherOne()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Entry("a", 1, "test.entry.add", new() { ["entry"] = "A" }),
+            Entry("b", 2, "test.entry.add", new() { ["entry"] = "B" }),
+        };
+
+        // A was removed since (Windows, or the user in Settings); B is still there. A later run added something
+        // else, so A wasn't replaced: it stays in the recipe, where drift reports it.
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: s => s.Params["entry"] == "B"));
+
+        Assert.Equal(["A", "B"], result.Recipe.Steps.Select(s => s.Params["entry"]));
+        Assert.Empty(result.LeftOut);
+    }
+
+    [Fact]
+    public void TheSettingKeySaysWhichRunsChangedTheSameSetting()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Entry("a1", 1, "test.named.set", new() { ["name"] = "A", ["value"] = "1" }),
+            Entry("b1", 2, "test.named.set", new() { ["name"] = "B", ["value"] = "1" }),
+            Entry("a2", 3, "test.named.set", new() { ["name"] = "A", ["value"] = "2" }),
+            Entry("c1", 4, "test.named.set", new() { ["name"] = "C", ["value"] = "1" }),
+            Entry("d1", 5, "test.named.set", new() { ["name"] = "D", ["value"] = "1" }),
+        };
+
+        // A=1 was replaced by A=2. C changed back since; D, set after it, is another value, so C stays.
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: s => !(s.Params["name"] is "A" or "C" && s.Params["value"] == "1")));
+
+        Assert.Equal(["B", "A", "C", "D"], result.Recipe.Steps.Select(s => s.Params["name"]));
+        Assert.Equal("a1", Assert.Single(result.LeftOut).Entry.Id);
+        Assert.Contains("superseded", result.LeftOut[0].Why);
+    }
+
+    [Fact]
+    public void TwoSpellingsOfARegistryKeyAreTheSameSetting()
+    {
+        // The real action: the registry pack accepts HKCU\, HKCU:\ and HKEY_CURRENT_USER\, any case, / for \ and a
+        // trailing \, so these two runs changed one value, and the first was replaced.
+        var catalog = ActionCatalog.Load(RepoPacks());
+        static Dictionary<string, string> Flag(string path, string value) => new() { ["path"] = path, ["name"] = "Flag", ["type"] = "DWord", ["value"] = value };
+        var entries = new[]
+        {
+            Entry("old", 1, "registry.user-value.set", Flag(@"HKEY_CURRENT_USER/Software/X/", "1")),
+            Entry("new", 2, "registry.user-value.set", Flag(@"hkcu:\Software\x", "2")),
+        };
+
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: s => s.Params["value"] == "2"));
+
+        Assert.Equal("2", Assert.Single(result.Recipe.Steps).Params["value"]);
+        Assert.Contains("superseded", Assert.Single(result.LeftOut).Why);
+    }
+
+    private static string RepoPacks()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
+            dir = dir.Parent;
+        return Path.Combine(dir!.FullName, "packs");
+    }
+
+    [Fact]
     public void ExportsCommandsCommentedOutUnlessAsked()
     {
         var (catalog, _, _, _) = Setup();
@@ -317,6 +383,7 @@ public sealed class RecipeTests : IDisposable
               value:
                 type: string
                 required: true
+            setting_key: []
             capture:
               - registry_value: {"{"} path: '{KeyPath}', name: Flag {"}"}
             apply: flag.ps1#Apply
@@ -334,6 +401,50 @@ public sealed class RecipeTests : IDisposable
             recipe: temporary
             touches: [registry]
             commands: [Test-Path]
+            capture:
+              - script: flag.ps1#Nothing
+            apply: flag.ps1#Nothing
+            verify:
+              - script: flag.ps1#Nothing
+            rollback: flag.ps1#Nothing
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "entry.add.yaml"), """
+            id: test.entry.add
+            version: 1.0.0
+            title: Add an entry to a list
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path]
+            params:
+              entry:
+                type: string
+                required: true
+            capture:
+              - script: flag.ps1#Nothing
+            apply: flag.ps1#Nothing
+            verify:
+              - script: flag.ps1#Nothing
+            rollback: flag.ps1#Nothing
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "named.set.yaml"), """
+            id: test.named.set
+            version: 1.0.0
+            title: Set a named value
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path]
+            params:
+              name:
+                type: string
+                required: true
+              value:
+                type: string
+                required: true
+            setting_key: [name]
             capture:
               - script: flag.ps1#Nothing
             apply: flag.ps1#Nothing

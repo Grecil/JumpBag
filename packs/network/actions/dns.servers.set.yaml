@@ -22,6 +22,7 @@ params:
     type: ip[]
     required: true
     max: 4
+setting_key: [adapter]
 
 preconditions:
   - adapter_exists:

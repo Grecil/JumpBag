@@ -22,6 +22,7 @@ params:
     type: string
     required: true
     values: ['on', 'off']
+setting_key: [feature]
 
 capture:
   - windows_feature:
