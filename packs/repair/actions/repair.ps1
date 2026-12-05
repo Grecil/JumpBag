@@ -24,29 +24,6 @@ function ScanSystemFiles {
     return @{ exitCode = $LASTEXITCODE }
 }
 
-function Get-CbsTimestamp {
-    param([string] $Line)
-
-    if ($Line.Length -lt 19) { return $null }
-    $stamp = [datetime]::MinValue
-    if ([datetime]::TryParseExact($Line.Substring(0, 19), 'yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeLocal, [ref] $stamp)) {
-        return $stamp
-    }
-    return $null
-}
-
-function Test-RecentUnrepairable {
-    param([string[]] $Lines, [datetime] $Since)
-
-    foreach ($line in $Lines) {
-        $stamp = Get-CbsTimestamp -Line $line
-        if ($null -ne $stamp -and $stamp -ge $Since) {
-            return $true
-        }
-    }
-    return $false
-}
-
 function Select-LastScan {
     param([string[]] $Lines)
 
@@ -62,17 +39,16 @@ function Select-LastScan {
 function Select-ScanUnrepairable {
     param([string[]] $Lines, [Nullable[datetime]] $ScanStart = $null, [datetime] $Now = (Get-Date))
 
+    # With the scan's start time every batch of this scan counts; without it, the last batch within 3 hours.
     $since = if ($null -ne $ScanStart) { $ScanStart } else { $Now.AddHours(-3) }
     $candidates = if ($null -ne $ScanStart) { $Lines } else { @(Select-LastScan -Lines $Lines) }
-    $found = @()
     foreach ($line in $candidates) {
-        if ($line -notmatch '\[SR\] Cannot repair member file') { continue }
-        $stamp = Get-CbsTimestamp -Line $line
-        if ($null -ne $stamp -and $stamp -ge $since) {
-            $found += $line
+        if ($line -notmatch '\[SR\] Cannot repair member file' -or $line.Length -lt 19) { continue }
+        $stamp = [datetime]::MinValue
+        if ([datetime]::TryParseExact($line.Substring(0, 19), 'yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeLocal, [ref] $stamp) -and $stamp -ge $since) {
+            $line
         }
     }
-    return $found
 }
 
 function TestSystemFilesRepaired {

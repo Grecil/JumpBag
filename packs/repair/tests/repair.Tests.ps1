@@ -8,12 +8,12 @@ BeforeAll {
 Describe 'CBS log' {
     It 'finds unrepairable files reported since a time' {
         $lines = @('2026-11-23 10:00:00, Info  CSI  00000009 [SR] Cannot repair member file [l:20]''shell32.dll''')
-        Test-RecentUnrepairable -Lines $lines -Since ([datetime] '2026-11-23 09:00') | Should -BeTrue
-        Test-RecentUnrepairable -Lines $lines -Since ([datetime] '2026-11-23 11:00') | Should -BeFalse
+        @(Select-ScanUnrepairable -Lines $lines -ScanStart ([datetime] '2026-11-23 09:00')) | Should -Be @($lines[0])
+        @(Select-ScanUnrepairable -Lines $lines -ScanStart ([datetime] '2026-11-23 11:00')) | Should -BeNullOrEmpty
     }
 
     It 'ignores lines without a timestamp' {
-        Test-RecentUnrepairable -Lines @('[SR] Cannot repair member file') -Since ([datetime] '2000-01-01') | Should -BeFalse
+        @(Select-ScanUnrepairable -Lines @('[SR] Cannot repair member file') -ScanStart ([datetime] '2000-01-01')) | Should -BeNullOrEmpty
     }
 
     It 'ignores unrepairable files from an earlier scan' {
@@ -24,8 +24,7 @@ Describe 'CBS log' {
         )
         $latest = @(Select-LastScan -Lines $lines)
         $latest | Should -Be @($lines[2])
-        $unrepairable = @($latest | Where-Object { $_ -match '\[SR\] Cannot repair member file' })
-        Test-RecentUnrepairable -Lines $unrepairable -Since ([datetime] '2026-11-23 09:00') | Should -BeFalse
+        @(Select-ScanUnrepairable -Lines $lines -Now ([datetime] '2026-11-23 11:00')) | Should -BeNullOrEmpty
     }
 
     It 'keeps the latest scan''s unrepairable files' {
@@ -36,8 +35,7 @@ Describe 'CBS log' {
         )
         $latest = @(Select-LastScan -Lines $lines)
         $latest | Should -Contain $lines[1]
-        $unrepairable = @($latest | Where-Object { $_ -match '\[SR\] Cannot repair member file' })
-        Test-RecentUnrepairable -Lines $unrepairable -Since ([datetime] '2026-11-23 09:00') | Should -BeTrue
+        @(Select-ScanUnrepairable -Lines $lines -Now ([datetime] '2026-11-23 11:00')) | Should -Be @($lines[1])
     }
 
     It 'finds an unrepairable file in an earlier batch of the same scan when a start time is set' {
