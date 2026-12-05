@@ -14,18 +14,33 @@ function RestoreHealth {
     return @{ exitCode = $code; restartNeeded = ($code -eq 3010) }
 }
 
+$script:SfcScanStart = $null
+
 function ScanSystemFiles {
+    # Truncate to whole seconds: CBS.log stamps have no fractions, so a failure in the start second would otherwise sort before it.
+    $now = Get-Date
+    $script:SfcScanStart = [datetime]::new($now.Year, $now.Month, $now.Day, $now.Hour, $now.Minute, $now.Second, $now.Kind)
     $null = sfc.exe /scannow
     return @{ exitCode = $LASTEXITCODE }
+}
+
+function Get-CbsTimestamp {
+    param([string] $Line)
+
+    if ($Line.Length -lt 19) { return $null }
+    $stamp = [datetime]::MinValue
+    if ([datetime]::TryParseExact($Line.Substring(0, 19), 'yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeLocal, [ref] $stamp)) {
+        return $stamp
+    }
+    return $null
 }
 
 function Test-RecentUnrepairable {
     param([string[]] $Lines, [datetime] $Since)
 
     foreach ($line in $Lines) {
-        if ($line.Length -lt 19) { continue }
-        $stamp = [datetime]::MinValue
-        if ([datetime]::TryParseExact($line.Substring(0, 19), 'yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeLocal, [ref] $stamp) -and $stamp -ge $Since) {
+        $stamp = Get-CbsTimestamp -Line $line
+        if ($null -ne $stamp -and $stamp -ge $Since) {
             return $true
         }
     }
@@ -35,7 +50,7 @@ function Test-RecentUnrepairable {
 function Select-LastScan {
     param([string[]] $Lines)
 
-    # shortcut: SFC logs this line per ~100-component batch, so a repair spanning more than one batch could hide earlier 'Cannot repair' lines; switch to a scan-start boundary if that shows up.
+    # Fallback only (when verify runs outside the scan's transaction): SFC logs this line per ~100-component batch, so this covers only the last batch.
     $start = 0
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         if ($Lines[$i] -match '\[SR\] Beginning Verify and Repair transaction') { $start = $i + 1 }
@@ -44,13 +59,28 @@ function Select-LastScan {
     return $Lines[$start..($Lines.Count - 1)]
 }
 
+function Select-ScanUnrepairable {
+    param([string[]] $Lines, [Nullable[datetime]] $ScanStart = $null, [datetime] $Now = (Get-Date))
+
+    $since = if ($null -ne $ScanStart) { $ScanStart } else { $Now.AddHours(-3) }
+    $candidates = if ($null -ne $ScanStart) { $Lines } else { @(Select-LastScan -Lines $Lines) }
+    $found = @()
+    foreach ($line in $candidates) {
+        if ($line -notmatch '\[SR\] Cannot repair member file') { continue }
+        $stamp = Get-CbsTimestamp -Line $line
+        if ($null -ne $stamp -and $stamp -ge $since) {
+            $found += $line
+        }
+    }
+    return $found
+}
+
 function TestSystemFilesRepaired {
     # SFC writes "[SR] Cannot repair member file" to the CBS log (always in English) for files it couldn't fix.
     # Only the latest scan counts: SFC run again after DISM would otherwise fail on the first run's lines.
     $log = Join-Path $env:windir 'Logs\CBS\CBS.log'
     $lines = @(Select-String -LiteralPath $log -Pattern '\[SR\] Beginning Verify and Repair transaction', '\[SR\] Cannot repair member file' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
-    $unrepairable = @(Select-LastScan -Lines $lines | Where-Object { $_ -match '\[SR\] Cannot repair member file' })
-    if (Test-RecentUnrepairable -Lines $unrepairable -Since (Get-Date).AddHours(-3)) {
+    if (@(Select-ScanUnrepairable -Lines $lines -ScanStart $script:SfcScanStart).Count -gt 0) {
         throw 'SFC found system files it could not repair. Run repair.dism-restorehealth first, then SFC again.'
     }
     return $true

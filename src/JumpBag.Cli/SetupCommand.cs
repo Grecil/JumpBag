@@ -91,6 +91,13 @@ internal static class SetupCommand
             return 1;
         }
 
+        // Check before touching user files or client configs, so a refused --service run leaves everything untouched.
+        if (service && ActionCommands.WhyNotElevated([("The folder setup installs the service from", source)]) is { } why)
+        {
+            stderr.WriteLine(why);
+            return 1;
+        }
+
         if (otherAccount)
         {
             failed = !InstallService(source, stdout, stderr);
@@ -378,12 +385,6 @@ internal static class SetupCommand
 
     private static bool InstallService(string source, TextWriter stdout, TextWriter stderr)
     {
-        if (ActionCommands.WhyNotElevated([("The folder setup installs the service from", source)]) is { } why)
-        {
-            stderr.WriteLine(why);
-            return false;
-        }
-
         var root = MachineRoot;
         StopService();
         try

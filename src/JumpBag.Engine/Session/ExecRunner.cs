@@ -339,7 +339,15 @@ public sealed class ExecRunner(Journal journal)
             process.BeginErrorReadLine();
             if (!process.WaitForExit(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds, 1, 24 * 3600))))
             {
-                process.Kill(entireProcessTree: true);
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // it exited just now, or couldn't be stopped
+                }
+
                 ProcessRunner.DrainOutput(process, TimeSpan.FromSeconds(5));
                 Emit("err", $"Stopped after {request.TimeoutSeconds} s (--timeout).");
                 code = -1;

@@ -93,6 +93,7 @@ public static class SessionTools
             text = output.ToString();
         if (text.Length > MaxOutput)
             text = text[..(MaxOutput / 2)] + $"\n... {text.Length - MaxOutput:N0} characters left out ...\n" + text[^(MaxOutput / 2)..];
-        return $"{text.TrimEnd()}\n(exit code {process.ExitCode})";
+        var exit = process.HasExited ? $"(exit code {process.ExitCode})" : "(exit code unknown: it was still running)";
+        return $"{text.TrimEnd()}\n{exit}";
     }
 }
