@@ -1,6 +1,6 @@
 ---
 name: jumpbag
-description: Diagnose, explain and fix this Windows PC with JumpBag's read-only tools and reversible actions - slowness, disk space, boot, crashes and blue screens, drivers and devices, network and Wi-Fi, sound, displays and printers, sleep, battery and power, Windows Update and repair, WSL and developer setup, file sharing and Remote Desktop, accounts, PIN and permissions, everyday settings, the registry, BitLocker, disks, file recovery and event logs. Use whenever the user asks about their PC or Windows, or wants something on it changed or fixed.
+description: Diagnose, explain and fix this Windows PC with JumpBag's read-only tools and reversible actions - slowness, disk space, boot, crashes and blue screens, drivers and devices, network and Wi-Fi, sound, displays and printers, sleep, battery and power, Windows Update and repair, WSL and developer setup, file sharing and Remote Desktop, accounts, PIN and permissions, everyday settings, scheduled tasks, the registry, BitLocker, disks, file recovery and event logs. Use whenever the user asks about their PC or Windows, or wants something on it changed or fixed.
 ---
 
 # JumpBag
@@ -42,6 +42,7 @@ The `jumpbag` MCP server's tools describe this PC, nothing masked: names, addres
 | Partitions, diskpart, USB sticks, extending C: | [disks](playbooks/disks.md) |
 | Deleted or lost files, "my desktop files disappeared", OneDrive folder backup | [file-recovery](playbooks/file-recovery.md) |
 | Copying, backing up and mirroring folders | [robocopy](playbooks/robocopy.md) |
+| Scheduled tasks, cron on Windows, running a script on a schedule or at startup, a task that doesn't run | [tasks](playbooks/tasks.md) |
 | Trying files or tweaks safely in a throwaway Windows | [sandbox](playbooks/sandbox.md) |
 | Saving this PC's setup as a recipe, setting up a new PC from one, checking for drift | [recipes](playbooks/recipes.md) |
 | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck | [sysinternals](playbooks/sysinternals.md) |
