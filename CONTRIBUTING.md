@@ -32,6 +32,10 @@ dotnet run --project src/JumpBag.Cli -- pack validate packs
 Invoke-Pester -Path packs
 ```
 
+- Sandbox action round-trips: `tests/sandbox/Invoke-RoundTrips.ps1` (`-Release <zip>` for release archives)
+- Sandbox setup test: `tests/sandbox/Test-Setup.ps1`
+- Release packaging: `build/Publish-Release.ps1`
+
 ## Pull requests
 
 - One pack or one core change per pull request.
