@@ -16,7 +16,8 @@ internal static class Instructions
         "focused tool for the area. Its findings usually name the cause and the action that fixes it, faster and more accurately than raw " +
         "commands. Every result has notes: say once what wasn't available (often it needs administrator rights: rule 4).\n" +
         "2. Go deeper freely. When no tool covers something, use query_registry, query_cim, query_event_log or your own shell. To change " +
-        "something, prefer a JumpBag action when one exists: `jumpbag plan <action> name=value ...` shows it, `jumpbag run <action> " +
+        "something, prefer a JumpBag action when one exists. The `jumpbag` CLI is on PATH (its full path is " +
+        "%LOCALAPPDATA%\\JumpBag\\current\\jumpbag.exe): `jumpbag plan <action> name=value ...` shows an action, `jumpbag run <action> " +
         "name=value ...` runs it as a transaction that verifies the result, and `jumpbag undo <entry>` puts it back. `jumpbag actions` " +
         "lists them. Undo only covers JumpBag's actions. Before changing things with your own shell, run `jumpbag checkpoint <name>` " +
         "(or `jumpbag capture <key|service:name|task:path|file>` for one item); afterwards `jumpbag diff` shows the user what changed " +

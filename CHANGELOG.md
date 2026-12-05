@@ -14,5 +14,5 @@ First public version.
 - Offline fixers: `jumpbag network fix`, `jumpbag repair fix`, `jumpbag drivers fix`.
 - Dead-man's switch for network and display changes, backed by a SYSTEM task.
 - Background watcher service, and a tray icon that shows findings and ends the admin session.
-- `jumpbag setup` for Claude Code, Claude Desktop, Cursor, VS Code and Codex, and a Claude Code plugin.
+- `jumpbag setup` installs a release in its own versioned folder (with `current` on PATH), starts the tray at sign-in, checks the MCP server answers, and registers it with every AI client it finds: Claude Code (in a terminal or the Claude app's Code tab), the Claude app's chat, Cursor, VS Code and Codex. A copy setup didn't install says when the clients still use another version. `skill/install.ps1` builds a release from source and runs the same setup.
 - `jumpbag snapshot --redact` masks names and addresses for posting output in public; the agent always gets it unmasked.

@@ -128,9 +128,7 @@ public sealed class PathVariableCommand : PSCmdlet
         }
 
         using var key = PathVariable.Open(Scope, writable: true) ?? throw new InvalidOperationException($"The {Scope} environment key doesn't exist.");
-        var kind = key.GetValueNames().Contains("Path", StringComparer.OrdinalIgnoreCase) ? key.GetValueKind("Path") : RegistryValueKind.ExpandString;
-        if (kind is not (RegistryValueKind.String or RegistryValueKind.ExpandString))
-            kind = RegistryValueKind.ExpandString;
+        var kind = Kind(key);
 
         if (Operation == "Restore")
         {
@@ -151,6 +149,33 @@ public sealed class PathVariableCommand : PSCmdlet
         }
 
         Broadcast();
+    }
+
+    /// <summary>
+    /// For jumpbag setup: puts a folder at the end of the user's PATH, or takes it off, unless it's so already.
+    /// Returns whether PATH changed.
+    /// </summary>
+    public static bool SetUserEntry(string folder, bool present)
+    {
+        var raw = PathVariable.Raw("user");
+        var target = PathVariable.Normalize(folder);
+        if (PathVariable.Split(raw).Any(e => PathVariable.Normalize(e) == target) == present)
+            return false;
+
+        var updated = Edit("user", present ? "Add" : "Remove", raw, folder, "end");
+        if (updated.Length > 32767)
+            throw new InvalidOperationException("PATH would be longer than Windows allows (32,767 characters).");
+        using var key = PathVariable.Open("user", writable: true) ?? throw new InvalidOperationException("The user environment key doesn't exist.");
+        key.SetValue("Path", updated, Kind(key));
+        Broadcast();
+        return true;
+    }
+
+    /// <summary>The stored type of PATH, kept on write: %variables% in it stay variables.</summary>
+    private static RegistryValueKind Kind(RegistryKey key)
+    {
+        var kind = key.GetValueNames().Contains("Path", StringComparer.OrdinalIgnoreCase) ? key.GetValueKind("Path") : RegistryValueKind.ExpandString;
+        return kind is RegistryValueKind.String or RegistryValueKind.ExpandString ? kind : RegistryValueKind.ExpandString;
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

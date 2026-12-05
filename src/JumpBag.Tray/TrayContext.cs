@@ -100,7 +100,7 @@ internal sealed class TrayContext : ApplicationContext
         var markAll = menu.Items.Add("Mark all as seen", null, (_, _) => MarkSeen(findings.Select(f => f.Key)));
         markAll.Enabled = unseen.Count > 0;
         if (!WatcherScan.ServiceInstalled())
-            menu.Items.Add(new ToolStripMenuItem("The watcher service isn't installed (install.ps1 -Service)") { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem("The watcher service isn't installed (jumpbag setup --service, elevated)") { Enabled = false });
 
         // The administrator session, while one is open: who has it, and how long is left.
         if (OpenSession() is { } session)
@@ -146,12 +146,8 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>Ends it through the installed CLI, as `jumpbag session end` would.</summary>
     private static void EndSession()
     {
-        var cli = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, "jumpbag.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "cli", "jumpbag.exe"),
-        }.FirstOrDefault(File.Exists);
-        if (cli is null)
+        var cli = JumpBag.Core.Setup.InstallLayout.BesideOrInstalled("jumpbag.exe");
+        if (!File.Exists(cli))
             return;
         using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(cli, "session end") { UseShellExecute = false, CreateNoWindow = true });
         process?.WaitForExit(10_000);

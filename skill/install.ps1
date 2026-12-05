@@ -1,271 +1,69 @@
 <#
 .SYNOPSIS
-    Installs JumpBag for Claude Code.
+    Installs JumpBag from this checkout: builds a release, then runs its jumpbag setup.
 
 .DESCRIPTION
-    1. Publishes the read-only MCP server (jumpbag-mcp.exe) to its own versioned folder,
-       <InstallDir>\mcp\<date-time>, and registers it with Claude Code as the user-scoped MCP
-       server "jumpbag". A server that is already running keeps working from its old folder until
-       its session ends, so installing never needs to stop it. Old folders no server runs from
-       are removed.
-    2. Publishes the CLI (jumpbag.exe) to <InstallDir>\cli and copies the packs to <InstallDir>\packs.
-    3. Copies every skill folder to ~/.claude/skills.
+    Builds the release for this PC's architecture with build\Publish-Release.ps1 (into artifacts\install), then runs
+    "jumpbag setup" from it, which installs it exactly as a downloaded release installs: its own folder under
+    %LOCALAPPDATA%\JumpBag\versions, with current pointing to it and on PATH; the tray icon at sign-in; and the MCP
+    server registered with every AI client found here (Claude Code in a terminal or the Claude app's Code tab, the
+    Claude app's chat, Cursor, VS Code, Codex), with the skill for Claude Code. Run it again to update: a client still running the old server keeps it until it restarts.
 
-    Needs the .NET 10 SDK and Claude Code. Uses "claude" from PATH, or the copy bundled with the
-    Claude desktop app. Run it again to update; it only ever replaces its own earlier install.
-    -SkipMcp leaves the MCP server alone.
+    Needs the .NET 10 SDK. Run it from a normal terminal: one inside an app such as Claude's keeps a private copy of
+    AppData, so setup stops there.
 
-    -Service also installs (or updates) the JumpBag watcher service, which turns event log events into explained
-    findings as they happen. It runs as LocalSystem from Program Files, with the packs its rules come from.
-    Needs an elevated prompt. -RemoveService stops and removes it, with its program folder and findings.
+.PARAMETER Clients
+    Register only these: claude-code, claude-desktop, cursor, vscode, codex.
 
-    This script is for development builds. Releases install with "jumpbag setup" from the unzipped release.
-    Run it from a normal terminal: in a packaged app's terminal (the Claude desktop app's), new AppData
-    folders and the HKCU Run value would stay private to that app, so it stops there.
+.PARAMETER Service
+    Also install (or update) the watcher service. Needs an elevated prompt.
 
-    -Tray also installs the watcher's tray icon for the current user (<InstallDir>\tray) and starts it
-    at sign-in (HKCU Run). It only reads the service's findings. -RemoveTray removes both.
+.PARAMETER Remove
+    Run jumpbag setup --remove instead, with the installed copy (nothing is built).
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service
 #>
 param(
-    [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'JumpBag'),
-    [string] $Claude,
-    [switch] $SkipMcp,
     [switch] $Service,
-    [switch] $RemoveService,
-    [switch] $Tray,
-    [switch] $RemoveTray
+    [switch] $Remove,
+    [Parameter(ValueFromRemainingArguments = $true)] [string[]] $Clients
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$mcpRoot = Join-Path $InstallDir 'mcp'
-$bin = Join-Path $mcpRoot (Get-Date -Format 'yyyyMMdd-HHmmss')
-$cli = Join-Path $InstallDir 'cli'
-$packs = Join-Path $InstallDir 'packs'
-$exe = Join-Path $bin 'jumpbag-mcp.exe'
 
-# Windows PowerShell 5.1 turns a native program's stderr into a fatal error under 'Stop',
-# so native commands run with 'Continue' and are judged by their exit code alone.
-function Invoke-Native([scriptblock] $Command) {
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        & $Command 2>&1 | ForEach-Object { "$_" }
-    }
-    finally {
-        $ErrorActionPreference = $previous
-    }
+# Setup refuses inside a packaged app's terminal; say so before the build, not after it.
+$probe = Join-Path $env:LOCALAPPDATA ('jumpbag-install-probe-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $probe | Out-Null
+try {
+    $private = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName ('LocalCache\Local\' + (Split-Path $probe -Leaf))) }
+}
+finally {
+    Remove-Item -LiteralPath $probe -Force
+}
+if ($private) {
+    throw 'This terminal runs inside an app that keeps its own copy of AppData, so the install would be visible only to that app. Run it from a normal terminal (Windows Terminal or PowerShell from the Start menu). Nothing was changed.'
 }
 
-# ----- Not from inside a packaged app (the Claude desktop app) -----
-# Programs a packaged app starts see a private copy of AppData: a folder they create there, and the HKCU
-# Run value, exist only for that app. Installed from there, the CLI, the journal and the tray's start at
-# sign-in would be invisible to a normal terminal and to Windows, so the install stops and says why.
+$setup = @($Clients | Where-Object { $_ })
+if ($Remove) { $setup = @('--remove') + $setup }
+if ($Service) { $setup += '--service' }
 
-function Get-PrivateAppData {
-    # The private copy of %LOCALAPPDATA% this process writes to, or $null when writes are real.
-    $probe = 'jumpbag-install-probe-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-    $path = Join-Path $env:LOCALAPPDATA $probe
-    New-Item -ItemType Directory -Path $path | Out-Null
-    try {
-        $found = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -ErrorAction SilentlyContinue |
-            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "LocalCache\Local\$probe") } | Select-Object -First 1
-        if ($found) { return Join-Path $found.FullName 'LocalCache\Local' }
-        return $null
-    }
-    finally {
-        Remove-Item -LiteralPath $path -Force
-    }
+$installed = Join-Path $env:LOCALAPPDATA 'JumpBag\current\jumpbag.exe'
+if ($Remove -and (Test-Path $installed)) {
+    $exe = $installed
+}
+else {
+    $runtime = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
+    $out = Join-Path $repo 'artifacts\install'
+    & (Join-Path $repo 'build\Publish-Release.ps1') -Runtime $runtime -Out $out -Build
+    $exe = Get-ChildItem -LiteralPath $out -Filter jumpbag.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
 }
 
-function New-RealFolder([string] $Path) {
-    New-Item -ItemType Directory -Force -Path $Path | Out-Null
-}
-
-if ($privateCopy = Get-PrivateAppData) {
-    throw "This terminal runs inside an app that keeps its own copy of AppData ($privateCopy), so what the install writes there would be visible only to that app. Run it from a normal terminal (Windows Terminal or PowerShell from the Start menu). Nothing was changed."
-}
-
-function Find-Claude {
-    $onPath = Get-Command claude -ErrorAction SilentlyContinue
-    if ($onPath) { return $onPath.Source }
-
-    # The Claude desktop app bundles the CLI under %LOCALAPPDATA%\Claude-Data\<account>\claude-code\<version>\.
-    Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Claude-Data') -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'claude-code') -Directory -ErrorAction SilentlyContinue } |
-        Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending |
-        ForEach-Object { Get-ChildItem $_.FullName -Recurse -Filter claude.exe -ErrorAction SilentlyContinue } |
-        Select-Object -First 1 -ExpandProperty FullName
-}
-
-if (-not $SkipMcp) {
-    if (-not $Claude) { $Claude = Find-Claude }
-    if (-not $Claude -or -not (Test-Path $Claude)) {
-        throw 'Claude Code was not found. Install it, or pass its path with -Claude.'
-    }
-    Write-Host "Using Claude Code at $Claude"
-
-    # Refuse to replace an unrelated server that happens to be called "jumpbag"; ours lives under $InstallDir.
-    $existing = Invoke-Native { & $Claude mcp get jumpbag } | Out-String
-    $alreadyInstalled = $LASTEXITCODE -eq 0
-    if ($alreadyInstalled -and $existing -notlike "*$InstallDir\*jumpbag-mcp.exe*") {
-        throw "A different MCP server named 'jumpbag' is already registered. Remove or rename it first:`n$existing"
-    }
-
-    Write-Host "Publishing the MCP server to $bin"
-    New-RealFolder $mcpRoot
-    New-RealFolder $bin
-    Invoke-Native { dotnet publish (Join-Path $repo 'src\JumpBag.Mcp') --configuration Release --output $bin --nologo } | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the MCP server failed.' }
-
-    Write-Host 'Registering the MCP server with Claude Code'
-    if ($alreadyInstalled) {
-        Invoke-Native { & $Claude mcp remove jumpbag --scope user } | Out-Null
-    }
-    Invoke-Native { & $Claude mcp add --scope user jumpbag -- $exe } | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'claude mcp add failed.' }
-
-    # Remove earlier server folders, except ones a running session still uses (removed on a later install).
-    $running = @(Get-Process jumpbag-mcp -ErrorAction SilentlyContinue | ForEach-Object { $_.Path } | Where-Object { $_ })
-    $old = @(Get-ChildItem -Path $mcpRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $bin }) +
-        @(Get-Item -Path (Join-Path $InstallDir 'bin') -ErrorAction SilentlyContinue)
-    foreach ($folder in $old) {
-        $inUse = $running | Where-Object { $_.StartsWith($folder.FullName + '\', [StringComparison]::OrdinalIgnoreCase) }
-        if ($inUse) {
-            Write-Host "Keeping $($folder.FullName): a running session still uses it."
-        }
-        else {
-            Remove-Item -LiteralPath $folder.FullName -Recurse -Force
-            Write-Host "Removed old server folder $($folder.FullName)"
-        }
-    }
-}
-
-Write-Host "Publishing the CLI to $cli"
-New-RealFolder $cli
-Invoke-Native { dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --output $cli --nologo } | Write-Host
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the CLI failed.' }
-
-# The folder is emptied rather than replaced, so it stays the real one (see New-RealFolder).
-Write-Host "Copying packs to $packs"
-if (Test-Path $packs) { Get-ChildItem -LiteralPath $packs -Force | Remove-Item -Recurse -Force }
-New-RealFolder $packs
-Copy-Item -Path (Join-Path $repo 'packs\*') -Destination $packs -Recurse
-
-$skills = Join-Path $env:USERPROFILE '.claude\skills'
-Write-Host "Copying skills to $skills"
-New-Item -ItemType Directory -Force -Path $skills | Out-Null
-foreach ($skill in Get-ChildItem -Path $PSScriptRoot -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'SKILL.md') }) {
-    $target = Join-Path $skills $skill.Name
-    # A skill folder is JumpBag's only when it holds the marker file that ships with it.
-    if ((Test-Path $target) -and -not (Test-Path (Join-Path $target '.jumpbag-skill'))) {
-        throw "$target is someone else's skill (no .jumpbag-skill marker), so it wasn't replaced. Rename that folder and run this again."
-    }
-    if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }
-    Copy-Item -Path $skill.FullName -Destination $skills -Recurse
-}
-
-$serviceName = 'JumpBag'
-$serviceRoot = Join-Path $env:ProgramFiles 'JumpBag'
-$serviceFindings = Join-Path $env:ProgramData 'JumpBag\watcher'
-
-function Test-Elevated {
-    $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-function Assert-Elevated {
-    if (-not (Test-Elevated)) {
-        throw 'The watcher service (in Program Files) needs an elevated (administrator) prompt.'
-    }
-}
-
-# The service runs as LocalSystem from Program Files and reads its rules from the packs beside it. Files keep the
-# owner of whatever process wrote them (a reused build server can run without admin rights), so the folder is given
-# to Administrators and reset to inherit Program Files' permissions, like any installed program.
-function Protect-ServiceFolder {
-    Invoke-Native { icacls.exe $serviceRoot /setowner '*S-1-5-32-544' /T /C /Q } | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Couldn't give $serviceRoot to Administrators." }
-    Invoke-Native { icacls.exe $serviceRoot /reset /T /C /Q } | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Couldn't reset the permissions of $serviceRoot." }
-}
-
-function Stop-Watcher {
-    $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-    if ($existing -and $existing.Status -ne 'Stopped') {
-        Stop-Service -Name $serviceName -Force
-        $existing.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
-    }
-    return $existing
-}
-
-if ($RemoveService) {
-    Assert-Elevated
-    if (Stop-Watcher) {
-        Invoke-Native { sc.exe delete $serviceName } | Write-Host
-    }
-    foreach ($folder in @($serviceRoot, $serviceFindings)) {
-        if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
-    }
-    Write-Host 'Removed the watcher service, its packs and its findings.'
-}
-elseif ($Service) {
-    Assert-Elevated
-    $existing = Stop-Watcher
-    $servicePacks = Join-Path $serviceRoot 'packs'
-    Write-Host "Copying packs to $servicePacks"
-    if (Test-Path $servicePacks) { Remove-Item -LiteralPath $servicePacks -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $serviceRoot | Out-Null
-    Copy-Item -Path (Join-Path $repo 'packs') -Destination $servicePacks -Recurse
-    $serviceBin = Join-Path $serviceRoot 'service'
-    Write-Host "Publishing the watcher service to $serviceBin"
-    Invoke-Native { dotnet publish (Join-Path $repo 'src\JumpBag.Service') --configuration Release --output $serviceBin --nologo --disable-build-servers } | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the service failed.' }
-
-    if (-not $existing) {
-        $binPath = '"' + (Join-Path $serviceBin 'jumpbag-service.exe') + '"'
-        Invoke-Native { sc.exe create $serviceName binPath= $binPath start= delayed-auto DisplayName= 'JumpBag' } | Write-Host
-        if ($LASTEXITCODE -ne 0) { throw 'Creating the watcher service failed.' }
-        Invoke-Native { sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000// } | Out-Null
-    }
-    Invoke-Native { sc.exe description $serviceName 'JumpBag: turns event log events into explained findings as they happen. It only reads, and writes its findings.' } | Out-Null
-
-    Protect-ServiceFolder
-    Start-Service -Name $serviceName
-    Write-Host "The JumpBag watcher service is running. Findings: $serviceFindings (jumpbag findings shows them)."
-}
-
-$trayDir = Join-Path $InstallDir 'tray'
-$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$trayValue = 'JumpBagTray'
-
-function Stop-Tray {
-    Get-Process -Name 'jumpbag-tray' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$trayDir*" } | Stop-Process -Force
-}
-
-function Set-TrayAutostart([string] $TrayExe) {
-    Remove-ItemProperty -Path $runKey -Name $trayValue -ErrorAction SilentlyContinue
-    if ($TrayExe) {
-        Set-ItemProperty -Path $runKey -Name $trayValue -Value ('"' + $TrayExe + '"')
-    }
-}
-
-if ($RemoveTray) {
-    Stop-Tray
-    Set-TrayAutostart $null
-    if (Test-Path $trayDir) { Remove-Item -LiteralPath $trayDir -Recurse -Force }
-    Write-Host 'Removed the tray icon and its start at sign-in.'
-}
-elseif ($Tray) {
-    Stop-Tray
-    Write-Host "Publishing the tray icon to $trayDir"
-    New-RealFolder $trayDir
-    Invoke-Native { dotnet publish (Join-Path $repo 'src\JumpBag.Tray') --configuration Release --output $trayDir --nologo } | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the tray app failed.' }
-    $trayExe = Join-Path $trayDir 'jumpbag-tray.exe'
-    Set-TrayAutostart $trayExe
-    Start-Process -FilePath $trayExe
-    Write-Host 'The tray icon is running and starts at sign-in. Windows may tuck it under the ^ next to the clock.'
-}
-
-Write-Host "Done. The CLI is $cli\jumpbag.exe. Start a new Claude Code session to pick up the changes."
+& $exe setup @setup
+exit $LASTEXITCODE

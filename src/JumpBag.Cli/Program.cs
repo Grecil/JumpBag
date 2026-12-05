@@ -11,6 +11,10 @@ internal static class Cli
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
+        // A copy setup didn't install (winget's, after winget upgrade) says when the clients still use another version.
+        if (args is not ["setup", ..] && JumpBag.Core.Setup.InstallLayout.UpgradeNote(Version) is { } note)
+            stderr.WriteLine(note);
+
         // With a session open, commands that need administrator rights to see or change everything go through it:
         // the same command, run by the broker with its rights, in this folder.
         if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
@@ -520,7 +524,7 @@ internal static class Cli
 
     private static void PrintHelp(TextWriter writer)
     {
-        writer.WriteLine($"agent {Version}");
+        writer.WriteLine($"JumpBag {Version}");
         writer.WriteLine();
         writer.WriteLine("Usage:");
         writer.WriteLine("  jumpbag registry <key> [--value N] [--depth 0-5] [--32]  Read a registry key. Read-only.");
@@ -530,7 +534,7 @@ internal static class Cli
         writer.WriteLine("      --only <sections>             Comma-separated: " + string.Join(",", Snapshot.Sections));
         writer.WriteLine("      --out <file>                  Write to a file instead of the console.");
         writer.WriteLine("      --disk-budget <seconds>       Time limit for the disk scan (default 25).");
-        writer.WriteLine("      --redact                      Mask user and computer names, emails and this PC's addresses, for posting in public.");
+        writer.WriteLine("      --redact                      Mask names, emails, serial numbers, network names and addresses, for posting in public.");
         writer.WriteLine("  jumpbag network fix                 Find what breaks the network and fix it, step by step.");
         writer.WriteLine("                                    Works offline; asks before every change.");
         writer.WriteLine("  jumpbag repair fix                  Restart, DISM, SFC and Windows Update problems, fixed in order, step by step.");
@@ -615,8 +619,9 @@ internal static class Cli
         writer.WriteLine("                                    terminal). Hazards need --yes; nothing runs during a safety stop. Journaled.");
         writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the pack checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
-        writer.WriteLine("  jumpbag setup <client>... [--service]  Install this release and register it with claude-code, claude-desktop,");
-        writer.WriteLine("                                    cursor, vscode or codex (or all); --remove undoes it.");
+        writer.WriteLine("  jumpbag setup [<client>...] [--service]  Install this release, put it on PATH, start the tray at sign-in and");
+        writer.WriteLine("                                    register it with every AI client here (or those named: claude-code,");
+        writer.WriteLine("                                    claude-desktop, cursor, vscode, codex); --remove undoes it.");
         writer.WriteLine("  jumpbag version                     Show the version.");
         writer.WriteLine("  jumpbag help                        Show this help.");
     }

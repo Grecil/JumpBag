@@ -342,9 +342,7 @@ public static partial class BootTrial
     private static void RegisterSettleTask(string journal)
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("This program's path isn't known.");
-        string? dll = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-            ? System.Reflection.Assembly.GetEntryAssembly()?.Location
-            : null;
+        var dll = ProcessRunner.HostedDll(exe);
         var xml = Path.Combine(Path.GetTempPath(), $"jumpbag-boot-trial-{System.Guid.NewGuid():N}.xml");
         try
         {

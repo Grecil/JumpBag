@@ -79,6 +79,62 @@ public sealed class InstallLayoutTests : IDisposable
         new DirectoryInfo(link).Delete();
     }
 
+    // A running program holds its file open, so it can't be opened exclusively; that marks its folder as in use,
+    // however the program was started (through current or not).
+    [Fact]
+    public void AnEarlierVersionStaysWhileAProgramRunsFromIt()
+    {
+        var running = Directory.CreateDirectory(Path.Combine(root, "versions", "0.1.0-1")).FullName;
+        var idle = Directory.CreateDirectory(Path.Combine(root, "versions", "0.1.0-2")).FullName;
+        File.WriteAllText(Path.Combine(running, "jumpbag-mcp.exe"), "one");
+        File.WriteAllText(Path.Combine(idle, "jumpbag-mcp.exe"), "two");
+        Directory.CreateDirectory(Path.Combine(idle, "packs"));
+
+        List<string> kept;
+        using (File.Open(Path.Combine(running, "jumpbag-mcp.exe"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            kept = InstallLayout.RemoveUnused([running, idle, Path.Combine(root, "never-made")]);
+
+        Assert.Equal([running], kept);
+        Assert.True(File.Exists(Path.Combine(running, "jumpbag-mcp.exe")));
+        Assert.False(Directory.Exists(idle));
+    }
+
+    // The old install's mcp folder held the old current junction: removing the folder removes the junction only.
+    [Fact]
+    public void RemovingAnOldFolderLeavesWhatAJunctionInItPointsTo()
+    {
+        var target = Directory.CreateDirectory(Path.Combine(root, "versions", "0.2.0-1")).FullName;
+        File.WriteAllText(Path.Combine(target, "jumpbag-mcp.exe"), "new");
+        var old = Directory.CreateDirectory(Path.Combine(root, "mcp")).FullName;
+        InstallLayout.PointJunction(Path.Combine(old, "current"), target);
+
+        Assert.Empty(InstallLayout.RemoveUnused([old]));
+        Assert.False(Directory.Exists(old));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(target, "jumpbag-mcp.exe")));
+    }
+
+    [Fact]
+    public void ACopySetupDidNotInstallSaysWhenTheClientsUseAnotherVersion()
+    {
+        var userRoot = Path.Combine(root, "JumpBag");
+        var download = Directory.CreateDirectory(Path.Combine(root, "Downloads", "jumpbag")).FullName;
+        File.WriteAllText(Path.Combine(download, "jumpbag-mcp.exe"), "x");
+        var installedExe = Path.Combine(userRoot, "current", "jumpbag.exe");
+
+        string? Note(string self, string version, string? installed) =>
+            InstallLayout.UpgradeNote(self, version, userRoot, exe => exe == installedExe ? installed : throw new InvalidOperationException(exe));
+
+        Assert.Contains("isn't set up yet", Note(download, "0.2.0+abc", null));
+        Assert.Null(Note(download, "0.2.0+abc", "0.2.0+abc"));
+        Assert.Equal("This is JumpBag 0.2.0, but setup installed 0.1.0, which your AI clients use: run 'jumpbag setup' to update them.",
+            Note(download, "0.2.0+1234567890abcdef", "0.1.0+fedcba0987654321"));
+        Assert.Contains("This is JumpBag 0.2.0+1234567, but setup installed 0.2.0+fedcba0", Note(download, "0.2.0+1234567890abcdef", "0.2.0+fedcba0987654321"));
+
+        // The installed copy itself, and a development build (no MCP server beside it), say nothing.
+        Assert.Null(Note(Path.Combine(userRoot, "versions", "0.1.0-1"), "0.2.0", "0.1.0"));
+        Assert.Null(Note(Directory.CreateDirectory(Path.Combine(root, "bin")).FullName, "0.2.0", null));
+    }
+
     [Fact]
     public void TheFirstBackupIsKept()
     {

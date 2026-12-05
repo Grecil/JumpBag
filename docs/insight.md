@@ -98,19 +98,15 @@ To include them, the agent opens a session (`jumpbag session start`, or the `sta
 - Nothing is masked or left out: user and computer names, email addresses, serial numbers, MAC and Bluetooth addresses, Wi-Fi names, environment variables and process command lines come back as they are. Everything the tools return goes to the model client that called them.
 - `jumpbag snapshot --redact` masks user and computer names, emails and this PC's addresses, for output you want to post in public.
 
-## Install for Claude Code
+## Install
 
-Needs the .NET 10 SDK and Claude Code: either the `claude` CLI on PATH, or the Claude desktop app, which bundles it. The script finds either, or takes `-Claude <path>`.
+From a release, `jumpbag setup`; from source, `./skill/install.ps1` (needs the .NET 10 SDK), which builds a release and runs the same setup. For Claude Code, setup uses the `claude` CLI on PATH, or the copy the Claude desktop app bundles.
 
-```powershell
-./skill/install.ps1
-```
-
-The script publishes `jumpbag-mcp.exe` to its own versioned folder, `%LOCALAPPDATA%\JumpBag\mcp\<date-time>`, registers it as the user-scoped MCP server `jumpbag`, publishes the CLI to `%LOCALAPPDATA%\JumpBag\cli`, copies the packs, and copies every skill to `~\.claude\skills`. Running it again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `jumpbag`.
+Setup copies the whole release (CLI, MCP server, tray, packs and skill) to its own folder, `%LOCALAPPDATA%\JumpBag\versions\<version>-<date-time>`, and points the junction `%LOCALAPPDATA%\JumpBag\current` to it. `current` goes on your PATH, the tray starts from it at sign-in, and every client is registered with `current\jumpbag-mcp.exe` (Claude Code as the user-scoped MCP server `jumpbag`, with the skill in `~\.claude\skills`). Before registering, setup starts the server once and checks it answers, so a server Windows won't run shows up here rather than as a client with no tools. Running setup again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `jumpbag`.
 
 Then start a new Claude Code session and ask "explain my PC", "where did my disk space go" or "what slows my boot".
 
-To uninstall: `claude mcp remove jumpbag -s user`, then delete `%LOCALAPPDATA%\JumpBag` and `~\.claude\skills\jumpbag`.
+To uninstall: `jumpbag setup --remove` unregisters every client and takes JumpBag off PATH and sign-in; then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag` (the rest is your journal and checkpoints).
 
 ## Snapshot from the command line
 

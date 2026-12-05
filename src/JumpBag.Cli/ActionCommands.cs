@@ -63,11 +63,7 @@ internal static class ActionCommands
                 : null,
         });
 
-    /// <summary>Under the dotnet host (dotnet run, dotnet jumpbag.dll), the program the host must be given; null for jumpbag.exe.</summary>
-    private static string? HostedDll(string exe) =>
-        Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-            ? System.Reflection.Assembly.GetEntryAssembly()?.Location is { Length: > 0 } dll ? dll : null
-            : null;
+    private static string? HostedDll(string exe) => JumpBag.Core.ProcessRunner.HostedDll(exe);
 
     /// <summary>
     /// Why this elevated run would hand administrator rights to another account, or null: its program, packs or
@@ -112,9 +108,8 @@ internal static class ActionCommands
         if (File.Exists(Path.Combine(cwd, "JumpBag.slnx")) && Directory.Exists(Path.Combine(cwd, "packs")))
             return Path.Combine(cwd, "packs");
 
-        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "packs");
-        var besideExe = Path.Combine(AppContext.BaseDirectory, "packs");
-        return Directory.Exists(installed) || !Directory.Exists(besideExe) ? installed : besideExe;
+        // A release's own packs, so a copy never runs another version's scripts.
+        return JumpBag.Core.Setup.InstallLayout.BesideOrInstalled("packs");
     }
 
     private static int ListActions(ActionCatalog catalog, TextWriter stdout)

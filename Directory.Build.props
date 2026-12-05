@@ -11,6 +11,10 @@
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- The single-file checks a release publish runs, on every build too, so CI catches what would break the release. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'JumpBag.Core.Tests'">
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
   <!-- Release zips (build/Publish-Release.ps1) leave out the commands that change Windows for testing. -->
   <PropertyGroup Condition="'$(JumpBagRelease)' == 'true'">
     <DefineConstants>$(DefineConstants);JUMPBAG_RELEASE</DefineConstants>

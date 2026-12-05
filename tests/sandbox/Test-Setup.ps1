@@ -1,15 +1,21 @@
 <#
 .SYNOPSIS
-    Tests jumpbag setup from a release in Windows Sandbox: install, register with clients, the service, and removal.
+    Tests jumpbag setup from a release in Windows Sandbox: install, register with clients, the service, an upgrade,
+    and removal.
 
 .DESCRIPTION
-    The Sandbox has no MCP clients, so the script creates the settings folders VS Code, Cursor and Codex use
-    (setup only writes to clients whose folder exists), then runs, from the release folder:
-      jumpbag setup vscode cursor codex --service
-    and checks each settings file names the installed server, the CLI and packs are installed, the service runs,
-    and a plan from a non-elevated process asks for an elevated terminal. Then
-      jumpbag setup --remove vscode cursor codex --service
-    and checks the registrations, the service and the program folder are gone. Results go to results\setup.txt.
+    The Sandbox has no MCP clients, so the script creates the settings folders VS Code, Cursor and Codex use (setup
+    registers every client whose folder exists when none is named), and plants an install in the layout setup used
+    before versions\ and current (cli, packs, mcp, tray, and the tray's Run value). Then, from the unzipped release:
+      jumpbag setup --service
+    and checks: the release is in versions\ with current pointing to it, current is on PATH, the old folders are
+    gone, the tray runs and starts at sign-in, each settings file names current\jumpbag-mcp.exe, the service runs,
+    the MCP server lists its tools, and a plan from a non-elevated process asks for an elevated terminal. Before
+    setup, the release's own jumpbag.exe says setup hasn't run. A second setup (an upgrade) leaves one version
+    folder. Then
+      jumpbag setup --remove --service
+    and checks the registrations, PATH, the tray, the service and the program folder are gone. Results go to
+    results\setup.txt.
 
 .PARAMETER Release
     The release zip or unzipped folder (win-x64).
@@ -43,6 +49,8 @@ $ErrorActionPreference = 'Continue'
 $out = 'C:\test\results\setup.txt'
 function Log([string] $Text) { $Text | Out-File $out -Append -Encoding utf8 }
 function Check([string] $Name, [bool] $Ok) { Log ("{0}  {1}" -f $(if ($Ok) { 'PASS' } else { 'FAIL' }), $Name) }
+function UserPath { (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+function RunValue { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).JumpBagTray }
 'started' | Out-File 'C:\test\results\started.txt' -Encoding ascii
 APPCONTROL
 Start-Sleep -Seconds 5
@@ -51,6 +59,8 @@ Start-Sleep -Seconds 5
 $release = 'C:\Users\WDAGUtilityAccount\Downloads\jumpbag'
 Copy-Item -Path 'C:\test\release' -Destination $release -Recurse
 $exe = Join-Path $release 'jumpbag.exe'
+$root = Join-Path $env:LOCALAPPDATA 'JumpBag'
+$current = Join-Path $root 'current'
 
 $files = @{
     vscode = Join-Path $env:APPDATA 'Code\User\mcp.json'
@@ -61,14 +71,35 @@ foreach ($f in $files.Values) { New-Item -ItemType Directory -Force -Path (Split
 # An existing Cursor file with another server, which setup must keep.
 '{ "mcpServers": { "other": { "command": "other.exe" } } }' | Out-File $files.cursor -Encoding ascii
 
-Log '== jumpbag setup vscode cursor codex --service'
-& $exe setup vscode cursor codex --service *>&1 | ForEach-Object { Log "   $_" }
+# An install in the layout before versions\ and current, which setup replaces.
+foreach ($old in 'cli', 'packs\network', 'mcp\20261126-181810', 'tray') { New-Item -ItemType Directory -Force -Path (Join-Path $root $old) | Out-Null }
+'old' | Out-File (Join-Path $root 'cli\jumpbag.exe')
+'old' | Out-File (Join-Path $root 'mcp\20261126-181810\jumpbag-mcp.exe')
+'old' | Out-File (Join-Path $root 'tray\jumpbag-tray.exe')
+& cmd.exe /c mklink /J (Join-Path $root 'mcp\current') (Join-Path $root 'mcp\20261126-181810') | Out-Null
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name JumpBagTray -Value ('"' + (Join-Path $root 'tray\jumpbag-tray.exe') + '"')
+
+Log '== jumpbag version, before setup'
+$note = & $exe version 2>&1 | Out-String
+Log "   $note"
+Check 'a copy setup did not install says setup has not run' ($note -match "isn't set up yet")
+
+Log '== jumpbag setup --service'
+& $exe setup --service *>&1 | ForEach-Object { Log "   $_" }
 Check 'setup exit code 0' ($LASTEXITCODE -eq 0)
 
-$server = Join-Path $env:LOCALAPPDATA 'JumpBag\mcp\current\jumpbag-mcp.exe'
-Check "server installed ($server)" (Test-Path $server)
-Check 'user CLI installed' (Test-Path (Join-Path $env:LOCALAPPDATA 'JumpBag\cli\jumpbag.exe'))
-Check 'user packs installed' (Test-Path (Join-Path $env:LOCALAPPDATA 'JumpBag\packs\network\pack.yaml'))
+$versions = @(Get-ChildItem (Join-Path $root 'versions') -Directory -ErrorAction SilentlyContinue)
+$target = (Get-Item $current -ErrorAction SilentlyContinue).Target
+Check "one version installed ($($versions.Name -join ', '))" ($versions.Count -eq 1)
+Check "current points to it ($target)" ($versions.Count -eq 1 -and "$target".TrimEnd('\') -eq $versions[0].FullName)
+Check 'CLI, packs and skill in current' ((Test-Path "$current\jumpbag.exe") -and (Test-Path "$current\packs\network\pack.yaml") -and (Test-Path "$current\skill\jumpbag\SKILL.md"))
+Check 'current is on the user PATH' ((UserPath) -split ';' -contains $current)
+foreach ($old in 'cli', 'packs', 'mcp', 'tray') { Check "old folder $old removed" (-not (Test-Path (Join-Path $root $old))) }
+Check "the tray starts at sign-in from current ($(RunValue))" ((RunValue) -eq ('"' + "$current\jumpbag-tray.exe" + '"'))
+Start-Sleep -Seconds 5
+Check 'the tray is running' ([bool] (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))
+
+$server = "$current\jumpbag-mcp.exe"
 $vscode = Get-Content $files.vscode -Raw | ConvertFrom-Json
 Check 'VS Code names the server' ($vscode.servers.jumpbag.command -eq $server -and $vscode.servers.jumpbag.type -eq 'stdio')
 $cursor = Get-Content $files.cursor -Raw | ConvertFrom-Json
@@ -81,7 +112,6 @@ Check 'Codex names the server' ($codex -match [regex]::Escape("command = '$serve
 $service = Get-Service JumpBag -ErrorAction SilentlyContinue
 Check "service running ($($service.Status))" ($service.Status -eq 'Running')
 Check 'service packs installed' (Test-Path (Join-Path $env:ProgramFiles 'JumpBag\packs\network\pack.yaml'))
-Check 'no machine CLI any more' (-not (Test-Path (Join-Path $env:ProgramFiles 'JumpBag\cli')))
 $owner = (Get-Acl (Join-Path $env:ProgramFiles 'JumpBag\service\jumpbag-service.exe')).Owner
 Check "service files owned by Administrators ($owner)" ($owner -like '*Administrators')
 
@@ -94,25 +124,41 @@ $p = [Diagnostics.Process]::Start($psi)
 $p.StandardInput.WriteLine($init); $p.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}'); $p.StandardInput.WriteLine($list); $p.StandardInput.Flush()
 $lines = @(); $deadline = (Get-Date).AddSeconds(30)
 while ($lines.Count -lt 2 -and (Get-Date) -lt $deadline) { $line = $p.StandardOutput.ReadLine(); if ($line) { $lines += $line } }
-$p.Kill()
+$p.Kill(); $p.WaitForExit(5000) | Out-Null
 $tools = if ($lines.Count -ge 2) { (($lines[1] | ConvertFrom-Json).result.tools).Count } else { 0 }
 Check "MCP server lists its tools ($tools)" ($tools -ge 35)
 
 # A plan from a non-elevated process says admin actions need an elevated terminal.
 $planOut = 'C:\test\results\plan.txt'
-& runas.exe /trustlevel:0x20000 "cmd /c `"$env:LOCALAPPDATA\JumpBag\cli\jumpbag.exe`" plan repair.sfc > `"$planOut`" 2>&1"
+& runas.exe /trustlevel:0x20000 "cmd /c `"$current\jumpbag.exe`" plan repair.sfc > `"$planOut`" 2>&1"
 Start-Sleep -Seconds 15
 $plan = Get-Content $planOut -Raw -ErrorAction SilentlyContinue
 Log "   plan: $plan"
 Check 'non-elevated plan asks for an elevated terminal' ($plan -match 'elevated terminal')
 
-Log '== jumpbag setup --remove vscode cursor codex --service'
-& (Join-Path $env:LOCALAPPDATA 'JumpBag\cli\jumpbag.exe') setup --remove vscode cursor codex --service *>&1 | ForEach-Object { Log "   $_" }
+Log '== jumpbag version, after setup'
+$note = & $exe version 2>&1 | Out-String
+Check "the same version says nothing more ($($note.Trim()))" ($note -notmatch 'setup')
+
+Log '== jumpbag setup again (an upgrade)'
+Start-Sleep -Seconds 1
+& $exe setup *>&1 | ForEach-Object { Log "   $_" }
+Check 'second setup exit code 0' ($LASTEXITCODE -eq 0)
+$versions = @(Get-ChildItem (Join-Path $root 'versions') -Directory -ErrorAction SilentlyContinue)
+$target = (Get-Item $current -ErrorAction SilentlyContinue).Target
+Check "the earlier version was removed ($($versions.Name -join ', '))" ($versions.Count -eq 1 -and "$target".TrimEnd('\') -eq $versions[0].FullName)
+Check 'current is on PATH once' (@((UserPath) -split ';' | Where-Object { $_ -eq $current }).Count -eq 1)
+
+Log '== jumpbag setup --remove --service'
+& "$current\jumpbag.exe" setup --remove --service *>&1 | ForEach-Object { Log "   $_" }
 Check 'remove exit code 0' ($LASTEXITCODE -eq 0)
 Check 'VS Code unregistered' (-not ((Get-Content $files.vscode -Raw | ConvertFrom-Json).servers.PSObject.Properties.Name -contains 'jumpbag'))
 $cursor = Get-Content $files.cursor -Raw | ConvertFrom-Json
 Check 'Cursor unregistered, other kept' (-not ($cursor.mcpServers.PSObject.Properties.Name -contains 'jumpbag') -and $cursor.mcpServers.other.command -eq 'other.exe')
 Check 'Codex unregistered' (-not ((Get-Content $files.codex -Raw) -match 'mcp_servers.jumpbag'))
+Check 'current is off PATH' (-not ((UserPath) -split ';' -contains $current))
+Check 'the tray no longer starts at sign-in' (-not (RunValue))
+Check 'the tray is stopped' (-not (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))
 Check 'service removed' (-not (Get-Service JumpBag -ErrorAction SilentlyContinue))
 Check 'machine folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'JumpBag')))
 

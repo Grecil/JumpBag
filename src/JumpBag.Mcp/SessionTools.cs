@@ -48,11 +48,8 @@ public static class SessionTools
     {
         if (Environment.GetEnvironmentVariable("JUMPBAG_CLI") is { Length: > 0 } custom && File.Exists(custom))
             return custom;
-        var beside = Path.Combine(AppContext.BaseDirectory, "jumpbag.exe");
-        if (File.Exists(beside))
-            return beside;
-        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "cli", "jumpbag.exe");
-        return File.Exists(installed) ? installed : null;
+        var cli = JumpBag.Core.Setup.InstallLayout.BesideOrInstalled("jumpbag.exe");
+        return File.Exists(cli) ? cli : null;
     }
 
     private const int MaxOutput = 60_000;
@@ -60,7 +57,7 @@ public static class SessionTools
     private static string Cli(IReadOnlyList<string> arguments, TimeSpan timeout)
     {
         if (FindCli() is not { } cli)
-            return "jumpbag.exe wasn't found (install JumpBag with skill\\install.ps1, or set JUMPBAG_CLI). Nothing was run.";
+            return "jumpbag.exe wasn't found (install JumpBag with jumpbag setup, or set JUMPBAG_CLI). Nothing was run.";
 
         var start = new ProcessStartInfo(cli) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var argument in arguments)

@@ -14,7 +14,7 @@ public static class WatcherTools
     public static string GetWatcherFindings(
         [Description("Replay the last 30 days of event logs through the rules instead of reading the service's findings.")] bool scan_history = false)
     {
-        var packs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "packs");
+        var packs = JumpBag.Core.Setup.InstallLayout.BesideOrInstalled("packs");
         return InsightJson.Serialize(scan_history ? WatcherScan.Scan(packs) : WatcherScan.Read());
     }
 }

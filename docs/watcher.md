@@ -48,7 +48,7 @@ Rules never change anything. Acting on a finding is the model's or the user's ca
 
 - `Watcher` loads the rules, catches up on the last 30 days from where it left off (a bookmark per log), then subscribes to each rule's events with `EventLogWatcher`. Between matching events nothing runs.
 - `WatchStore` keeps the matched events (named data fields and the message's first line, 35 days), findings (the last 200) and bookmarks, in `%ProgramData%\JumpBag\watcher`.
-- The `JumpBag` service (`JumpBag.Service`, LocalSystem, delayed start, below-normal priority) runs the watcher. `skill/install.ps1 -Service` publishes it and the packs to `%ProgramFiles%\JumpBag`, where only administrators can write, and the service secures the findings folder so only SYSTEM and administrators can change it. `-RemoveService` removes the service, its program folder and its findings.
+- The `JumpBag` service (`JumpBag.Service`, LocalSystem, delayed start, below-normal priority) runs the watcher. `jumpbag setup --service` (elevated; `skill/install.ps1 -Service` from source) installs it and the packs to `%ProgramFiles%\JumpBag`, where only administrators can write, and the service secures the findings folder so only SYSTEM and administrators can change it. `jumpbag setup --remove --service` removes the service and its program folder.
 - Reading findings: `jumpbag findings` and `get_watcher_findings` (the service's), `jumpbag watcher scan` and `get_watcher_findings scan_history=true` (a read-only replay of the logs through the rules, for PCs without the service).
 
 ## Tests
@@ -63,4 +63,4 @@ Engine tests with made-up events cover thresholds, one finding per window, ignor
 - A Windows notification when the service writes a new finding (one summary when several arrive, or at start for findings not yet seen).
 - Left click or "Show all findings": the list (new ones in bold) with the selected finding's explanation, evidence and next step. "Copy for Claude" puts a prompt with the finding on the clipboard; "Mark as seen" and "Mark all as seen" are kept per user in `%LOCALAPPDATA%\JumpBag\tray-seen.json`.
 - It wakes only when `findings.json` changes (a file system watcher, no timers), so it uses no CPU while idle.
-- `skill/install.ps1 -Tray` publishes it to `%LOCALAPPDATA%\JumpBag\tray` and starts it at sign-in (the user's Run key); `-RemoveTray` removes both. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.
+- `jumpbag setup` starts it from `%LOCALAPPDATA%\JumpBag\current`, now and at sign-in (the user's Run key); `jumpbag setup --remove` stops it and removes that. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.

@@ -17,6 +17,17 @@ public sealed record ProcessResult(int ExitCode, string Output, string Error, bo
 /// </summary>
 public static class ProcessRunner
 {
+    /// <summary>
+    /// Under the dotnet host (dotnet run, dotnet jumpbag.dll), the program the host was given, which a process this one
+    /// starts again needs too; null for an app such as jumpbag.exe. Built from the folder rather than
+    /// Assembly.Location, which a single-file release doesn't have (and whose use fails the release build).
+    /// </summary>
+    public static string? HostedDll(string exe) =>
+        Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+        && System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name is { } name
+            ? Path.Combine(AppContext.BaseDirectory, name + ".dll")
+            : null;
+
     /// <summary>Null when the program couldn't be started (a note says why).</summary>
     public static ProcessResult? Run(
         string file,

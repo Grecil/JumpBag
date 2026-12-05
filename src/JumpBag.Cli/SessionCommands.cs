@@ -55,7 +55,7 @@ internal static class SessionCommands
 
         var exe = Environment.ProcessPath!;
         var arguments = new List<string> { "session", "serve", "--agent", agent.Id.ToString(CultureInfo.InvariantCulture), "--agent-started", agent.Started.Ticks.ToString(CultureInfo.InvariantCulture), "--minutes", ((int)length.TotalMinutes).ToString(CultureInfo.InvariantCulture) };
-        if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase) && System.Reflection.Assembly.GetEntryAssembly()?.Location is { Length: > 0 } dll)
+        if (JumpBag.Core.ProcessRunner.HostedDll(exe) is { } dll)
             arguments.Insert(0, dll);
 
         var elevated = JumpBag.Core.Insight.Elevation.IsElevated();
@@ -209,7 +209,7 @@ internal static class SessionCommands
     {
         var exe = Environment.ProcessPath!;
         var all = arguments.ToList();
-        if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase) && System.Reflection.Assembly.GetEntryAssembly()?.Location is { Length: > 0 } dll)
+        if (JumpBag.Core.ProcessRunner.HostedDll(exe) is { } dll)
             all.Insert(0, dll);
         var request = new SessionRequest { Op = "exec", Program = exe, Arguments = all, Directory = Environment.CurrentDirectory, TimeoutSeconds = 3600, Forwarded = true, Approved = false };
         void Print(SessionReply reply) => (reply.Type == "err" ? stderr : stdout).WriteLine(reply.Text);

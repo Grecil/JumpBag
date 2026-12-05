@@ -5,7 +5,7 @@
 .DESCRIPTION
     Reads SHA256SUMS.txt from the release folder and writes the three manifest files (version, default
     locale, installer) for Grecil.JumpBag under <Out>\manifests\g\Grecil\JumpBag\<version>. winget installs
-    the zip as a portable app with the command "jumpbag"; the person then runs "jumpbag setup <client>".
+    the zip as a portable app with the command "jumpbag"; the person then runs "jumpbag setup".
 
     The release must already be published on GitHub: winget downloads the zips from their release URLs and
     checks them against these hashes. Check the files with "winget validate <folder>" before submitting.
@@ -72,7 +72,7 @@ PackageUrl: https://github.com/$owner/$project
 License: Apache-2.0
 LicenseUrl: https://github.com/$owner/$project/blob/main/LICENSE
 ShortDescription: Give your AI agent admin on Windows. Keep the undo.
-Description: Diagnosis tools that explain why something on a Windows PC broke, with nothing masked, and reversible changes that save an undo first. Risky changes are named in the plan and wait for your yes. Run "jumpbag setup <client>" after installing to register it with Claude Code, Claude Desktop, Cursor, VS Code or Codex.
+Description: Diagnosis tools that explain why something on a Windows PC broke, with nothing masked, and reversible changes that save an undo first. Risky changes are named in the plan and wait for your yes. Run "jumpbag setup" after installing to register it with every AI client it finds (Claude Code, the Claude app's chat, Cursor, VS Code, Codex) and put it on your PATH.
 Tags:
   - windows
   - diagnostics

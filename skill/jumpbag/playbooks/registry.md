@@ -48,7 +48,7 @@ jumpbag undo <entry-id>
 
 Which `jumpbag.exe` to run:
 
-- **Run** `& "$env:LOCALAPPDATA\JumpBag\cli\jumpbag.exe" ...`. Actions marked `elevation: required` (every HKLM change) need it run from an elevated terminal: start this client with Run as administrator, or give the user the command to run in one.
+- **Run** `jumpbag ...`: setup puts it on PATH, and the full path is `$env:LOCALAPPDATA\JumpBag\current\jumpbag.exe`. Actions marked `elevation: required` (every HKLM change) need it run from an elevated terminal: start this client with Run as administrator, or give the user the command to run in one.
 - One journal, `%LOCALAPPDATA%\JumpBag\journal`, holds every change, elevated or not. Changes made before this version as administrator are in `%ProgramData%\JumpBag\journal`: pass `--journal` with that folder to undo one.
 
 ## Reference

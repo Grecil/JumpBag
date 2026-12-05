@@ -1,28 +1,34 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using JumpBag.Core;
+using JumpBag.Core.Insight;
 using JumpBag.Core.Setup;
+using JumpBag.Engine;
+using Microsoft.Win32;
 
 /// <summary>
-/// jumpbag setup: installs a release from the folder it was unzipped to, registers the MCP server with each
-/// client named, installs the skill where the client uses one, and with --service installs the JumpBag service.
-/// The layout matches skill\install.ps1's (used for development builds), so everything else finds it.
+/// jumpbag setup: installs this release for the person signed in (its own folder under %LOCALAPPDATA%\JumpBag\versions,
+/// with current pointing to it and on PATH), starts the tray at sign-in, checks the MCP server answers, registers it
+/// with each client (every one installed here, unless some are named), installs the skill where the client uses one,
+/// and with --service installs the JumpBag service. skill\install.ps1 builds a release from source and runs this.
 /// </summary>
 internal static class SetupCommand
 {
     private const string Usage = """
-        Usage: jumpbag setup <client>... [--service]
-               jumpbag setup --remove <client>... [--service]
-          Clients: claude-code, claude-desktop, cursor, vscode, codex (or all: every one installed here).
+        Usage: jumpbag setup [<client>...] [--service]
+               jumpbag setup --remove [<client>...] [--service]
+          Installs JumpBag for you, puts it on PATH, starts its tray icon at sign-in, and registers it with your AI
+          clients: claude-code, claude-desktop, cursor, vscode and codex. With none named, every one installed here.
           --service  Also install (or update) the JumpBag watcher service, which turns event log events into
                      explained findings as they happen. Needs an elevated terminal.
-          --remove   Unregister from those clients; with --service, remove the service and its program
-                     folder.
-        Run it from a normal terminal, from the folder the release was unzipped to. On a standard account,
-        run 'jumpbag setup --service' elevated (it sets up only the service), then 'jumpbag setup <client>...'
-        from a normal terminal.
+          --remove   Unregister from those clients. With none named: from all of them, and take JumpBag off PATH
+                     and the tray icon off sign-in. With --service, also remove the service and its program folder.
+                     Your journal and checkpoints stay.
+        Run it from a normal terminal, not one inside an app such as Claude's. On a standard account, run
+        'jumpbag setup --service' elevated (it sets up only the service), then 'jumpbag setup' from a normal terminal.
         """;
 
-    private static string UserRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag");
+    private static string UserRoot => InstallLayout.UserRoot;
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -31,19 +37,18 @@ internal static class SetupCommand
         var unknownOptions = args.Where(a => a.StartsWith('-') && a is not "--remove" and not "--service").ToList();
         var known = McpClients.All();
         var names = args.Where(a => !a.StartsWith('-')).ToList();
-        var clients = names.Contains("all")
-            ? known.Where(Installed).ToList()
-            : known.Where(c => names.Contains(c.Id)).ToList();
         var unknown = names.Where(n => n != "all" && known.All(c => c.Id != n)).ToList();
-
-        if (unknownOptions.Count > 0 || unknown.Count > 0 || (clients.Count == 0 && !service))
+        if (unknownOptions.Count + unknown.Count > 0)
         {
-            if (unknownOptions.Count + unknown.Count > 0)
-                stderr.WriteLine($"Unknown: {string.Join(", ", unknownOptions.Concat(unknown))}");
+            stderr.WriteLine($"Unknown: {string.Join(", ", unknownOptions.Concat(unknown))}");
             stderr.WriteLine(Usage);
             stderr.WriteLine("Installed here: " + string.Join(", ", known.Where(Installed).Select(c => c.Id).DefaultIfEmpty("none of them")));
             return 2;
         }
+
+        // With no client named (or "all"), every one installed here; removing them all also takes JumpBag off PATH and sign-in.
+        var everything = names.Count == 0 || names.Contains("all");
+        var clients = everything ? known.Where(Installed).ToList() : known.Where(c => names.Contains(c.Id)).ToList();
 
         // Inside a packaged app's terminal, new AppData folders and files would be that app's private copies.
         if (PackagedApp.PrivateLocalAppData() is { } privateCopy)
@@ -52,26 +57,28 @@ internal static class SetupCommand
             return 1;
         }
 
-        if (service && !JumpBag.Core.Insight.Elevation.IsElevated())
+        if (service && !Elevation.IsElevated())
         {
             stderr.WriteLine("--service needs an elevated terminal (Run as administrator). Nothing was changed.");
             return 1;
         }
 
         // On a standard account, the elevated terminal runs as the administrator who typed their password: the
-        // CLI and the client registrations would land in that administrator's profile, not this person's.
-        var otherAccount = JumpBag.Core.Insight.Elevation.IsElevated() && JumpBag.Core.Insight.Elevation.RunsAsAnotherAccount();
+        // install and the client registrations would land in that administrator's profile, not this person's.
+        var otherAccount = Elevation.IsElevated() && Elevation.RunsAsAnotherAccount();
         if (otherAccount && !service)
         {
-            stderr.WriteLine($"This terminal runs as {Environment.UserName}, not as {JumpBag.Core.Insight.Elevation.SessionUser()}, who is signed in. Run jumpbag setup from a normal terminal, so it installs for the person signed in. Nothing was changed.");
+            stderr.WriteLine($"This terminal runs as {Environment.UserName}, not as {Elevation.SessionUser()}, who is signed in. Run jumpbag setup from a normal terminal, so it installs for the person signed in. Nothing was changed.");
             return 1;
         }
 
-        if (otherAccount && clients.Count > 0)
+        if (otherAccount)
         {
-            stdout.WriteLine($"This terminal runs as {Environment.UserName}, not as {JumpBag.Core.Insight.Elevation.SessionUser()}, who is signed in: only the service is {(remove ? "removed" : "set up")} here. " +
-                $"Then run 'jumpbag setup {(remove ? "--remove " : "")}{string.Join(' ', clients.Select(c => c.Id))}' from a normal terminal, as {JumpBag.Core.Insight.Elevation.SessionUser()}.");
+            var rest = (remove ? " --remove" : "") + (everything ? "" : " " + string.Join(' ', names));
+            stdout.WriteLine($"This terminal runs as {Environment.UserName}, not as {Elevation.SessionUser()}, who is signed in: only the service is {(remove ? "removed" : "set up")} here. " +
+                $"Then run 'jumpbag setup{rest}' from a normal terminal, as {Elevation.SessionUser()}.");
             clients = [];
+            everything = false;
         }
 
         var failed = false;
@@ -79,8 +86,12 @@ internal static class SetupCommand
         {
             foreach (var client in clients)
                 failed |= !Unregister(client, stdout, stderr);
+            if (everything)
+                failed |= !TakeOffPathAndSignIn(stdout, stderr);
             if (service)
                 failed |= !RemoveService(stdout, stderr);
+            if (everything)
+                stdout.WriteLine($"The program (versions and current) and your journal and checkpoints are still in {UserRoot}: delete versions and current to remove the program too.");
             return failed ? 1 : 0;
         }
 
@@ -106,10 +117,9 @@ internal static class SetupCommand
         }
 
         var version = Version();
-        string server;
         try
         {
-            server = InstallUserFiles(source, version, stdout);
+            InstallFiles(source, version, stdout);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -117,16 +127,37 @@ internal static class SetupCommand
             return 1;
         }
 
+        var server = Path.Combine(InstallLayout.Current, "jumpbag-mcp.exe");
+        if (WhyServerDoesNotAnswer(server) is { } problem)
+        {
+            stderr.WriteLine($"The MCP server ({server}) {problem}. Your AI clients would start it the same way and get no tools. " +
+                "If Windows blocked it: JumpBag isn't code-signed yet, and Smart App Control (Windows Security, App & browser control) blocks unsigned programs.");
+            failed = true;
+        }
+
+        failed |= !PutOnPath(stdout, stderr);
+        failed |= !StartTray(stdout, stderr);
+
         foreach (var client in clients)
             failed |= !Register(client, server, source, stdout, stderr);
+        if (clients.Count == 0)
+            stdout.WriteLine($"No AI client found here ({string.Join(", ", known.Select(c => c.Name))}): install one and open it once, then run jumpbag setup again.");
 
         if (service)
             failed |= !InstallService(source, stdout, stderr);
 
-        stdout.WriteLine(failed
-            ? "Setup finished with problems (above)."
-            : $"Done. The CLI is {Path.Combine(UserRoot, "cli", "jumpbag.exe")}, and the MCP server is {server} (the path stays the same across upgrades). Restart each client so it starts the server.");
-        return failed ? 1 : 0;
+        if (failed)
+        {
+            stdout.WriteLine("Setup finished with problems (above).");
+            return 1;
+        }
+
+        stdout.WriteLine($"Done: JumpBag {version.Split('+')[0]} is installed in {InstallLayout.Current}, the same path across upgrades.");
+        if (clients.Count > 0)
+            stdout.WriteLine($"Restart {string.Join(", ", clients.Select(c => c.Name))} so {(clients.Count == 1 ? "it starts" : "each starts")} the server, then ask something like \"why is my PC slow?\".");
+        if (!service && !ServiceInstalled())
+            stdout.WriteLine("For the watcher service, which notices problems as they happen, run 'jumpbag setup --service' from an elevated terminal.");
+        return 0;
     }
 
     private static string Version()
@@ -144,79 +175,51 @@ internal static class SetupCommand
     // ----- files -----
 
     /// <summary>
-    /// Copies the CLI, packs and MCP server to %LOCALAPPDATA%\JumpBag; returns the server's stable path,
-    /// mcp\current\jumpbag-mcp.exe, through a junction to this version's folder. Clients and the plugin keep
-    /// that path across upgrades, while a client still running the old version keeps its own folder.
+    /// Copies the release to its own folder under versions (unless setup runs from an installed version already),
+    /// points current to it, and removes what nothing runs from any more: earlier versions, and the folders the
+    /// install used before versions existed.
     /// </summary>
-    private static string InstallUserFiles(string source, string version, TextWriter stdout)
+    private static void InstallFiles(string source, string version, TextWriter stdout)
     {
-        var cli = Path.Combine(UserRoot, "cli");
-        if (!SamePath(source, cli))
+        var folder = InstalledFolder(source);
+        if (folder is null)
         {
-            stdout.WriteLine($"Installing the CLI to {cli}");
-            Directory.CreateDirectory(cli);
-            File.Copy(Path.Combine(source, "jumpbag.exe"), Path.Combine(cli, "jumpbag.exe"), overwrite: true);
-            CopyFolder(Path.Combine(source, "runtimes"), Path.Combine(cli, "runtimes"));
-        }
-
-        var packs = Path.Combine(UserRoot, "packs");
-        stdout.WriteLine($"Installing the packs to {packs}");
-        ReplaceFolder(Path.Combine(source, "packs"), packs);
-
-        // Each version gets its own server folder: a client may still be running the old one.
-        var mcpRoot = Path.Combine(UserRoot, "mcp");
-        var mcp = Path.Combine(mcpRoot, version);
-        var server = Path.Combine(mcp, "jumpbag-mcp.exe");
-        Directory.CreateDirectory(mcp);
-        if (!SamePath(source, mcp))
-        {
+            folder = Path.Combine(InstallLayout.Versions, $"{version}-{DateTime.Now:yyyyMMdd-HHmmss}");
+            stdout.WriteLine($"Installing JumpBag {version} to {folder}");
             try
             {
-                File.Copy(Path.Combine(source, "jumpbag-mcp.exe"), server, overwrite: true);
+                CopyFolder(source, folder);
             }
-            catch (IOException) when (File.Exists(server))
+            catch
             {
-                stdout.WriteLine($"Kept {server}: a client is running it, and it's this version already.");
+                TryDelete(folder);
+                throw;
             }
         }
 
-        var current = Path.Combine(mcpRoot, CurrentFolder);
-        InstallLayout.PointJunction(current, mcp);
+        InstallLayout.PointJunction(InstallLayout.Current, folder);
+        StopTray(); // it starts again from the new version, and stops holding the old one
 
-        var running = Process.GetProcessesByName("jumpbag-mcp").Select(ProcessPath).OfType<string>().ToList();
-        foreach (var old in Directory.GetDirectories(mcpRoot).Where(d => !SamePath(d, mcp) && !SamePath(d, current)))
+        var earlier = Directory.GetDirectories(InstallLayout.Versions).Where(d => !SamePath(d, folder)).ToList();
+        foreach (var name in InstallLayout.OldFolders)
         {
-            if (running.Any(p => p.StartsWith(old + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+            // A boot change waiting for its restart has a SYSTEM task that runs the old cli\jumpbag.exe.
+            if (name == "cli" && File.Exists(BootTrial.StatePath(Journal.DefaultDirectory)))
                 continue;
-            try
-            {
-                Directory.Delete(old, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // In use; a later setup removes it.
-            }
+            earlier.Add(Path.Combine(UserRoot, name));
         }
 
-        return Path.Combine(current, "jumpbag-mcp.exe");
+        foreach (var kept in InstallLayout.RemoveUnused(earlier))
+            stdout.WriteLine($"Kept {kept}: a program still runs from it, and a later setup removes it.");
     }
 
-    private const string CurrentFolder = "current";
-
-    private static string? ProcessPath(Process process)
+    /// <summary>The version folder setup runs from, when it runs from the installed copy (through current or not).</summary>
+    private static string? InstalledFolder(string source)
     {
-        try
-        {
-            return process.MainModule?.FileName;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return null;
-        }
-        finally
-        {
-            process.Dispose();
-        }
+        var full = Path.GetFullPath(source).TrimEnd('\\');
+        if (SamePath(full, InstallLayout.Current))
+            return new DirectoryInfo(InstallLayout.Current).LinkTarget is { } target ? Path.GetFullPath(target).TrimEnd('\\') : null;
+        return SamePath(Path.GetDirectoryName(full)!, InstallLayout.Versions) ? full : null;
     }
 
     private static bool SamePath(string a, string b) =>
@@ -238,6 +241,149 @@ internal static class SetupCommand
             File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
         foreach (var folder in Directory.GetDirectories(from))
             CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A later setup removes it with the other earlier folders.
+        }
+    }
+
+    /// <summary>
+    /// Starts the installed MCP server the way a client does and waits for its answer to initialize. A server
+    /// Windows won't run (Smart App Control, antivirus) shows up here, not as a client that silently has no tools.
+    /// </summary>
+    private static string? WhyServerDoesNotAnswer(string server)
+    {
+        Process process;
+        try
+        {
+            process = Process.Start(new ProcessStartInfo(server)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            })!;
+        }
+        catch (Win32Exception ex)
+        {
+            return $"couldn't start: {ex.Message}";
+        }
+
+        using (process)
+        {
+            process.ErrorDataReceived += (_, _) => { }; // drained, so a chatty server can't block on a full pipe
+            process.BeginErrorReadLine();
+            process.StandardInput.WriteLine("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"jumpbag-setup","version":"1"}}}""");
+            process.StandardInput.Flush();
+            var line = process.StandardOutput.ReadLineAsync();
+            var answered = line.Wait(TimeSpan.FromSeconds(30)) && line.Result is { } text && text.Contains("\"result\"", StringComparison.Ordinal);
+            int? exitCode = process.HasExited ? process.ExitCode : null;
+            try
+            {
+                process.Kill();
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                // It ended by itself.
+            }
+
+            return answered ? null
+                : exitCode is { } code ? $"stopped without answering (exit code {code})"
+                : "started but didn't answer within 30 seconds";
+        }
+    }
+
+    // ----- PATH and the tray -----
+
+    private static bool PutOnPath(TextWriter stdout, TextWriter stderr)
+    {
+        try
+        {
+            if (PathVariableCommand.SetUserEntry(InstallLayout.Current, present: true))
+                stdout.WriteLine($"Added {InstallLayout.Current} to your PATH: terminals opened from now on can run 'jumpbag'.");
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            stderr.WriteLine($"Couldn't add {InstallLayout.Current} to your PATH: {ex.Message}");
+            return false;
+        }
+    }
+
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string TrayValue = "JumpBagTray";
+
+    /// <summary>Starts the tray at sign-in, from current, and now.</summary>
+    private static bool StartTray(TextWriter stdout, TextWriter stderr)
+    {
+        var tray = Path.Combine(InstallLayout.Current, "jumpbag-tray.exe");
+        if (!File.Exists(tray))
+            return true; // a release without the tray
+        using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+            key.SetValue(TrayValue, $"\"{tray}\"");
+        try
+        {
+            // From an elevated terminal it would run elevated; Explorer starts it as the person, like sign-in does.
+            using var started = Process.Start(Elevation.IsElevated()
+                ? new ProcessStartInfo("explorer.exe", $"\"{tray}\"")
+                : new ProcessStartInfo(tray) { UseShellExecute = true });
+            stdout.WriteLine("The tray icon is running and starts at sign-in: it shows the watcher's findings and any open admin session. Windows may tuck it under the ^ by the clock.");
+            return true;
+        }
+        catch (Win32Exception ex)
+        {
+            stderr.WriteLine($"The tray icon starts at sign-in, but didn't start now: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Stops this person's tray icon when it runs from the install.</summary>
+    private static void StopTray()
+    {
+        foreach (var process in Process.GetProcessesByName("jumpbag-tray"))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.MainModule?.FileName is { } path && path.StartsWith(UserRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        process.Kill();
+                        process.WaitForExit(5000);
+                    }
+                }
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+                {
+                    // Another person's, or already gone.
+                }
+            }
+        }
+    }
+
+    private static bool TakeOffPathAndSignIn(TextWriter stdout, TextWriter stderr)
+    {
+        StopTray();
+        using (var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
+            key?.DeleteValue(TrayValue, throwOnMissingValue: false);
+        stdout.WriteLine("The tray icon is stopped and no longer starts at sign-in.");
+        try
+        {
+            if (PathVariableCommand.SetUserEntry(InstallLayout.Current, present: false))
+                stdout.WriteLine($"Took {InstallLayout.Current} off your PATH.");
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            stderr.WriteLine($"Couldn't take {InstallLayout.Current} off your PATH: {ex.Message}");
+            return false;
+        }
     }
 
     // ----- clients -----
@@ -312,6 +458,7 @@ internal static class SetupCommand
         return true;
     }
 
+    /// <summary>Any server in this person's install, including the mcp\current one setup registered before versions existed.</summary>
     private static bool IsOurs(string command) =>
         command.StartsWith(UserRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
         && command.EndsWith("jumpbag-mcp.exe", StringComparison.OrdinalIgnoreCase);
@@ -320,7 +467,7 @@ internal static class SetupCommand
     {
         if (FindClaude() is not { } claude)
         {
-            stderr.WriteLine("Claude Code: not found (no 'claude' on PATH). Install it, then run setup again.");
+            stderr.WriteLine("Claude Code: not found (no 'claude' on PATH, and no copy in the Claude desktop app). Install it, then run setup again.");
             return false;
         }
 
@@ -365,7 +512,10 @@ internal static class SetupCommand
     private static ProcessResult? Claude(string claude, string[] arguments) =>
         ProcessRunner.Run(claude, arguments, TimeSpan.FromSeconds(60));
 
-    /// <summary>"claude" on PATH (claude.exe, or the npm shim claude.cmd).</summary>
+    /// <summary>
+    /// "claude" on PATH (claude.exe, or the npm shim claude.cmd), or else the newest copy the Claude desktop app keeps
+    /// for its Code tab, in %LOCALAPPDATA%\Claude-Data\&lt;account&gt;\claude-code\&lt;version&gt;\.
+    /// </summary>
     private static string? FindClaude()
     {
         foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
@@ -378,7 +528,23 @@ internal static class SetupCommand
             }
         }
 
-        return null;
+        try
+        {
+            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Claude-Data");
+            if (!Directory.Exists(data))
+                return null;
+            return Directory.EnumerateDirectories(data)
+                .Select(account => Path.Combine(account, "claude-code"))
+                .Where(Directory.Exists)
+                .SelectMany(Directory.EnumerateDirectories)
+                .OrderByDescending(v => System.Version.TryParse(Path.GetFileName(v), out var number) ? number : new System.Version(0, 0))
+                .Select(v => Directory.EnumerateFiles(v, "claude.exe", SearchOption.AllDirectories).FirstOrDefault())
+                .FirstOrDefault(exe => exe is not null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     // ----- the service -----
@@ -459,7 +625,7 @@ internal static class SetupCommand
 
     private static bool ServiceInstalled()
     {
-        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{JumpBag.Core.Watcher.WatcherScan.ServiceName}");
+        using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{JumpBag.Core.Watcher.WatcherScan.ServiceName}");
         return key is not null;
     }
 
@@ -473,7 +639,7 @@ internal static class SetupCommand
         for (var i = 0; i < 30; i++)
         {
             var query = ProcessRunner.RunSystem("sc.exe", ["query", name], TimeSpan.FromSeconds(10));
-            if (query is null || System.Text.RegularExpressions.Regex.IsMatch(query.Output, @"STATE\s+:\s+1"))
+            if (query is null || System.Text.RegularExpressions.Regex.IsMatch(query.Output, @"STATE\s+:\s+1"))
                 return;
             Thread.Sleep(1000);
         }

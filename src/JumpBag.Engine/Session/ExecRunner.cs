@@ -408,9 +408,9 @@ public sealed class ExecRunner(Journal journal)
             return false;
 
         var command = 0;
-        if (Path.GetFileNameWithoutExtension(self).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        if (JumpBag.Core.ProcessRunner.HostedDll(self) is { } dll)
         {
-            if (System.Reflection.Assembly.GetEntryAssembly()?.Location is not { Length: > 0 } dll || request.Arguments.Count == 0 || !Same(request.Arguments[0], dll))
+            if (request.Arguments.Count == 0 || !Same(request.Arguments[0], dll))
                 return false;
             command = 1;
         }

@@ -47,7 +47,7 @@ Follow the matching playbook for the full method:
 - With the JumpBag service installed (`serviceInstalled: true`) it reads the service's findings; otherwise pass `scan_history=true` to replay the last 30 days through the same rules (read-only, a few seconds).
 - Start a check-up or a "what happened" question here, then follow each finding's `next` to the tool or skill that goes deeper. Lead with critical findings; say plainly when there are none.
 - A slow boot right after updates or a Windows feature change is expected once. Repeated ones, or one with nothing changed, are worth chasing.
-- The service is installed with `skill/install.ps1 -Service` (elevated) and removed with `-RemoveService`. It only reads event logs and writes findings; it never changes the PC.
+- The service is installed with `jumpbag setup --service` from an elevated terminal and removed with `jumpbag setup --remove --service`. It only reads event logs and writes findings; it never changes the PC.
 
 ## Reading results
 

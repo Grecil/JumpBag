@@ -4,9 +4,130 @@ using Microsoft.Win32.SafeHandles;
 
 namespace JumpBag.Core.Setup;
 
-/// <summary>File-system steps of jumpbag setup that are worth testing on their own.</summary>
+/// <summary>
+/// Where jumpbag setup installs, and its file-system steps that are worth testing on their own. Each install is a
+/// whole release in its own folder under versions\ (the CLI, the MCP server, the tray, the packs and the skill
+/// together, so they can't drift apart), and current is a junction to the newest. PATH, every client, the tray and
+/// the scheduled tasks JumpBag registers go through current: a program started through it keeps that path, so they
+/// all move to the new version, while a program still running from the old folder keeps it until it exits.
+/// </summary>
 public static class InstallLayout
 {
+    /// <summary>%LOCALAPPDATA%\JumpBag: the installed program, and the journal, checkpoints and the rest JumpBag keeps for this user.</summary>
+    public static string UserRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag");
+
+    /// <summary>The junction to the installed version. It's on PATH.</summary>
+    public static string Current => Path.Combine(UserRoot, "current");
+
+    public static string Versions => Path.Combine(UserRoot, "versions");
+
+    /// <summary>The folders the install used before versions\ and current, removed by the next setup.</summary>
+    public static readonly string[] OldFolders = ["cli", "packs", "mcp", "tray", "bin"];
+
+    /// <summary>A file or folder of this program's own copy, or of the installed copy when this one has none (a development build).</summary>
+    public static string BesideOrInstalled(string name)
+    {
+        var beside = Path.Combine(AppContext.BaseDirectory, name);
+        return File.Exists(beside) || Directory.Exists(beside) ? beside : Path.Combine(Current, name);
+    }
+
+    /// <summary>
+    /// True when a program in the folder is running. Windows won't open a running program's file exclusively, which
+    /// tells whatever started it, through current or not. Junctions inside the folder aren't followed.
+    /// </summary>
+    public static bool InUse(string folder)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        foreach (var exe in Directory.EnumerateFiles(folder, "*.exe", options))
+        {
+            try
+            {
+                using (File.Open(exe, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Deletes each folder nothing runs from; one in use stays for a later setup, as it would otherwise lose its
+    /// files under a running program. Returns the folders kept.
+    /// </summary>
+    public static List<string> RemoveUnused(IEnumerable<string> folders)
+    {
+        var kept = new List<string>();
+        foreach (var folder in folders.Where(Directory.Exists))
+        {
+            try
+            {
+                if (InUse(folder))
+                {
+                    kept.Add(folder);
+                    continue;
+                }
+
+                Unlink(folder);
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                kept.Add(folder);
+            }
+        }
+
+        return kept;
+    }
+
+    /// <summary>Deletes the junctions in a folder (the links only, never what they point to), which Directory.Delete would try to unmount as volumes.</summary>
+    private static void Unlink(string folder)
+    {
+        foreach (var sub in Directory.GetDirectories(folder))
+        {
+            if (new DirectoryInfo(sub).LinkTarget is not null)
+                Directory.Delete(sub);
+            else
+                Unlink(sub);
+        }
+    }
+
+    /// <summary>
+    /// What to tell someone running a copy that isn't the installed one (an unzipped release, or winget's copy after
+    /// winget upgrade): that setup hasn't run, or that the installed copy, which their AI clients use, is another
+    /// version. Null for the installed copy, and for a development build (no MCP server beside it).
+    /// </summary>
+    public static string? UpgradeNote(string version) =>
+        UpgradeNote(AppContext.BaseDirectory, version, UserRoot,
+            exe => File.Exists(exe) ? System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductVersion : null);
+
+    internal static string? UpgradeNote(string self, string version, string userRoot, Func<string, string?> installedVersion)
+    {
+        var full = Path.GetFullPath(self).TrimEnd('\\');
+        if (full.StartsWith(Path.GetFullPath(userRoot).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
+            || !File.Exists(Path.Combine(full, "jumpbag-mcp.exe")))
+            return null;
+
+        var installed = installedVersion(Path.Combine(userRoot, "current", "jumpbag.exe"));
+        if (installed is null)
+            return "JumpBag isn't set up yet: run 'jumpbag setup' to install it and register it with your AI clients.";
+        if (installed == version)
+            return null;
+
+        // Two builds of the same version differ only in the commit the build appends: show it then.
+        var same = installed.Split('+')[0] == version.Split('+')[0];
+        return $"This is JumpBag {(same ? Short(version) : version.Split('+')[0])}, but setup installed {(same ? Short(installed) : installed.Split('+')[0])}, " +
+            "which your AI clients use: run 'jumpbag setup' to update them.";
+    }
+
+    /// <summary>A version with the build's commit cut to 7 characters: 0.2.0+1a2b3c4.</summary>
+    private static string Short(string version) =>
+        version.Split('+') is [var number, var commit] ? $"{number}+{commit[..Math.Min(7, commit.Length)]}" : version;
+
     /// <summary>
     /// The file that marks a skill folder as JumpBag's. It ships inside skill/jumpbag, so every copy of the skill
     /// (setup, install.ps1, the plugin) has it, and a folder of someone else's never does.

@@ -18,7 +18,7 @@ cd jumpbag
 powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
 ```
 
-Restart Claude Code and try `"why is my PC slow?"` or `"what changed since last week?"`.
+It builds a release and runs `jumpbag setup` from it, as a downloaded release installs: JumpBag goes to `%LOCALAPPDATA%\JumpBag\current`, which is put on your PATH, the tray icon starts at sign-in, and the MCP server is registered with every AI client it finds: Claude Code (in a terminal or the Claude app's Code tab, with the skill), the Claude app's chat, Cursor, VS Code and Codex. The app's chat gets the diagnosis tools and the admin session but has no shell, so plan, run and undo need the Code tab or another coding client. Setup checks the server answers before it finishes. Restart your client and try `"why is my PC slow?"` or `"what changed since last week?"`. Run it again to update.
 
 **Admin rights:** when something needs them, the agent runs `jumpbag session start` and Windows shows you one UAC prompt. For the next 2 hours (or `--for 30m`), `jumpbag exec -- <command>` runs commands with administrator rights for that agent only, and `jumpbag run` and `undo` go through it too. The session takes a checkpoint first, ends early with `jumpbag session end` or from the tray, and every command is journaled. Or skip the session: start Claude Code (or your terminal) with Run as administrator. Either way there's no per-change dialog. The agent asks you before a hazard (exec refuses one without `--yes`), but the check that actually holds is your client's permission prompt on `jumpbag exec`, `jumpbag run ... --yes` and the rest. Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
 
@@ -30,17 +30,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service
 
 ### Release zips (upcoming)
 
-Prebuilt self-contained zips (`win-x64` / `win-arm64`) will ship on [Releases](https://github.com/Grecil/jumpbag/releases) with no .NET SDK required. Once unzipped:
+Prebuilt self-contained zips (`win-x64` / `win-arm64`) will ship on [Releases](https://github.com/Grecil/jumpbag/releases) with no .NET SDK required. Once unzipped, from a normal terminal:
 
 ```powershell
-.\jumpbag.exe setup claude-code claude-desktop cursor vscode codex --service
+.\jumpbag.exe setup
 ```
 
-Use `all` for every detected client, or `jumpbag setup --remove ...` to unregister. On a standard (non-admin) Windows account, run `setup --service` from an elevated prompt and `setup <clients>` from your normal account.
+Name clients (`setup cursor vscode`) to register only those, add `--service` (from an elevated prompt) for the watcher, and `jumpbag setup --remove` undoes it. On a standard (non-admin) Windows account, run `setup --service` from an elevated prompt and `setup` from your normal account. A copy of `jumpbag.exe` that setup didn't install (a newer download) says when your clients still use another version: run its `setup` to update them.
 
-For Claude Code's plugin marketplace instead of `setup claude-code`: `/plugin marketplace add Grecil/jumpbag`, then `/plugin install jumpbag@jumpbag` (point it to `%LOCALAPPDATA%\JumpBag\mcp\current\jumpbag-mcp.exe`). Use one or the other, not both.
-
-> Unsigned binaries may trigger SmartScreen or Smart App Control until code signing is in place.
+> The programs aren't code-signed yet: Smart App Control blocks them, and SmartScreen may warn. Setup says so when Windows stops the MCP server from starting.
 
 ## What it covers
 
@@ -76,7 +74,7 @@ For anything outside the dedicated collectors, `query_event_log` (any log, Secur
 
 - **Boot, Defender and malware cleanup:** `boot` turns the hypervisor off or on (for VMware, VirtualBox and some anti-cheat), turns test signing on or off, and sets the boot menu's timeout and default system. Boot entry changes are tried once: they boot one time from a copy while the old entry stays the default, and are kept only if Windows starts. `defender` adds or removes folder exclusions, such as for build output, and turns real-time protection off for a benchmark, with a SYSTEM task that turns it back on by itself. `persistence` puts back Winlogon's shell, removes Image File Execution Options hijacks and clears AppInit_DLLs, where malware hides. `accounts.uac.set` sets the UAC level, `updates.automatic.disable` stops Windows installing updates by itself, and `registry.key-ownership.take` takes a TrustedInstaller key for a tweak, with undo putting its exact owner and permissions back.
 - **Tweak packs:** `debloat` (Store apps), `privacy`, `explorer`, `gaming`, `registry`, `time`, and `keyboard`, all using the same capture/undo engine.
-- **Background watcher (optional):** `./skill/install.ps1 -Service` runs event-driven `EventLogWatcher` rules with near-zero idle CPU and writes findings locally; add `-Tray` for a tray icon. See [docs/watcher.md](docs/watcher.md).
+- **Background watcher (optional):** `jumpbag setup --service` (or `install.ps1 -Service`) runs event-driven `EventLogWatcher` rules with near-zero idle CPU and writes findings locally, which the tray icon shows. See [docs/watcher.md](docs/watcher.md).
 
 ## Build and test
 
