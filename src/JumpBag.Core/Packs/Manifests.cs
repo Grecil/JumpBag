@@ -53,8 +53,8 @@ public sealed class ActionManifest
     public List<Dictionary<string, object?>> Preconditions { get; set; } = [];
 
     /// <summary>
-    /// Each entry has one key: a built-in warning name. A warning that applies is shown in the plan (and so in
-    /// the approval dialog) but never stops the action: for cases where it may well fail or not help here.
+    /// Each entry has one key: a built-in warning name. A warning that applies is shown in the plan but never
+    /// stops the action: for cases where it may well fail or not help here.
     /// </summary>
     public List<Dictionary<string, object?>> Warnings { get; set; } = [];
 
