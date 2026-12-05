@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using JumpBag.Core;
 using JumpBag.Core.Insight;
 
@@ -58,6 +59,8 @@ internal sealed class TasksArea : ICheckpointArea
 
     internal static List<Change> Compare(List<SavedTask> old, List<SavedTask> now)
     {
+        old = old.Where(t => !IsNoise(t.Path)).ToList();
+        now = now.Where(t => !IsNoise(t.Path)).ToList();
         var before = old.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
         var after = now.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
         var changes = new List<Change>();
@@ -93,6 +96,20 @@ internal sealed class TasksArea : ICheckpointArea
         NeedsAdmin = path.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase),
         Key = key,
     };
+
+    /// <summary>
+    /// Windows' own tasks that it turns on and off by itself, and won't let anyone else turn back (access denied
+    /// even elevated): left out, like the registry's noise.
+    /// </summary>
+    private static readonly string[] NoisePatterns =
+    [
+        @"\\Microsoft\\Windows\\WindowsAI\\ClickToDo\\ModelCachingIdle",
+    ];
+
+    private static readonly Regex Noise = new(string.Join('|', NoisePatterns.Select(p => $"^(?:{p})$")),
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    internal static bool IsNoise(string path) => Noise.IsMatch(path);
 
     /// <summary>Tasks Windows registers for a single run and deletes itself (the registry's region update).</summary>
     private static bool OneRun(string path) => path.StartsWith(@"\Microsoft\Windows\Registry\rgnupdt-", StringComparison.OrdinalIgnoreCase);

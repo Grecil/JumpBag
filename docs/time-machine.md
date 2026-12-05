@@ -16,7 +16,7 @@ jumpbag rollback --yes                 # put it back
 
 | Area | What | Put back with |
 | --- | --- | --- |
-| `registry` | The keys where tweaks live: Explorer, privacy and content delivery, policies (HKCU and HKLM), `HKCU\Software\Classes`, Control Panel, the environment, Run keys, Winlogon, IFEO, multimedia, Windows Search, Defender settings, and all of `HKLM\SYSTEM\CurrentControlSet\Control` and `\Services`. Add more with `--registry <key>`. | Registry writes. Service start types go through `sc config`, so they apply now. The firewall policy is exported and imported with `netsh advfirewall` (elevated). Environment changes are broadcast to running programs. |
+| `registry` | The keys where tweaks live: Explorer, privacy and content delivery, policies (HKCU and HKLM), `HKCU\Software\Classes`, Control Panel, the environment, Run keys, Winlogon, IFEO, multimedia, Windows Search, Defender settings, sound schemes, the default terminal, per-app GPU preference, speech and typing privacy, Windows Update and System Restore settings, offline maps, and all of `HKLM\SYSTEM\CurrentControlSet\Control` and `\Services`. Add more with `--registry <key>`. | Registry writes. Service start types go through `sc config`, so they apply now. The firewall policy is exported and imported with `netsh advfirewall` (elevated). Environment changes are broadcast to running programs. |
 | `power` | Every power plan, which one is active, and each setting's effective value plugged in and on battery (read through Windows' power API, since a plan stores only what was overridden); each plan is exported too | `powercfg`: settings, the active plan, a deleted plan imported again, a new plan deleted |
 | `tasks` | Every scheduled task: on or off, and its definition | `schtasks`: turned back on or off, re-created from the saved XML, or deleted |
 | `files` | The hosts file, `.wslconfig`, both Startup folders; more with `--file <path>` | The saved copy is written back; a file added since is moved to the checkpoint's `set-aside` folder, never deleted |
@@ -31,7 +31,7 @@ A checkpoint is about 5 MB. The newest 20 full checkpoints are kept, and separat
 
 `jumpbag diff [checkpoint] [--area a,b] [--json]` compares the saved state with now, read fresh. Registry changes are grouped as `services`, `firewall`, `power`, `environment`, `startup`, `policies`, `network`, `drivers` and `registry`. Service start types and firewall rules are shown by name. When a JumpBag action since the checkpoint changed a registry value or a service, diff names it (`[by <entry> <action>]`). Other changes aren't attributed yet, whoever made them.
 
-Windows changes some keys by itself: recent files, usage counters, DHCP leases, device lists, Windows Update and Defender bookkeeping, search indexing. Those are left out, so a diff shows what someone changed. If you see noise that isn't yours, it's a bug: report the key.
+Windows changes some things by itself: recent files, usage counters, DHCP leases, device lists, Windows Update, Defender and System Restore bookkeeping, search indexing, a few of Windows' own scheduled tasks it turns on and off. Those are left out, so a diff shows what someone changed. If you see noise that isn't yours, it's a bug: report the key.
 
 ## Rollback
 

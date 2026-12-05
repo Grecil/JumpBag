@@ -86,6 +86,18 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\SOFTWARE\Microsoft\PolicyManager\current",
         @"HKLM\SYSTEM\CurrentControlSet\Control",
         @"HKLM\SYSTEM\CurrentControlSet\Services",
+
+        // Where tweak tools (WinUtil, Win11Debloat) and hand tweaks write, measured in a sandbox.
+        @"HKCU\AppEvents\Schemes",
+        @"HKCU\Console\%%Startup",
+        @"HKCU\Software\Microsoft\DirectX\UserGpuPreferences",
+        @"HKCU\Software\Microsoft\Speech_OneCore\Settings",
+        @"HKCU\Software\Microsoft\input\TIPC",
+        @"HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings",
+        @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies",
+        @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore",
+        @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CPSS\Store",
+        @"HKLM\SYSTEM\Maps",
     ];
 
     /// <summary>Keys (and their subtrees) that change by themselves: usage history, caches, device and network state, update and antivirus bookkeeping.</summary>
@@ -112,6 +124,12 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\(?!LocalDumps)[^\\]+",
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Security and Maintenance\\Checks",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\VSS\\Diag",
+        // Windows' own bookkeeping, seen changing with no tool running: Explorer's per-extension Open With lists,
+        // the network broker's cache, performance counter indexes, the storage management service's session
+        // (which can't be written back even elevated), and System Restore's volatile state.
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\[^\\]+\\(OpenWithList|OpenWithProgids)",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(NcbService\\NCBKapiNlmCache|WmiApRpl\\Performance|DsmSvc\\State)",
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore\\Volatile",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows Search\\(CatalogNames|Gather|Gathering Manager|CrawlScopeManager|Databases|UsnNotifier|Applications|ProjectModel|FileChangeClientConfigs|Preferences\\Collector|SetupCompletedSuccessfully|VolumeInfoCache|Tri)",
     ];
 
@@ -123,9 +141,30 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"^(LastUsedTimeStart|LastUsedTimeStop|LastWriteTime|LastAccessTime|ShutdownTime|Epoch|LastBootSucceeded|LastAliveStamp|LastAliveUptime|DirtyShutdownCount|LastShutdownTime|DhcpIPAddress|DhcpSubnetMask|DhcpServer|Lease|LeaseObtainedTime|LeaseTerminatesTime|T1|T2|DhcpDefaultGateway|DhcpNameServer|DhcpDomain|DhcpInterfaceOptions|DhcpGatewayHardware|DhcpGatewayHardwareCount|LastBoot|CurrentMoveCount|IdleTime|LastScan.*|LastCheck.*|Last.*Time(Stamp)?|.*Timestamp|.*TimeStamp|MRUList(Ex)?|NextRunTime|StartTime|StopTime|PreviousShutdownTime|ScanTime|LastLogOffEndTimePerfCounter|LastTaskOperationHandle|TaskbarStateLastRun|ParseAutoexec|cmproxyd-.*|BootId|WaitForIdleState|Settings)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    /// <summary>
+    /// Values that change by themselves in one key whose other values are settings: (key, value names). Windows
+    /// writes them on its own, and some (TrustedInstaller's Events) can't be written back even elevated.
+    /// </summary>
+    private static readonly (string Key, string Values)[] KeyNoiseValues =
+    [
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Winlogon\\Notifications\\Components\\TrustedInstaller", "Events"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing", "SecureBootTelemetryState"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Srp\\Gp", "LastSmartlockerEnabled|RuleCount"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "KGLToGCSUpdatedRevision"),
+        // SystemRestorePointCreationFrequency is a setting and stays.
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore", "LastIndex|RPSessionInterval|FirstRun"),
+    ];
+
+    private static readonly (Regex Key, Regex Values)[] KeyNoise = KeyNoiseValues
+        .Select(n => (
+            new Regex($"^(?:{n.Key})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled),
+            new Regex($"^(?:{n.Values})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled)))
+        .ToArray();
+
     internal static bool IsNoise(string key) => Noise.IsMatch(key);
 
     internal static bool IsNoiseValue(string key, string name) =>
+        KeyNoise.Any(n => n.Key.IsMatch(key) && n.Values.IsMatch(name)) ||
         NoiseValue.IsMatch(name)
         // "Settings" is noise only for the few binary blobs that track windows; elsewhere it's a real setting.
         && (!name.Equals("Settings", StringComparison.OrdinalIgnoreCase) || key.Contains(@"\Explorer\StuckRects", StringComparison.OrdinalIgnoreCase) || key.Contains(@"\Explorer\MMStuckRects", StringComparison.OrdinalIgnoreCase));

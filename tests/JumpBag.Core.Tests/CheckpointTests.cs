@@ -420,6 +420,69 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps")]
     public void KeepsWhereTweaksLive(string key) => Assert.False(RegistryArea.IsNoise(key));
 
+    /// <summary>Where WinUtil, Win11Debloat and hand tweaks write, measured in a sandbox: saved, and not taken for noise.</summary>
+    [Theory]
+    [InlineData(@"HKCU\AppEvents\Schemes\Apps\.Default\DeviceConnect\.Current")]
+    [InlineData(@"HKCU\Console\%%Startup")]
+    [InlineData(@"HKCU\Software\Microsoft\DirectX\UserGpuPreferences")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings")]
+    [InlineData(@"HKCU\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy")]
+    [InlineData(@"HKCU\Software\Microsoft\input\TIPC")]
+    [InlineData(@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies\DataCollection")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore")]
+    [InlineData(@"HKLM\SYSTEM\Maps")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CPSS\Store\AllowTelemetry")]
+    public void DefaultRootsCoverWhereTweaksLive(string key)
+    {
+        Assert.Contains(RegistryArea.DefaultRoots, r => RegistryArea.Under(key, r));
+        Assert.False(RegistryArea.IsNoise(key));
+    }
+
+    /// <summary>What Windows changed by itself while no tool ran (the sandbox's control run), and can't always be written back.</summary>
+    [Theory]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Winlogon\Notifications\Components\TrustedInstaller", "Events")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\DsmSvc\State", "SessionNumber")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\NcbService\NCBKapiNlmCache\2", "Data")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\WmiApRpl\Performance", "First Counter")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "SecureBootTelemetryState")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Srp\Gp", "LastSmartlockerEnabled")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Srp\Gp", "RuleCount")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "KGLToGCSUpdatedRevision")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore", "LastIndex")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore", "RPSessionInterval")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore", "FirstRun")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore\Volatile", "Any")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.7z\OpenWithList", "a")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.zst\OpenWithProgids", "7-Zip.zst")]
+    public void WindowsOwnBookkeepingIsNoise(string key, string value) =>
+        Assert.True(RegistryArea.IsNoise(key) || RegistryArea.IsNoiseValue(key, value));
+
+    /// <summary>Real settings next to that bookkeeping stay in the diff, even where Windows itself changed them.</summary>
+    [Theory]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore", "SystemRestorePointCreationFrequency")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "AvailableUpdates")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Winlogon\Notifications\Components\TrustedInstaller", "DllName")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.txt\UserChoice", "ProgId")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.SecurityAndMaintenance", "Enabled")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\BITS", "Start")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\BITS", "DelayedAutostart")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "FirstRun")]
+    public void SettingsNextToBookkeepingStay(string key, string value)
+    {
+        Assert.False(RegistryArea.IsNoise(key));
+        Assert.False(RegistryArea.IsNoiseValue(key, value));
+    }
+
+    [Fact]
+    public void WindowsOwnTaskTogglesAreNoise()
+    {
+        var path = @"\Microsoft\Windows\WindowsAI\ClickToDo\ModelCachingIdle";
+        Assert.True(TasksArea.IsNoise(path));
+        Assert.Empty(TasksArea.Compare([new(path, true, "<Task/>")], [new(path, false, "<Task/>")]));
+        Assert.False(TasksArea.IsNoise(@"\Microsoft\Windows\AppID\PolicyConverter"));
+    }
+
     private static RegistrySnapshot Snapshot(string key, string name, RegValue value) => new()
     {
         Roots = [key],
