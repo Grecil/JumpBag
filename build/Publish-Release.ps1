@@ -4,9 +4,9 @@
 
 .DESCRIPTION
     For each runtime (win-x64 and win-arm64 by default) it publishes the CLI (jumpbag.exe), the MCP server
-    (jumpbag-mcp.exe), the service (jumpbag-service.exe) and the tray (jumpbag-tray.exe) as single files,
-    adds the packs, the skill, the licence and the README, and zips the folder as
-    jumpbag-<version>-<runtime>.zip. SHA256SUMS.txt lists every zip's SHA-256.
+    (jumpbag-mcp.exe), the service (jumpbag-service.exe) and the tray (jumpbag-tray.exe) as single files (or
+    sharing one .NET runtime in the same folder with -SharedRuntime), adds the packs, the skill, the licence
+    and the README, and zips the folder as jumpbag-<version>-<runtime>.zip. SHA256SUMS.txt lists every zip's SHA-256.
 
     PowerShell's module manifests can't go inside a single file; they ship beside jumpbag.exe in
     runtimes\win\lib\<tfm>\Modules, which is where the hosted PowerShell looks for them.
@@ -29,7 +29,7 @@
     Only zip the folders an earlier -Build made, and write SHA256SUMS.txt.
 
 .PARAMETER SharedRuntime
-    Publish all four programs into one folder sharing a single .NET runtime instead of four single-file executables.
+    Applies with -Build (including the default full run): publish all four programs into one folder sharing a single .NET runtime instead of four single-file executables.
 #>
 param(
     [string] $Version,
