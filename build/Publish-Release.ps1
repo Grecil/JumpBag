@@ -27,13 +27,17 @@
 
 .PARAMETER Package
     Only zip the folders an earlier -Build made, and write SHA256SUMS.txt.
+
+.PARAMETER SharedRuntime
+    Publish all four programs into one folder sharing a single .NET runtime instead of four single-file executables.
 #>
 param(
     [string] $Version,
     [string[]] $Runtime = @('win-x64', 'win-arm64'),
     [string] $Out,
     [switch] $Build,
-    [switch] $Package
+    [switch] $Package,
+    [switch] $SharedRuntime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,9 +61,12 @@ foreach ($rid in $Runtime) {
 
     if ($Build) {
         Write-Host "== $name"
+        $singleFileArgs = if ($SharedRuntime) { @() } else {
+            @('-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true')
+        }
         foreach ($project in $projects) {
             & dotnet publish (Join-Path $repo "src\$project") --configuration Release --runtime $rid --self-contained `
-                -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+                @singleFileArgs `
                 -p:DebugType=none -p:Version=$Version -p:JumpBagRelease=true --output $stage --nologo -v quiet
             if ($LASTEXITCODE -ne 0) { throw "dotnet publish of $project for $rid failed." }
         }
