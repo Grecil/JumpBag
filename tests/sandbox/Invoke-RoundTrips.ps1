@@ -28,6 +28,10 @@
     Run the time machine's acceptance test (tests\sandbox\time-machine.ps1) instead: a checkpoint, 50
     debloat-style changes made outside JumpBag, then diff must list them all and rollback must put them all back.
 
+.PARAMETER TweakTool
+    Run a real third-party tweak tool (tests\sandbox\tweak-tools.ps1) inside Windows Sandbox under a
+    default checkpoint and a wide registry checkpoint: None, WinUtil, Win11Debloat, or Sophia.
+
 .PARAMETER TimeoutMinutes
     How long to wait for the Sandbox before giving up. Default 40.
 
@@ -49,10 +53,15 @@ param(
     [switch] $DisableAppControlInSandbox,
     [switch] $Scenarios,
     [switch] $Checkup,
-    [switch] $TimeMachine
+    [switch] $TimeMachine,
+    [ValidateSet('None', 'WinUtil', 'Win11Debloat', 'Sophia')]
+    [string] $TweakTool
 )
 
 $ErrorActionPreference = 'Stop'
+if (($Scenarios, $TimeMachine, [bool]$TweakTool | Where-Object { $_ }).Count -gt 1) {
+    throw 'Pass at most one of -Scenarios, -TimeMachine, or -TweakTool.'
+}
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $sandbox = Join-Path $env:SystemRoot 'System32\WindowsSandbox.exe'
 if (-not (Test-Path $sandbox)) {
@@ -115,6 +124,10 @@ elseif ($TimeMachine) {
     Copy-Item -Path (Join-Path $PSScriptRoot 'time-machine.ps1') -Destination $stage
     $resultFile = 'time-machine.json'
 }
+elseif ($TweakTool) {
+    Copy-Item -Path (Join-Path $PSScriptRoot 'tweak-tools.ps1') -Destination $stage
+    $resultFile = "tweak-tools-$TweakTool.json"
+}
 else {
     $verbs = "'pack','roundtrip','C:\jumpbag\packs'"
     $resultFile = 'roundtrip.json'
@@ -134,8 +147,28 @@ $appControl = if ($DisableAppControlInSandbox) {
 $launch = if ($TimeMachine) {
     $dllArgument = if ($Release) { '' } else { "'-Dll','C:\jumpbag\cli\jumpbag.dll'," }
     "`$launchExe = 'powershell.exe'; `$arguments = @('-NoProfile','-ExecutionPolicy','Bypass','-File','C:\jumpbag\time-machine.ps1','-Exe',`$exe,$dllArgument'-Results',`$results)"
+} elseif ($TweakTool) {
+    $dllArgument = if ($Release) { '' } else { "'-Dll','C:\jumpbag\cli\jumpbag.dll'," }
+    "`$launchExe = 'powershell.exe'; `$arguments = @('-NoProfile','-ExecutionPolicy','Bypass','-File','C:\jumpbag\tweak-tools.ps1','-Tool','$TweakTool','-Exe',`$exe,$dllArgument'-Results',`$results)"
 } else {
     "`$launchExe = `$exe; `$arguments = @($firstArgument$verbs,'--out',`"`$results\$resultFile`"$filter)"
+}
+
+$waitLaunch = if ($TweakTool) {
+    # Tools restart Explorer or leave Windows helpers running that inherit redirected pipes, so wait on the PID only.
+    @'
+    $process = Start-Process -FilePath $launchExe -ArgumentList $arguments -PassThru -WindowStyle Hidden
+    $handle = $process.Handle
+    while (-not $process.HasExited) { Start-Sleep -Seconds 2 }
+    $process.Refresh()
+    $code = $process.ExitCode
+'@
+} else {
+    @'
+    $process = Start-Process -FilePath $launchExe -ArgumentList $arguments -Wait -PassThru -NoNewWindow `
+        -RedirectStandardOutput "$results\roundtrip.log" -RedirectStandardError "$results\roundtrip.err"
+    $code = $process.ExitCode
+'@
 }
 
 $run = @"
@@ -149,9 +182,7 @@ try {
     `$exe = '$exeInside'
     "user: `$env:USERNAME; program present: `$(Test-Path `$exe) (`$exe); .NET installed: `$(Test-Path 'C:\Program Files\dotnet\dotnet.exe')" | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
     $launch
-    `$process = Start-Process -FilePath `$launchExe -ArgumentList `$arguments -Wait -PassThru -NoNewWindow ``
-        -RedirectStandardOutput "`$results\roundtrip.log" -RedirectStandardError "`$results\roundtrip.err"
-    `$code = `$process.ExitCode
+$waitLaunch
 }
 catch {
     `$_ | Out-String | Out-File "`$results\diagnostics.txt" -Append -Encoding ascii
