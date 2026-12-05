@@ -78,7 +78,7 @@ public static class SessionTools
             {
                 process.Kill(entireProcessTree: true);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException)
             {
                 // it exited just now
             }

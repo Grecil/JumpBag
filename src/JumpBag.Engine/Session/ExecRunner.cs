@@ -343,7 +343,7 @@ public sealed class ExecRunner(Journal journal)
                 {
                     process.Kill(entireProcessTree: true);
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
                 {
                     // it exited just now, or couldn't be stopped
                 }
