@@ -9,13 +9,14 @@
     before versions\ and current (cli, packs, mcp, tray, and the tray's Run value). Then, from the unzipped release:
       jumpbag setup --service
     and checks: the release is in versions\ with current pointing to it, current is on PATH, the old folders are
-    gone, the tray runs and starts at sign-in, each settings file names current\jumpbag-mcp.exe, the service runs,
-    the MCP server lists its tools, and a plan from a non-elevated process asks for an elevated terminal. Before
-    setup, the release's own jumpbag.exe says setup hasn't run. A second setup (an upgrade) leaves one version
-    folder. Then
-      jumpbag setup --remove --service
-    and checks the registrations, PATH, the tray, the service and the program folder are gone. Results go to
-    results\setup.txt.
+    gone, the tray (on in the old install) is kept and starts from current, each settings file names
+    current\jumpbag-mcp.exe, the service runs, the MCP server lists its tools, and a plan from a non-elevated process
+    asks for an elevated terminal. Before setup, the release's own jumpbag.exe says setup hasn't run. Then:
+      jumpbag setup --remove --tray --service   only those two go; the clients and PATH stay
+      jumpbag setup                             an upgrade: one version folder, and the tray and service stay off
+      jumpbag setup --tray --service            both come back
+      jumpbag setup --remove                    the registrations, PATH, the tray, the service and its folder go
+    Results go to results\setup.txt.
 
 .PARAMETER Release
     The release zip or unzipped folder (win-x64).
@@ -85,8 +86,10 @@ Log "   $note"
 Check 'a copy setup did not install says setup has not run' ($note -match "isn't set up yet")
 
 Log '== jumpbag setup --service'
-& $exe setup --service *>&1 | ForEach-Object { Log "   $_" }
+$said = & $exe setup --service *>&1 | Out-String
+$said -split "`r?`n" | ForEach-Object { Log "   $_" }
 Check 'setup exit code 0' ($LASTEXITCODE -eq 0)
+Check 'setup says the tray was on already' ($said -match 'It was on already')
 
 $versions = @(Get-ChildItem (Join-Path $root 'versions') -Directory -ErrorAction SilentlyContinue)
 $target = (Get-Item $current -ErrorAction SilentlyContinue).Target
@@ -95,7 +98,7 @@ Check "current points to it ($target)" ($versions.Count -eq 1 -and "$target".Tri
 Check 'CLI, packs and skill in current' ((Test-Path "$current\jumpbag.exe") -and (Test-Path "$current\packs\network\pack.yaml") -and (Test-Path "$current\skill\jumpbag\SKILL.md"))
 Check 'current is on the user PATH' ((UserPath) -split ';' -contains $current)
 foreach ($old in 'cli', 'packs', 'mcp', 'tray') { Check "old folder $old removed" (-not (Test-Path (Join-Path $root $old))) }
-Check "the tray starts at sign-in from current ($(RunValue))" ((RunValue) -eq ('"' + "$current\jumpbag-tray.exe" + '"'))
+Check "the tray, on before, starts at sign-in from current ($(RunValue))" ((RunValue) -eq ('"' + "$current\jumpbag-tray.exe" + '"'))
 Start-Sleep -Seconds 5
 Check 'the tray is running' ([bool] (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))
 
@@ -140,17 +143,39 @@ Log '== jumpbag version, after setup'
 $note = & $exe version 2>&1 | Out-String
 Check "the same version says nothing more ($($note.Trim()))" ($note -notmatch 'setup')
 
-Log '== jumpbag setup again (an upgrade)'
+Log '== jumpbag setup --remove --tray --service (only those)'
+& "$current\jumpbag.exe" setup --remove --tray --service *>&1 | ForEach-Object { Log "   $_" }
+Check 'remove of the tray and service exit code 0' ($LASTEXITCODE -eq 0)
+Check 'the tray no longer starts at sign-in' (-not (RunValue))
+Check 'the tray is stopped' (-not (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))
+Check 'service removed' (-not (Get-Service JumpBag -ErrorAction SilentlyContinue))
+Check 'VS Code still registered' ((Get-Content $files.vscode -Raw | ConvertFrom-Json).servers.jumpbag.command -eq $server)
+Check 'current still on PATH' ((UserPath) -split ';' -contains $current)
+
+Log '== jumpbag setup again (an upgrade, nothing asked for)'
 Start-Sleep -Seconds 1
-& $exe setup *>&1 | ForEach-Object { Log "   $_" }
+$said = & $exe setup *>&1 | Out-String
+$said -split "`r?`n" | ForEach-Object { Log "   $_" }
 Check 'second setup exit code 0' ($LASTEXITCODE -eq 0)
 $versions = @(Get-ChildItem (Join-Path $root 'versions') -Directory -ErrorAction SilentlyContinue)
 $target = (Get-Item $current -ErrorAction SilentlyContinue).Target
 Check "the earlier version was removed ($($versions.Name -join ', '))" ($versions.Count -eq 1 -and "$target".TrimEnd('\') -eq $versions[0].FullName)
 Check 'current is on PATH once' (@((UserPath) -split ';' | Where-Object { $_ -eq $current }).Count -eq 1)
+Check 'the tray stays off' (-not (RunValue) -and -not (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))
+Check 'the service stays off' (-not (Get-Service JumpBag -ErrorAction SilentlyContinue))
+Check 'setup names --tray and --service as optional' ($said -match 'setup --tray' -and $said -match 'setup --service')
 
-Log '== jumpbag setup --remove --service'
-& "$current\jumpbag.exe" setup --remove --service *>&1 | ForEach-Object { Log "   $_" }
+Log '== jumpbag setup --tray --service'
+Start-Sleep -Seconds 1
+& $exe setup --tray --service *>&1 | ForEach-Object { Log "   $_" }
+Check 'third setup exit code 0' ($LASTEXITCODE -eq 0)
+Check "the tray starts at sign-in again ($(RunValue))" ((RunValue) -eq ('"' + "$current\jumpbag-tray.exe" + '"'))
+Start-Sleep -Seconds 5
+Check 'the tray is running again' ([bool] (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))
+Check 'service running again' ((Get-Service JumpBag -ErrorAction SilentlyContinue).Status -eq 'Running')
+
+Log '== jumpbag setup --remove (everything)'
+& "$current\jumpbag.exe" setup --remove *>&1 | ForEach-Object { Log "   $_" }
 Check 'remove exit code 0' ($LASTEXITCODE -eq 0)
 Check 'VS Code unregistered' (-not ((Get-Content $files.vscode -Raw | ConvertFrom-Json).servers.PSObject.Properties.Name -contains 'jumpbag'))
 $cursor = Get-Content $files.cursor -Raw | ConvertFrom-Json

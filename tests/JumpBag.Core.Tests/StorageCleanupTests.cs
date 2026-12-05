@@ -65,10 +65,20 @@ public sealed class StorageCleanupTests : IDisposable
         Assert.True(categories.Count(present.Contains) >= categories.Count - 3, string.Join(", ", categories.Where(c => !present.Contains(c))));
     }
 
+    [Fact]
+    public void TheAppCacheActionOffersExactlyTheCatalog()
+    {
+        var values = ActionCatalog.Load(Packs()).Find("storage.app-cache.clear")!.Manifest.Params["app"].Values!;
+
+        Assert.Equal(JumpBag.Core.Insight.FolderKinds.Catalog.Select(c => c.Id), values);
+    }
+
     [Theory]
     [InlineData("storage.dev-cache.clear", "cache=npm")]
     [InlineData("storage.disk-cleanup.run", "category=Update Cleanup")]
+    [InlineData("storage.disk-cleanup.run", "category=Windows Defender")]
     [InlineData("storage.storage-sense.enable", "")]
+    [InlineData("storage.app-cache.clear", "app=nvidia")]
     public void NewActionsPlanCleanly(string actionId, string raw)
     {
         var parameters = raw.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => p[1]);

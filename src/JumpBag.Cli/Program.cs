@@ -299,6 +299,29 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.UserFoldersCollector.Collect()));
                 return 0;
 
+            case ["disk", .. var rest]:
+            {
+                string? diskPath = null;
+                int budget = 25, files = 15;
+                for (var i = 0; i < rest.Length; i++)
+                {
+                    if (rest[i] == "--budget" && i + 1 < rest.Length && int.TryParse(rest[i + 1], out var b))
+                        (budget, i) = (b, i + 1);
+                    else if (rest[i] == "--files" && i + 1 < rest.Length && int.TryParse(rest[i + 1], out var f))
+                        (files, i) = (f, i + 1);
+                    else if (!rest[i].StartsWith("--", StringComparison.Ordinal) && diskPath is null)
+                        diskPath = rest[i];
+                    else
+                    {
+                        stderr.WriteLine($"Unknown disk option: {rest[i]}");
+                        return 2;
+                    }
+                }
+
+                stdout.WriteLine(InsightJson.Serialize(FolderUsageCollector.Collect(diskPath, budget, files)));
+                return 0;
+            }
+
             case ["bluetooth", .. var rest]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.BluetoothCollector.Collect()));
                 return 0;
@@ -567,6 +590,8 @@ internal static class Cli
         writer.WriteLine("  jumpbag camera                      Cameras, camera privacy switches and which app uses the camera. Read-only.");
         writer.WriteLine("  jumpbag bluetooth                   Bluetooth adapter, on or off, paired devices, connection and battery. Read-only.");
         writer.WriteLine("  jumpbag folders                     Where Desktop, Documents and other folders live, and whether OneDrive backs them up. Read-only.");
+        writer.WriteLine("  jumpbag disk [path] [--budget S]    Where a folder's space sits (the system drive by default): hotspots labeled");
+        writer.WriteLine("      [--files N]                   Windows, app, cache, rebuildable, repo or personal, hidden files counted. Read-only.");
         writer.WriteLine("  jumpbag kernel-memory [--remember]  Kernel pools, top pool tags and their drivers, growth since a remembered sample,");
         writer.WriteLine("                                    trace sessions and handle leaks. --remember saves a sample (pool sizes only).");
         writer.WriteLine("  jumpbag policies [--find <text>]    Group Policy and MDM: who manages the PC, policies set and what they do. Read-only.");
@@ -619,9 +644,10 @@ internal static class Cli
         writer.WriteLine("                                    terminal). Hazards need --yes; nothing runs during a safety stop. Journaled.");
         writer.WriteLine("  jumpbag pack validate <folder>...   Check packs against the pack checklist.");
         writer.WriteLine("                                    A folder can be one pack or a folder of packs.");
-        writer.WriteLine("  jumpbag setup [<client>...] [--service]  Install this release, put it on PATH, start the tray at sign-in and");
-        writer.WriteLine("                                    register it with every AI client here (or those named: claude-code,");
-        writer.WriteLine("                                    claude-desktop, cursor, vscode, codex); --remove undoes it.");
+        writer.WriteLine("  jumpbag setup [<client>...] [--tray] [--service]  Install this release, put it on PATH and register it");
+        writer.WriteLine("                                    with every AI client here (or those named: claude-code, claude-desktop,");
+        writer.WriteLine("                                    cursor, vscode, codex). The tray icon and the watcher service are off unless");
+        writer.WriteLine("                                    asked for. --remove undoes it, or with --tray or --service just those.");
         writer.WriteLine("  jumpbag version                     Show the version.");
         writer.WriteLine("  jumpbag help                        Show this help.");
     }

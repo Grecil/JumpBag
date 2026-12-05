@@ -178,11 +178,11 @@ Only one change runs at a time; a second `jumpbag run` waits for nothing and is 
 
 The journal is one JSON file per change in `%LOCALAPPDATA%\JumpBag\journal` (override with `--journal` or `JUMPBAG_JOURNAL`). `jumpbag journal` lists changes; `jumpbag journal <entry>` shows every step.
 
-Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (names registry hazards; `hive: HKCU` also limits writes to one hive; with `value`, a core service's `Start` turned back on isn't one), `service_change_allowed` (names core services turned down), `path_change_allowed` (names system folders and other accounts' profiles), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
+Built-in names available today: preconditions `os_build_at_least`, `registry_key_exists`, `registry_write_allowed` (names registry hazards; `hive: HKCU` also limits writes to one hive; with `value`, a core service's `Start` turned back on isn't one), `service_change_allowed` (names core services turned down), `path_change_allowed` (names system folders and other accounts' profiles), `delete_allowed` (names deleting your files, an app's data, Windows' own or another account's; caches and rebuildable folders are none), `service_exists`, `adapter_exists`; capture `registry_value` (use `name: (default)` for a key's default value), `service_state`; checks `registry_value_equals`, `registry_value_absent`, `file_exists`, `file_absent`, `service_state_is`, `internet_reachable`, `resolve`, `gateway_reachable`, `recycle_bin_empty`; and `script` everywhere. Other reserved names make `jumpbag plan` report "not implemented yet".
 
 Hazard detection follows only the code an action can reach: top-level statements, its apply function, and the functions that one calls. Several actions can share one script file.
 
-An action that writes a registry path, a service or a file owner taken from a parameter should start with `registry_write_allowed`, `service_change_allowed` or `path_change_allowed`, so the plan can name a hazard before it runs.
+An action that writes a registry path, a service or a file owner taken from a parameter should start with `registry_write_allowed`, `service_change_allowed` or `path_change_allowed` (one that deletes a path, with `delete_allowed`), so the plan can name a hazard before it runs.
 
 ## Tests
 

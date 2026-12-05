@@ -103,7 +103,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     /// <summary>
     /// The hazards this change would cause with these parameters: its declarative registry writes, the registry
-    /// paths, services and files its registry_write_allowed, service_change_allowed and path_change_allowed preconditions name, and the
+    /// paths, services and files its registry_write_allowed, service_change_allowed, path_change_allowed and delete_allowed preconditions name, and the
     /// hazardous operations and literal registry paths in its apply script.
     /// </summary>
     private static List<Hazard> FindHazards(CatalogAction action, IReadOnlyDictionary<string, object> parameters)
@@ -125,6 +125,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 found.Add(core);
             else if (name == "path_change_allowed" && args?["path"]?.ToString() is { } target && Hazards.Path(target) is { } location)
                 found.Add(location);
+            else if (name == "delete_allowed" && args?["path"]?.ToString() is { } doomed && Hazards.Delete(doomed) is { } deletion)
+                found.Add(deletion);
         }
 
         if (manifest.Apply is { } apply)

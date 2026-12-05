@@ -15,7 +15,7 @@ Build what works on every PC with no setup and leads to a fix. Hand off anything
 Also out of scope:
 - Remote diagnostics over WinRM or PowerShell remoting, for now: JumpBag works on the PC it runs on.
 - Any transport but stdio for the MCP server. Any local program, and possibly web pages, could reach an HTTP endpoint.
-- Registry cleaners and "orphan" scans.
+- Registry cleaners, and anything that deletes on its own. JumpBag may point out data that looks left by an uninstalled app; the person decides, one item at a time.
 - Code under a licence that isn't compatible with Apache 2.0 (MIT, BSD and Apache are), and code from any source without credit. When you credit an idea, link only pages you have opened yourself.
 
 ## Development setup

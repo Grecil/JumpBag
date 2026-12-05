@@ -1,0 +1,149 @@
+{
+  "_comment": "Apps' caches and logs that the app rebuilds by itself. storage.app-cache.clear clears them (its app values must match these ids), and get_folder_usage labels them. Every path is under the user profile; * matches one folder name. processes: the app is refused while one of them runs.",
+  "caches": [
+    {
+      "id": "edge",
+      "name": "Microsoft Edge cache",
+      "processes": ["msedge"],
+      "paths": [
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\GPUCache"
+      ]
+    },
+    {
+      "id": "chrome",
+      "name": "Google Chrome cache",
+      "processes": ["chrome"],
+      "paths": [
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache"
+      ]
+    },
+    {
+      "id": "brave",
+      "name": "Brave cache",
+      "processes": ["brave"],
+      "paths": [
+        "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cache",
+        "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Code Cache",
+        "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\GPUCache"
+      ]
+    },
+    {
+      "id": "firefox",
+      "name": "Firefox cache",
+      "processes": ["firefox"],
+      "paths": ["%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2"]
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code cache and logs",
+      "processes": ["Code"],
+      "paths": [
+        "%APPDATA%\\Code\\Cache",
+        "%APPDATA%\\Code\\CachedData",
+        "%APPDATA%\\Code\\Code Cache",
+        "%APPDATA%\\Code\\GPUCache",
+        "%APPDATA%\\Code\\CachedExtensionVSIXs",
+        "%APPDATA%\\Code\\logs"
+      ]
+    },
+    {
+      "id": "discord",
+      "name": "Discord cache",
+      "processes": ["Discord"],
+      "paths": ["%APPDATA%\\discord\\Cache", "%APPDATA%\\discord\\Code Cache", "%APPDATA%\\discord\\GPUCache"]
+    },
+    {
+      "id": "slack",
+      "name": "Slack cache",
+      "processes": ["slack"],
+      "paths": ["%APPDATA%\\Slack\\Cache", "%APPDATA%\\Slack\\Code Cache", "%APPDATA%\\Slack\\GPUCache"]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify cache",
+      "processes": ["Spotify"],
+      "paths": ["%LOCALAPPDATA%\\Spotify\\Storage", "%LOCALAPPDATA%\\Spotify\\Data"]
+    },
+    {
+      "id": "steam",
+      "name": "Steam web cache",
+      "processes": ["steam", "steamwebhelper"],
+      "paths": ["%LOCALAPPDATA%\\Steam\\htmlcache"]
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games Launcher web cache and logs",
+      "processes": ["EpicGamesLauncher"],
+      "paths": ["%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*", "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs"]
+    },
+    {
+      "id": "jetbrains",
+      "name": "JetBrains IDE caches and logs",
+      "processes": ["idea64", "pycharm64", "rider64", "webstorm64", "clion64", "goland64", "rustrover64", "datagrip64", "phpstorm64", "rubymine64"],
+      "paths": ["%LOCALAPPDATA%\\JetBrains\\*\\caches", "%LOCALAPPDATA%\\JetBrains\\*\\log"]
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA shader caches",
+      "processes": [],
+      "paths": [
+        "%LOCALAPPDATA%\\NVIDIA\\DXCache",
+        "%LOCALAPPDATA%\\NVIDIA\\GLCache",
+        "%LOCALAPPDATA%\\NVIDIA Corporation\\NV_Cache",
+        "%USERPROFILE%\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache"
+      ]
+    },
+    {
+      "id": "amd",
+      "name": "AMD shader caches",
+      "processes": [],
+      "paths": ["%LOCALAPPDATA%\\AMD\\DxCache", "%LOCALAPPDATA%\\AMD\\DxcCache", "%LOCALAPPDATA%\\AMD\\GLCache", "%LOCALAPPDATA%\\AMD\\VkCache"]
+    },
+    {
+      "id": "directx",
+      "name": "DirectX shader cache",
+      "processes": [],
+      "paths": ["%LOCALAPPDATA%\\D3DSCache"]
+    },
+    {
+      "id": "powertoys",
+      "name": "PowerToys logs",
+      "processes": [],
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\PowerToys\\Logs", "%LOCALAPPDATA%\\Microsoft\\PowerToys\\*\\Logs"]
+    },
+    {
+      "id": "onedrive-logs",
+      "name": "OneDrive logs",
+      "processes": [],
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\OneDrive\\logs"]
+    },
+    {
+      "id": "remote-desktop",
+      "name": "Remote Desktop bitmap cache",
+      "processes": ["mstsc"],
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\Terminal Server Client\\Cache"]
+    },
+    {
+      "id": "certificate-cache",
+      "name": "Downloaded certificate lists (Windows' network certificate cache)",
+      "processes": [],
+      "paths": ["%USERPROFILE%\\AppData\\LocalLow\\Microsoft\\CryptnetUrlCache\\Content", "%USERPROFILE%\\AppData\\LocalLow\\Microsoft\\CryptnetUrlCache\\MetaData"]
+    },
+    {
+      "id": "bun",
+      "name": "Bun package cache",
+      "processes": ["bun"],
+      "paths": ["%USERPROFILE%\\.bun\\install\\cache"]
+    },
+    {
+      "id": "nuget-http",
+      "name": "NuGet download cache",
+      "processes": [],
+      "paths": ["%LOCALAPPDATA%\\NuGet\\v3-cache", "%LOCALAPPDATA%\\NuGet\\plugins-cache"]
+    }
+  ]
+}

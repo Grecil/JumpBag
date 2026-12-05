@@ -2,9 +2,9 @@ name: storage
 version: 0.1.0
 title: Storage cleanup
 description: >-
-  Free disk space safely: old temp files (Auto tier) and the Recycle Bin (Confirm tier).
-  These actions delete data, so they are irreversible by design and limited to data
-  that apps recreate, or that the user has already thrown away.
+  Free disk space safely: temp files and caches that apps rebuild (Auto tier), Windows' own Disk
+  Cleanup categories and the Recycle Bin (Confirm tier), and one file or folder at a time to the
+  Recycle Bin, which undo reverses. Deleting your files or an app's data is a hazard that needs a yes.
 maintainers:
   - project-maintainers
 min_windows_build: 19045

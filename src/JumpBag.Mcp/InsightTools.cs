@@ -19,6 +19,14 @@ public static class InsightTools
         [Description("How many of the largest files (over 100 MB) to list. Default 20.")] int largest_files = 20) =>
         InsightJson.Serialize(DiskUsageCollector.Collect(budget_seconds, Math.Clamp(largest_files, 0, 100)));
 
+    [McpServerTool(Name = "get_folder_usage", Title = "Folder usage drill-down", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Where a folder's space sits, in one scan (the system drive by default; hidden and system files counted, junctions listed but not followed): up to 20 hotspots, the deepest folders holding at least 1% of it, each with its label, size, file count, last change and largest items, plus the largest files anywhere under it. Labels: windows, app, cache, rebuildable, repo, personal (anything not recognized is personal), other-account. Windows' own folders, caches, rebuildable folders (node_modules, venv, build output) and .git are totals, never broken down; an app's folder is a total unless you ask for its path. Breakdown \"folders\" means asking for that path shows more; \"files\" means its own files are the space. leftover marks app data that looks left by an uninstalled app. Results marked partial are lower bounds.")]
+    public static string GetFolderUsage(
+        [Description("The folder to scan. Default: the system drive.")] string? path = null,
+        [Description("Time limit in seconds (5 to 300). Default 25; a whole drive often needs 60 to 120.")] int budget_seconds = 25,
+        [Description("How many of the largest files to list. Default 15.")] int largest_files = 15) =>
+        InsightJson.Serialize(FolderUsageCollector.Collect(string.IsNullOrWhiteSpace(path) ? null : path, budget_seconds, Math.Clamp(largest_files, 0, 100)));
+
     [McpServerTool(Name = "get_startup_items", Title = "Startup items", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Programs that start with Windows, with findings for entries whose program no longer exists: Run registry keys, Startup folders, Store apps' startup tasks (on, off, turned off by the user or by a policy), and scheduled tasks that run at boot or logon (all but Windows' own under \\Microsoft\\Windows, so Office's count), each with its command and whether it is enabled (as in Task Manager's Startup tab).")]
     public static string GetStartupItems() => InsightJson.Serialize(StartupCollector.Collect());

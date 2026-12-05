@@ -10,7 +10,7 @@ The CLI exposes the same data with `jumpbag snapshot`.
 
 ## Tools
 
-All 42 tools are listed here. All but three are read-only (the network tools send test traffic and nothing else); `start_session`, `end_session` and `exec` open an administrator session and run commands through it, with the CLI's rules (one UAC prompt, hazards need approval, every command journaled). A test checks that this table lists every tool the server has.
+All 43 tools are listed here. All but three are read-only (the network tools send test traffic and nothing else); `start_session`, `end_session` and `exec` open an administrator session and run commands through it, with the CLI's rules (one UAC prompt, hazards need approval, every command journaled). A test checks that this table lists every tool the server has.
 
 **The PC**
 
@@ -19,6 +19,7 @@ All 42 tools are listed here. All but three are read-only (the network tools sen
 | `get_checkup` | The quick checks at once (about 20 seconds): findings only, upstream causes first (a safety stop, a pending restart, a failing or nearly full system disk, an organisation managing the PC, memory nearly full), then by severity, each with the tool for detail and the actions it names; ends with what wasn't checked |
 | `get_system_overview` | Windows version, uptime, PC model, CPU, RAM and modules, GPUs and drivers, disks, volumes, network adapters, battery charge |
 | `get_disk_usage` | Free space, Recycle Bin, pagefile and hibernation files, known space users with cleanup hints, biggest profile and AppData folders, largest files |
+| `get_folder_usage` | The drill-down (also `jumpbag disk [path]`): one scan of a folder or drive, hidden and system files counted, junctions listed but not followed. Up to 20 hotspots, the deepest folders holding 1% or more, each labeled windows, app, cache, rebuildable, repo, personal or other-account, with its largest items; the largest files anywhere under it. Windows' own folders, caches, rebuildable folders and `.git` are totals and never broken down (asked for a path inside one, it answers with that folder's total); an app's folder is a total unless asked for directly. App data no installed app matches, untouched for 90 days (or a Store package no longer registered), is marked leftover |
 | `get_startup_items` | Run keys, Startup folders, Store apps' startup tasks, non-Windows scheduled tasks at boot or logon, and entries whose program no longer exists |
 | `get_boot_performance` | Boot times and what slowed them (admin), last boot, Fast Startup, boots and unexpected shutdowns in 30 days |
 | `get_memory_usage` | RAM and commit charge, top processes by memory and CPU |
@@ -102,11 +103,11 @@ To include them, the agent opens a session (`jumpbag session start`, or the `sta
 
 From a release, `jumpbag setup`; from source, `./skill/install.ps1` (needs the .NET 10 SDK), which builds a release and runs the same setup. For Claude Code, setup uses the `claude` CLI on PATH, or the copy the Claude desktop app bundles.
 
-Setup copies the whole release (CLI, MCP server, tray, packs and skill) to its own folder, `%LOCALAPPDATA%\JumpBag\versions\<version>-<date-time>`, and points the junction `%LOCALAPPDATA%\JumpBag\current` to it. `current` goes on your PATH, the tray starts from it at sign-in, and every client is registered with `current\jumpbag-mcp.exe` (Claude Code as the user-scoped MCP server `jumpbag`, with the skill in `~\.claude\skills`). Before registering, setup starts the server once and checks it answers, so a server Windows won't run shows up here rather than as a client with no tools. Running setup again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `jumpbag`.
+Setup copies the whole release (CLI, MCP server, tray, packs and skill) to its own folder, `%LOCALAPPDATA%\JumpBag\versions\<version>-<date-time>`, and points the junction `%LOCALAPPDATA%\JumpBag\current` to it. `current` goes on your PATH, and every client is registered with `current\jumpbag-mcp.exe` (Claude Code as the user-scoped MCP server `jumpbag`, with the skill in `~\.claude\skills`). Before registering, setup starts the server once and checks it answers, so a server Windows won't run shows up here rather than as a client with no tools. Running setup again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `jumpbag`. The tray icon (`--tray`) and the watcher service (`--service`, elevated) are off unless you ask; once on, later setups keep them. See [watcher.md](watcher.md).
 
 Then start a new Claude Code session and ask "explain my PC", "where did my disk space go" or "what slows my boot".
 
-To uninstall: `jumpbag setup --remove` unregisters every client and takes JumpBag off PATH and sign-in; then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag` (the rest is your journal and checkpoints).
+To uninstall: `jumpbag setup --remove` (elevated, if the watcher service is installed) unregisters every client, takes JumpBag off PATH, and removes the tray icon and the service; then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag` (the rest is your journal and checkpoints).
 
 ## Snapshot from the command line
 

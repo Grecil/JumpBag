@@ -33,3 +33,115 @@ Describe 'storage.temp.clear' {
         { ClearUserTemp -Path 'C:\' } | Should -Throw
     }
 }
+
+Describe 'storage.files.recycle' {
+    BeforeEach {
+        $root = Join-Path ([IO.Path]::GetTempPath()) ("jumpbag-recycle-test-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+    }
+
+    AfterEach { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+
+    It 'writes the index Windows reads, and reads it back' {
+        $index = Join-Path $root '$IABC123.txt'
+        Write-RecycleIndex -Index $index -Original 'C:\Users\someone\Documents\report.txt' -Bytes 1234
+        $read = Read-RecycleIndex -Index $index
+        $read.original | Should -Be 'C:\Users\someone\Documents\report.txt'
+        $read.data | Should -Be (Join-Path $root '$RABC123.txt')
+        [BitConverter]::ToInt64([IO.File]::ReadAllBytes($index), 8) | Should -Be 1234
+    }
+
+    It 'refuses a whole drive and a path that is not there' {
+        { Get-DeleteTarget -Path 'C:\' } | Should -Throw '*whole drive*'
+        { Get-DeleteTarget -Path (Join-Path $root 'missing') } | Should -Throw "*doesn't exist*"
+    }
+
+    It 'measures a folder without following links in it' {
+        New-Item -ItemType Directory -Path (Join-Path $root 'a') | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $root 'a\one.bin'), (New-Object byte[] 1000))
+        [IO.File]::WriteAllBytes((Join-Path $root 'two.bin'), (New-Object byte[] 24))
+        New-Item -ItemType Junction -Path (Join-Path $root 'loop') -Target (Join-Path $root 'a') | Out-Null
+        $measured = Measure-Item -Path $root
+        $measured.bytes | Should -Be 1024
+        $measured.files | Should -Be 2
+        (Measure-Item -Path (Join-Path $root 'loop')).bytes | Should -Be 0
+    }
+
+    It 'skips an index whose path runs past its end' {
+        $index = Join-Path $root '$IBROKEN.txt'
+        Write-RecycleIndex -Index $index -Original 'C:\x.txt' -Bytes 1
+        $bytes = [IO.File]::ReadAllBytes($index)
+        [IO.File]::WriteAllBytes($index, $bytes[0..29])
+        Read-RecycleIndex -Index $index | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'storage.files.delete' {
+    It 'deletes a folder and reports what it freed' {
+        $root = Join-Path ([IO.Path]::GetTempPath()) ("jumpbag-delete-test-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $root 'sub') -Force | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $root 'sub\x.bin'), (New-Object byte[] 4096))
+        $result = DeleteItem -Path $root
+        $result.bytesFreed | Should -Be 4096
+        TestDeleted -Path $root | Should -BeTrue
+    }
+}
+
+Describe 'storage.app-cache.clear' {
+    BeforeAll {
+        $PackFolder = (Resolve-Path "$PSScriptRoot/..").Path
+        $saved = @{ USERPROFILE = $env:USERPROFILE; LOCALAPPDATA = $env:LOCALAPPDATA; APPDATA = $env:APPDATA }
+    }
+
+    BeforeEach {
+        $fake = Join-Path ([IO.Path]::GetTempPath()) ("jumpbag-appcache-test-" + [guid]::NewGuid().ToString('N'))
+        $env:USERPROFILE = $fake
+        $env:LOCALAPPDATA = Join-Path $fake 'AppData\Local'
+        $env:APPDATA = Join-Path $fake 'AppData\Roaming'
+    }
+
+    AfterEach {
+        foreach ($name in $saved.Keys) { Set-Item -Path "env:$name" -Value $saved[$name] }
+        Remove-Item -LiteralPath $fake -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'clears every catalog cache planted in a made-up profile, and keeps the folders' {
+        foreach ($entry in Get-AppCacheCatalog) {
+            $planted = foreach ($pattern in $entry.paths) {
+                $folder = $pattern.Replace('%LOCALAPPDATA%', $env:LOCALAPPDATA).Replace('%APPDATA%', $env:APPDATA).Replace('%USERPROFILE%', $env:USERPROFILE).Replace('*', 'Default')
+                New-Item -ItemType Directory -Path (Join-Path $folder 'deep') -Force | Out-Null
+                Set-Content -LiteralPath (Join-Path $folder 'deep\entry.bin') -Value 'cached'
+                $folder
+            }
+
+            $result = ClearAppCache -App $entry.id
+            $result.folders.Count | Should -Be $planted.Count -Because $entry.id
+            foreach ($folder in $planted) {
+                Test-Path -LiteralPath $folder | Should -BeTrue -Because "$($entry.id) keeps $folder"
+                Get-ChildItem -LiteralPath $folder -Recurse -Force | Should -BeNullOrEmpty -Because "$($entry.id) clears $folder"
+            }
+        }
+    }
+
+    It 'leaves the rest of the app folder alone' {
+        $chrome = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default'
+        New-Item -ItemType Directory -Path (Join-Path $chrome 'Cache') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $chrome 'Cache\data_0') -Value 'x'
+        Set-Content -LiteralPath (Join-Path $chrome 'Bookmarks') -Value 'keep me'
+        ClearAppCache -App 'chrome' | Out-Null
+        Test-Path -LiteralPath (Join-Path $chrome 'Bookmarks') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $chrome 'Cache\data_0') | Should -BeFalse
+    }
+
+    It 'refuses an app it does not know, and one that is running' {
+        { Resolve-AppCache -App 'not-an-app' } | Should -Throw '*Unknown app cache*'
+
+        $pack = Join-Path $fake 'pack'
+        New-Item -ItemType Directory -Path (Join-Path $pack 'actions') -Force | Out-Null
+        $running = (Get-Process -Id $PID).ProcessName
+        @{ caches = @(@{ id = 'me'; name = 'This shell'; processes = @($running); paths = @('%LOCALAPPDATA%\Me\Cache') }) } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $pack 'actions\app-caches.json')
+        $PackFolder = $pack
+        { AppCacheNotRunning -App 'me' } | Should -Throw "*Close $running*"
+    }
+}

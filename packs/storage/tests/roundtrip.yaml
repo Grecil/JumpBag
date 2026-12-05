@@ -1,0 +1,4 @@
+cases:
+  # The round trip's scratch folder goes to the Recycle Bin and comes back.
+  - action: storage.files.recycle
+    params: { path: '{scratch}' }

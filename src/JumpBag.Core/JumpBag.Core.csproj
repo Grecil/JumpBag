@@ -7,6 +7,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One catalog for the drill-down's labels and storage.app-cache.clear, which reads the same file in the pack. -->
+    <EmbeddedResource Include="..\..\packs\storage\actions\app-caches.json" LogicalName="app-caches.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="JumpBag.Core.Tests" />
     <InternalsVisibleTo Include="JumpBag.Engine" />
   </ItemGroup>

@@ -8,22 +8,25 @@ using Microsoft.Win32;
 
 /// <summary>
 /// jumpbag setup: installs this release for the person signed in (its own folder under %LOCALAPPDATA%\JumpBag\versions,
-/// with current pointing to it and on PATH), starts the tray at sign-in, checks the MCP server answers, registers it
-/// with each client (every one installed here, unless some are named), installs the skill where the client uses one,
-/// and with --service installs the JumpBag service. skill\install.ps1 builds a release from source and runs this.
+/// with current pointing to it and on PATH), checks the MCP server answers, registers it with each client (every one
+/// installed here, unless some are named) and installs the skill where the client uses one. The tray (--tray) and the
+/// watcher service (--service) are off unless asked for; once on, later setups keep them.
+/// skill\install.ps1 builds a release from source and runs this.
 /// </summary>
 internal static class SetupCommand
 {
     private const string Usage = """
-        Usage: jumpbag setup [<client>...] [--service]
-               jumpbag setup --remove [<client>...] [--service]
-          Installs JumpBag for you, puts it on PATH, starts its tray icon at sign-in, and registers it with your AI
-          clients: claude-code, claude-desktop, cursor, vscode and codex. With none named, every one installed here.
-          --service  Also install (or update) the JumpBag watcher service, which turns event log events into
-                     explained findings as they happen. Needs an elevated terminal.
-          --remove   Unregister from those clients. With none named: from all of them, and take JumpBag off PATH
-                     and the tray icon off sign-in. With --service, also remove the service and its program folder.
-                     Your journal and checkpoints stay.
+        Usage: jumpbag setup [<client>...] [--tray] [--service]
+               jumpbag setup --remove [<client>...] [--tray] [--service]
+          Installs JumpBag for you, puts it on PATH, and registers it with your AI clients: claude-code,
+          claude-desktop, cursor, vscode and codex. With none named, every one installed here.
+          --tray     Also start the tray icon, now and at sign-in: it shows the watcher's findings as notifications
+                     and any open admin session. Off unless you ask; a later setup keeps it on.
+          --service  Also install (or update) the watcher service, which turns event log events into explained
+                     findings as they happen. Needs an elevated terminal. Off unless you ask.
+          --remove   Unregister from those clients. With --tray or --service and no client named, remove only
+                     those. With nothing named, remove everything: every client, PATH, the tray, and the service
+                     (from an elevated terminal). Your journal and checkpoints stay.
         Run it from a normal terminal, not one inside an app such as Claude's. On a standard account, run
         'jumpbag setup --service' elevated (it sets up only the service), then 'jumpbag setup' from a normal terminal.
         """;
@@ -34,7 +37,8 @@ internal static class SetupCommand
     {
         var remove = args.Contains("--remove");
         var service = args.Contains("--service");
-        var unknownOptions = args.Where(a => a.StartsWith('-') && a is not "--remove" and not "--service").ToList();
+        var tray = args.Contains("--tray");
+        var unknownOptions = args.Where(a => a.StartsWith('-') && a is not "--remove" and not "--service" and not "--tray").ToList();
         var known = McpClients.All();
         var names = args.Where(a => !a.StartsWith('-')).ToList();
         var unknown = names.Where(n => n != "all" && known.All(c => c.Id != n)).ToList();
@@ -46,9 +50,11 @@ internal static class SetupCommand
             return 2;
         }
 
-        // With no client named (or "all"), every one installed here; removing them all also takes JumpBag off PATH and sign-in.
-        var everything = names.Count == 0 || names.Contains("all");
-        var clients = everything ? known.Where(Installed).ToList() : known.Where(c => names.Contains(c.Id)).ToList();
+        // With no client named (or "all"), every one installed here. Removing them all also takes JumpBag off PATH and
+        // removes the tray and the service; --remove with --tray or --service and no client named removes only those.
+        var onlyParts = remove && (tray || service) && names.Count == 0;
+        var everything = !onlyParts && (names.Count == 0 || names.Contains("all"));
+        var clients = onlyParts ? [] : everything ? known.Where(Installed).ToList() : known.Where(c => names.Contains(c.Id)).ToList();
 
         // Inside a packaged app's terminal, new AppData folders and files would be that app's private copies.
         if (PackagedApp.PrivateLocalAppData() is { } privateCopy)
@@ -74,11 +80,13 @@ internal static class SetupCommand
 
         if (otherAccount)
         {
-            var rest = (remove ? " --remove" : "") + (everything ? "" : " " + string.Join(' ', names));
-            stdout.WriteLine($"This terminal runs as {Environment.UserName}, not as {Elevation.SessionUser()}, who is signed in: only the service is {(remove ? "removed" : "set up")} here. " +
-                $"Then run 'jumpbag setup{rest}' from a normal terminal, as {Elevation.SessionUser()}.");
+            // The rest is the signed-in person's: their install, clients and tray. Removing only the service leaves none.
+            var rest = (remove ? " --remove" : "") + (names.Count == 0 ? "" : " " + string.Join(' ', names)) + (tray ? " --tray" : "");
+            var then = onlyParts && !tray ? "" : $" Then run 'jumpbag setup{rest}' from a normal terminal, as {Elevation.SessionUser()}.";
+            stdout.WriteLine($"This terminal runs as {Environment.UserName}, not as {Elevation.SessionUser()}, who is signed in: only the service is {(remove ? "removed" : "set up")} here.{then}");
             clients = [];
             everything = false;
+            tray = false;
         }
 
         var failed = false;
@@ -87,9 +95,17 @@ internal static class SetupCommand
             foreach (var client in clients)
                 failed |= !Unregister(client, stdout, stderr);
             if (everything)
-                failed |= !TakeOffPathAndSignIn(stdout, stderr);
-            if (service)
-                failed |= !RemoveService(stdout, stderr);
+                failed |= !TakeOffPath(stdout, stderr);
+            if (everything || tray)
+                RemoveTray(asked: tray, stdout);
+            if (service || (everything && ServiceInstalled()))
+            {
+                if (Elevation.IsElevated())
+                    failed |= !RemoveService(stdout, stderr);
+                else
+                    stdout.WriteLine("The watcher service is still installed: remove it with 'jumpbag setup --remove --service' from an elevated terminal.");
+            }
+
             if (everything)
                 stdout.WriteLine($"The program (versions and current) and your journal and checkpoints are still in {UserRoot}: delete versions and current to remove the program too.");
             return failed ? 1 : 0;
@@ -136,7 +152,9 @@ internal static class SetupCommand
         }
 
         failed |= !PutOnPath(stdout, stderr);
-        failed |= !StartTray(stdout, stderr);
+        var trayWasOn = TrayOn();
+        if (tray || trayWasOn)
+            failed |= !StartTray(kept: !tray, stdout, stderr);
 
         foreach (var client in clients)
             failed |= !Register(client, server, source, stdout, stderr);
@@ -155,17 +173,25 @@ internal static class SetupCommand
         stdout.WriteLine($"Done: JumpBag {version.Split('+')[0]} is installed in {InstallLayout.Current}, the same path across upgrades.");
         if (clients.Count > 0)
             stdout.WriteLine($"Restart {string.Join(", ", clients.Select(c => c.Name))} so {(clients.Count == 1 ? "it starts" : "each starts")} the server, then ask something like \"why is my PC slow?\".");
+        if (!service && ServiceInstalled() && ServiceVersion() is { } running && running != FullVersion())
+            stdout.WriteLine($"The watcher service is installed and runs {InstallLayout.Short(running)}: 'jumpbag setup --service' from an elevated terminal updates it, and 'jumpbag setup --remove --service' removes it.");
+
+        var extras = new List<string>();
+        if (!tray && !trayWasOn)
+            extras.Add("'jumpbag setup --tray' adds a tray icon that shows the watcher's findings and any open admin session");
         if (!service && !ServiceInstalled())
-            stdout.WriteLine("For the watcher service, which notices problems as they happen, run 'jumpbag setup --service' from an elevated terminal.");
+            extras.Add("'jumpbag setup --service' (elevated) adds the watcher service, which notices problems as they happen");
+        if (extras.Count > 0)
+            stdout.WriteLine($"Optional, and off unless you ask: {string.Join("; ", extras)}.");
         return 0;
     }
 
-    private static string Version()
-    {
-        var full = typeof(SetupCommand).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+    /// <summary>The full informational version, with the commit: 0.1.0+2b60719d...</summary>
+    private static string FullVersion() =>
+        typeof(SetupCommand).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "0.0.0";
-        return full.Split('+')[0];
-    }
+
+    private static string Version() => FullVersion().Split('+')[0];
 
     /// <summary>A client counts as installed when the folder its settings live in exists.</summary>
     private static bool Installed(McpClient client) => client.Format == McpConfigFormat.ClaudeCodeCli
@@ -320,8 +346,15 @@ internal static class SetupCommand
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string TrayValue = "JumpBagTray";
 
-    /// <summary>Starts the tray at sign-in, from current, and now.</summary>
-    private static bool StartTray(TextWriter stdout, TextWriter stderr)
+    /// <summary>The tray starts at sign-in: someone turned it on (--tray, or an install from before it was optional).</summary>
+    private static bool TrayOn()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue(TrayValue) is not null;
+    }
+
+    /// <summary>Starts the tray at sign-in, from current, and now. <paramref name="kept"/>: it was on already.</summary>
+    private static bool StartTray(bool kept, TextWriter stdout, TextWriter stderr)
     {
         var tray = Path.Combine(InstallLayout.Current, "jumpbag-tray.exe");
         if (!File.Exists(tray))
@@ -334,7 +367,8 @@ internal static class SetupCommand
             using var started = Process.Start(Elevation.IsElevated()
                 ? new ProcessStartInfo("explorer.exe", $"\"{tray}\"")
                 : new ProcessStartInfo(tray) { UseShellExecute = true });
-            stdout.WriteLine("The tray icon is running and starts at sign-in: it shows the watcher's findings and any open admin session. Windows may tuck it under the ^ by the clock.");
+            stdout.WriteLine("The tray icon is running and starts at sign-in: it shows the watcher's findings and any open admin session. " +
+                (kept ? "It was on already; 'jumpbag setup --remove --tray' turns it off." : "Windows may tuck it under the ^ by the clock."));
             return true;
         }
         catch (Win32Exception ex)
@@ -367,12 +401,21 @@ internal static class SetupCommand
         }
     }
 
-    private static bool TakeOffPathAndSignIn(TextWriter stdout, TextWriter stderr)
+    /// <summary>Stops the tray and takes it off sign-in. <paramref name="asked"/>: --tray was given, so say so even when it was off.</summary>
+    private static void RemoveTray(bool asked, TextWriter stdout)
     {
+        var wasOn = TrayOn();
         StopTray();
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
             key?.DeleteValue(TrayValue, throwOnMissingValue: false);
-        stdout.WriteLine("The tray icon is stopped and no longer starts at sign-in.");
+        if (wasOn)
+            stdout.WriteLine("The tray icon is stopped and no longer starts at sign-in.");
+        else if (asked)
+            stdout.WriteLine("The tray icon wasn't on.");
+    }
+
+    private static bool TakeOffPath(TextWriter stdout, TextWriter stderr)
+    {
         try
         {
             if (PathVariableCommand.SetUserEntry(InstallLayout.Current, present: false))
@@ -627,6 +670,13 @@ internal static class SetupCommand
     {
         using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{JumpBag.Core.Watcher.WatcherScan.ServiceName}");
         return key is not null;
+    }
+
+    /// <summary>The version of the installed service's program, or null without one.</summary>
+    private static string? ServiceVersion()
+    {
+        var exe = Path.Combine(MachineRoot, "service", "jumpbag-service.exe");
+        return File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).ProductVersion : null;
     }
 
     /// <summary>Stops the service and waits up to 30 seconds. sc.exe's state number (1 = stopped) isn't translated.</summary>

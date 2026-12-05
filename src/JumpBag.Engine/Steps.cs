@@ -20,7 +20,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
     public void Dispose() => session?.Dispose();
 
-    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "path_change_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "hibernation_supported", "script");
+    public static IReadOnlySet<string> Preconditions { get; } = Set("os_build_at_least", "registry_key_exists", "registry_write_allowed", "service_change_allowed", "path_change_allowed", "delete_allowed", "service_exists", "adapter_exists", "wsl_distro_exists", "hibernation_supported", "script");
 
     public static IReadOnlySet<string> Captures { get; } = Set("registry_value", "service_state", "dns_servers", "display_mode", "audio_defaults", "windows_feature", "wsl_config", "wsl_distro", "script");
 
@@ -132,6 +132,10 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 "path_change_allowed" => JumpBag.Core.Safety.Hazards.Path(Arg(args, "path")) is { } pathHazard
                     ? new CheckResult(true, $"approved hazard: {pathHazard.What}")
                     : new CheckResult(true, $"{Arg(args, "path")} may be changed"),
+                // Your files, an app's data, Windows' own or another account's: a hazard the plan named and the person approved.
+                "delete_allowed" => JumpBag.Core.Safety.Hazards.Delete(Arg(args, "path")) is { } deleteHazard
+                    ? new CheckResult(true, $"approved hazard: {deleteHazard.What}")
+                    : new CheckResult(true, $"{Arg(args, "path")} is a cache or rebuildable"),
                 "service_exists" => ServiceExists(Arg(args, "name")),
                 "adapter_exists" => AdapterExists(Arg(args, "name")),
                 "registry_value_equals" => RegistryValueEquals(Arg(args, "path"), Arg(args, "name"), Arg(args, "value")),

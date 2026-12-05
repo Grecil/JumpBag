@@ -1,0 +1,39 @@
+id: storage.files.recycle
+version: 1.0.0
+title: Send a file or folder to the Recycle Bin
+description: >-
+  Moves one file or folder to the Recycle Bin, as Explorer's Delete does, and undo puts it back where it was.
+  The space is freed once the Recycle Bin is emptied (storage.recycle-bin.empty). Your files, an app's program
+  or data (also data no installed app matches), Windows' own files and other accounts' files are hazards: the
+  plan says which, and it runs only with your yes, one item at a time. Caches and rebuildable folders
+  (node_modules, build output, virtual environments) aren't. Bigger than the Recycle Bin keeps, on a drive
+  without one, or with the bin set to delete right away, it's refused: storage.files.delete deletes for good.
+  A file a running program holds stops it before anything moves.
+
+tier: auto-undo
+elevation: none
+reboot: none
+applies: immediately
+recipe: one-off
+touches: [files]
+commands: [Get-Item, Test-Path, Join-Path, Split-Path, Get-CimInstance, Get-ItemProperty, Get-ChildItem, ForEach-Object, Where-Object, Sort-Object, Select-Object, Get-Random, Move-Item, Remove-Item, New-Item, Out-Null]
+
+params:
+  path:
+    type: path
+    required: true
+
+preconditions:
+  - delete_allowed:
+      path: $path
+  - script: storage.ps1#CanRecycle
+
+capture:
+  - script: storage.ps1#RecycledItem
+
+apply: storage.ps1#RecycleItem
+
+verify:
+  - script: storage.ps1#TestRecycled
+
+rollback: storage.ps1#RestoreRecycled

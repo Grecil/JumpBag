@@ -37,7 +37,7 @@ public sealed class SessionRequest
         "run", "undo", "plan", "checkpoint", "capture", "diff", "rollback", "recipe",
         "snapshot", "checkup", "registry", "cim", "events", "crashes", "devices", "repair-status", "power", "policies", "accounts",
         "permissions", "sharing", "activity", "kernel-memory", "settings", "dev", "displays", "printers", "audio", "wsl", "folders",
-        "bluetooth", "camera",
+        "bluetooth", "camera", "disk",
     };
 
     /// <summary>

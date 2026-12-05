@@ -7,9 +7,9 @@ namespace JumpBag.Core.Setup;
 /// <summary>
 /// Where jumpbag setup installs, and its file-system steps that are worth testing on their own. Each install is a
 /// whole release in its own folder under versions\ (the CLI, the MCP server, the tray, the packs and the skill
-/// together, so they can't drift apart), and current is a junction to the newest. PATH, every client, the tray and
-/// the scheduled tasks JumpBag registers go through current: a program started through it keeps that path, so they
-/// all move to the new version, while a program still running from the old folder keeps it until it exits.
+/// together, so they can't drift apart), and current is a junction to the newest. PATH, every client, the tray (when
+/// on) and the scheduled tasks JumpBag registers go through current: a program started through it keeps that path, so
+/// they all move to the new version, while a program still running from the old folder keeps it until it exits.
 /// </summary>
 public static class InstallLayout
 {
@@ -125,7 +125,8 @@ public static class InstallLayout
     }
 
     /// <summary>A version with the build's commit cut to 7 characters: 0.2.0+1a2b3c4.</summary>
-    private static string Short(string version) =>
+    /// <summary>A version with its commit cut to 7 characters: 0.1.0+2b60719.</summary>
+    public static string Short(string version) =>
         version.Split('+') is [var number, var commit] ? $"{number}+{commit[..Math.Min(7, commit.Length)]}" : version;
 
     /// <summary>

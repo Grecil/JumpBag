@@ -5,9 +5,11 @@
 .DESCRIPTION
     Builds the release for this PC's architecture with build\Publish-Release.ps1 (into artifacts\install), then runs
     "jumpbag setup" from it, which installs it exactly as a downloaded release installs: its own folder under
-    %LOCALAPPDATA%\JumpBag\versions, with current pointing to it and on PATH; the tray icon at sign-in; and the MCP
-    server registered with every AI client found here (Claude Code in a terminal or the Claude app's Code tab, the
-    Claude app's chat, Cursor, VS Code, Codex), with the skill for Claude Code. Run it again to update: a client still running the old server keeps it until it restarts.
+    %LOCALAPPDATA%\JumpBag\versions, with current pointing to it and on PATH, and the MCP server registered with
+    every AI client found here (Claude Code in a terminal or the Claude app's Code tab, the Claude app's chat,
+    Cursor, VS Code, Codex), with the skill for Claude Code. The tray icon and the watcher service are off unless
+    asked for (-Tray, -Service). Run it again to update: a client still running the old server keeps it until it
+    restarts.
 
     Needs the .NET 10 SDK. Run it from a normal terminal: one inside an app such as Claude's keeps a private copy of
     AppData, so setup stops there.
@@ -15,11 +17,15 @@
 .PARAMETER Clients
     Register only these: claude-code, claude-desktop, cursor, vscode, codex.
 
+.PARAMETER Tray
+    Also start the tray icon, now and at sign-in. Once on, later installs keep it.
+
 .PARAMETER Service
     Also install (or update) the watcher service. Needs an elevated prompt.
 
 .PARAMETER Remove
-    Run jumpbag setup --remove instead, with the installed copy (nothing is built).
+    Run jumpbag setup --remove instead, with the installed copy (nothing is built). With -Tray or -Service and no
+    client named, removes only those.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
@@ -28,6 +34,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service
 #>
 param(
+    [switch] $Tray,
     [switch] $Service,
     [switch] $Remove,
     [Parameter(ValueFromRemainingArguments = $true)] [string[]] $Clients
@@ -52,6 +59,7 @@ if ($private) {
 
 $setup = @($Clients | Where-Object { $_ })
 if ($Remove) { $setup = @('--remove') + $setup }
+if ($Tray) { $setup += '--tray' }
 if ($Service) { $setup += '--service' }
 
 $installed = Join-Path $env:LOCALAPPDATA 'JumpBag\current\jumpbag.exe'

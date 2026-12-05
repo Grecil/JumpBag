@@ -1,0 +1,35 @@
+id: storage.files.delete
+version: 1.0.0
+title: Delete a file or folder for good
+description: >-
+  Deletes one file or folder without the Recycle Bin: for what's too big for it, or on a drive without one.
+  storage.files.recycle, which undo reverses, comes first whenever it can. Your files, an app's program or data
+  (also data no installed app matches), Windows' own files and other accounts' files are hazards the plan names.
+  Files a running program holds are left in place: the action then reports failed, with how many are left.
+
+tier: confirm
+irreversible: true
+irreversible_reason: >-
+  It doesn't go through the Recycle Bin: only a backup or file recovery (get_recovery_options) can bring it
+  back, and on an SSD often nothing can.
+elevation: none
+reboot: none
+applies: immediately
+recipe: one-off
+touches: [files]
+commands: [Get-Item, Test-Path, Remove-Item]
+
+params:
+  path:
+    type: path
+    required: true
+
+preconditions:
+  - delete_allowed:
+      path: $path
+  - script: storage.ps1#CanDelete
+
+apply: storage.ps1#DeleteItem
+
+verify:
+  - script: storage.ps1#TestDeleted

@@ -1,0 +1,32 @@
+id: storage.app-cache.clear
+version: 1.0.0
+title: Clear an app's cache
+description: >-
+  Deletes what's in one app's cache or log folders, which the app rebuilds by itself: Edge, Chrome, Brave and
+  Firefox caches, Visual Studio Code's cache and logs, Discord, Slack and Spotify caches, Steam's and Epic Games
+  Launcher's web caches, JetBrains IDE caches and logs, NVIDIA, AMD and DirectX shader caches, PowerToys and
+  OneDrive logs, the Remote Desktop bitmap cache, Windows' downloaded certificate lists, and Bun's and NuGet's
+  download caches. Refused while the app runs, since it holds them. Sign-ins, settings, bookmarks and history
+  are elsewhere and are kept; the app may be slower the first time while it rebuilds.
+
+tier: auto
+irreversible: true
+irreversible_reason: Cached files are deleted; the app downloads or rebuilds them when it needs them.
+elevation: none
+reboot: none
+touches: [caches]
+commands: [Join-Path, Get-Content, ConvertFrom-Json, Where-Object, Get-Item, ForEach-Object, Get-Process, Get-ChildItem, Remove-Item, Test-Path, Sort-Object, Select-Object]
+
+params:
+  app:
+    type: string
+    required: true
+    values: [edge, chrome, brave, firefox, vscode, discord, slack, spotify, steam, epic, jetbrains, nvidia, amd, directx, powertoys, onedrive-logs, remote-desktop, certificate-cache, bun, nuget-http]
+
+preconditions:
+  - script: storage.ps1#AppCacheNotRunning
+
+apply: storage.ps1#ClearAppCache
+
+verify:
+  - script: storage.ps1#TestAppCacheKept

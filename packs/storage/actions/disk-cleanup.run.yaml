@@ -1,12 +1,13 @@
 id: storage.disk-cleanup.run
-version: 1.0.0
+version: 1.1.0
 title: Run one Disk Cleanup category
 description: >-
   Runs one of Windows' own Disk Cleanup categories (cleanmgr), the supported way to remove system
   files such as superseded updates (Update Cleanup), a previous Windows installation (Windows.old),
-  Delivery Optimization files, crash dumps and setup logs. Categories that hold things worth keeping
-  are not offered: File History versions, Downloads, old driver packages (driver rollback needs them)
-  and the files Reset this PC uses. Reports the space freed.
+  Delivery Optimization files, crash dumps, setup logs, Microsoft Defender's scan history and Feedback
+  Hub archives. Categories that hold things worth keeping are not offered: File History versions,
+  Downloads, old driver packages (driver rollback needs them) and the files Reset this PC uses.
+  Reports the space freed.
 
 tier: confirm
 irreversible: true
@@ -40,6 +41,9 @@ params:
       - Upgrade Discarded Files
       - Old ChkDsk Files
       - Internet Cache Files
+      - Windows Defender
+      - Feedback Hub Archive log files
+      - Diagnostic Data Viewer database files
 
 preconditions:
   - registry_write_allowed:

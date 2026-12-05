@@ -25,14 +25,14 @@ public sealed class ExecRunner(Journal journal)
     {
         var name = Path.GetFileNameWithoutExtension(program);
         if (name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase))
-            return PowerShellScript(arguments, directory) is { } script ? ScriptText(script) : [];
+            return PowerShellScript(arguments, directory) is { } script ? ScriptText(script, directory) : [];
         if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
-            return CmdScript(arguments) is { } line ? Chained(line) : [];
-        return Command(name, arguments);
+            return CmdScript(arguments) is { } line ? Chained(line, directory) : [];
+        return Command(name, arguments, directory);
     }
 
-    /// <summary>One command: the script-operation rules, then what sc, reg, takeown and icacls would change.</summary>
-    private static List<Hazard> Command(string name, IReadOnlyList<string> arguments)
+    /// <summary>One command: the script-operation rules, then what sc, reg, takeown, icacls and cmd's del and rd would change.</summary>
+    private static List<Hazard> Command(string name, IReadOnlyList<string> arguments, string? directory)
     {
         var found = Hazards.Script(string.Join(' ', [name, .. arguments])).ToList();
         var lower = arguments.Select(a => a.ToLowerInvariant()).ToList();
@@ -72,19 +72,24 @@ public sealed class ExecRunner(Journal journal)
                 if (Hazards.Path(arguments[0]) is { } permissions)
                     found.Add(permissions);
                 break;
+
+            // del|erase [/f /q /s] <path>...; rd|rmdir [/s /q] <path>...
+            case "del" or "erase" or "rd" or "rmdir":
+                found.AddRange(Deletions(arguments.Where(a => !a.StartsWith('/')), directory));
+                break;
         }
 
         return found;
     }
 
     /// <summary>A cmd line split into its commands at &amp;, &amp;&amp;, || and |, each checked on its own.</summary>
-    private static List<Hazard> Chained(string line) =>
+    private static List<Hazard> Chained(string line, string? directory) =>
         System.Text.RegularExpressions.Regex.Split(line, @"\s*(?:&&|\|\||&|\|)\s*")
             .Where(part => part.Trim().Length > 0)
             .SelectMany(part =>
             {
                 var words = Words(part.Trim());
-                return Command(Path.GetFileNameWithoutExtension(words[0]), words.Skip(1).ToList());
+                return Command(Path.GetFileNameWithoutExtension(words[0]), words.Skip(1).ToList(), directory);
             })
             .DistinctBy(h => h.What)
             .ToList();
@@ -113,7 +118,7 @@ public sealed class ExecRunner(Journal journal)
     /// is (after &amp;, in a pipeline or an if block), and never text inside comments or here-strings. Native commands
     /// (sc, reg, takeown, icacls, cmd /c) get the checks they get when run directly; Set-Service gets the core-service one.
     /// </summary>
-    private static List<Hazard> ScriptText(string script)
+    private static List<Hazard> ScriptText(string script, string? directory)
     {
         var ast = System.Management.Automation.Language.Parser.ParseInput(script, out _, out _);
         var commands = ast.FindAll(node => node is System.Management.Automation.Language.CommandAst, searchNestedScriptBlocks: true)
@@ -128,9 +133,10 @@ public sealed class ExecRunner(Journal journal)
             var arguments = command.CommandElements.Skip(1).SelectMany(Texts).ToList();
             found.AddRange(name switch
             {
-                "sc" or "reg" or "takeown" or "icacls" => Command(name, arguments),
-                "cmd" => CmdScript(arguments) is { } line ? Chained(line) : [],
+                "sc" or "reg" or "takeown" or "icacls" => Command(name, arguments, directory),
+                "cmd" => CmdScript(arguments) is { } line ? Chained(line, directory) : [],
                 "set-service" => SetService(arguments),
+                "remove-item" or "rm" or "ri" or "del" or "erase" or "rd" or "rmdir" => Deletions(RemoveItemPaths(arguments), directory),
                 _ => [],
             });
         }
@@ -161,6 +167,50 @@ public sealed class ExecRunner(Journal journal)
         System.Management.Automation.Language.ExpandableStringExpressionAst expandable => expandable.Value,
         _ => element.Extent.Text,
     };
+
+    /// <summary>
+    /// What deleting each path would lose: your files, an app's data, Windows' own or another account's (caches and
+    /// rebuildable folders are none). Relative paths are read from the command's folder; $env: variables are expanded,
+    /// and a path computed any other way at run time can't be told, so it isn't checked.
+    /// </summary>
+    private static IEnumerable<Hazard> Deletions(IEnumerable<string> paths, string? directory)
+    {
+        var kinds = new JumpBag.Core.Insight.FolderKinds();
+        foreach (var raw in paths.SelectMany(p => p.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
+        {
+            var path = System.Text.RegularExpressions.Regex.Replace(raw.Trim('"', '\''), @"\$env:(\w+)", m => Environment.GetEnvironmentVariable(m.Groups[1].Value) ?? m.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (path.Length == 0 || path.Contains('$'))
+                continue;
+            if (Hazards.Delete(Path.IsPathFullyQualified(path) ? path : Path.Combine(directory ?? Environment.CurrentDirectory, path), kinds) is { } hazard)
+                yield return hazard;
+        }
+    }
+
+    /// <summary>Remove-Item's parameters that take a value which isn't a path (its own and the common parameters).</summary>
+    private static readonly HashSet<string> NotPathValues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-filter", "-include", "-exclude", "-stream", "-credential",
+        "-erroraction", "-ea", "-warningaction", "-wa", "-informationaction", "-infa", "-progressaction", "-proga",
+        "-errorvariable", "-ev", "-warningvariable", "-wv", "-informationvariable", "-iv", "-outvariable", "-ov",
+        "-pipelinevariable", "-pv", "-outbuffer", "-ob",
+    };
+
+    /// <summary>Remove-Item's paths: its values, without the values of parameters that aren't paths.</summary>
+    private static IEnumerable<string> RemoveItemPaths(IReadOnlyList<string> arguments)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            if (arguments[i].StartsWith('-'))
+            {
+                // -ErrorAction:Stop carries its value; -ErrorAction Stop takes the next argument.
+                if (!arguments[i].Contains(':') && NotPathValues.Contains(arguments[i]))
+                    i++;
+                continue;
+            }
+
+            yield return arguments[i];
+        }
+    }
 
     /// <summary>Set-Service [-Name] X -StartupType Y: a core service or boot driver turned down is a hazard, as with sc.</summary>
     private static List<Hazard> SetService(IReadOnlyList<string> arguments)

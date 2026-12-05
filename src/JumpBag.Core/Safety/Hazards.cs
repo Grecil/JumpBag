@@ -44,6 +44,8 @@ public static partial class Hazards
             "undo puts the key's saved owner and permissions back exactly, TrustedInstaller included. Undo once the change it was taken for is made."),
         ["test-marker"] = ("It marks this PC as disposable: jumpbag pack roundtrip and scenario run will then make and undo real changes here.",
             "undo removes the marker."),
+        ["personal-data"] = ("These may be documents, photos, saves, projects or anything else that's yours.", DeleteWayBack),
+        ["app-data"] = ("The app may lose its settings, sign-ins or data, or stop working. To remove an app, uninstall it instead.", DeleteWayBack),
     };
 
     private static Hazard Make(string kind, string what) => new(kind, what, Kinds[kind].Risk, Kinds[kind].WayBack);
@@ -282,6 +284,42 @@ public static partial class Hazards
     }
 
     private const string PermissionsWayBack = "undo puts every item's owner and permissions back exactly, so keep the journal entry.";
+
+    private const string DeleteWayBack = "sent to the Recycle Bin (storage.files.recycle), undo puts it back until the bin is emptied. Deleted for good (storage.files.delete, or a command), only a backup or file recovery (get_recovery_options) can bring it back.";
+
+    /// <summary>
+    /// The hazard of deleting a file or folder, or null for a cache or something a build tool rebuilds. It's labeled
+    /// as the disk drill-down labels it: your files (and anything not recognized), an app's program or data (also one
+    /// no installed app matches: only you know it's unused), Windows' own, or another account's.
+    /// </summary>
+    public static Hazard? Delete(string path, JumpBag.Core.Insight.FolderKinds? kinds = null)
+    {
+        string full;
+        try
+        {
+            full = JumpBag.Core.Insight.FolderKinds.Normalize(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        var kind = (kinds ?? new JumpBag.Core.Insight.FolderKinds()).KindOf(full);
+        var drive = System.IO.Path.GetDirectoryName(full) is null;
+        return kind.Label switch
+        {
+            _ when drive => new Hazard("system-files", $"Deleting everything on a drive: {full}", Kinds["system-files"].Risk, DeleteWayBack),
+            "cache" or "rebuildable" => null,
+            "windows" => new Hazard("system-files", $"Deleting Windows' own files ({kind.Detail.TrimEnd('.')}): {full}", Kinds["system-files"].Risk,
+                "storage.disk-cleanup.run is the supported way to free space here; sfc /scannow and DISM /RestoreHealth repair Windows' files, not everything in this folder."),
+            "app" or "apps" when kind.Leftover is { } why => new Hazard("app-data", $"Deleting app data that looks left behind ({why}): {full}",
+                "If the app is still used (a portable copy, a tool without an uninstaller, or installed for another account), it loses its settings and data.", DeleteWayBack),
+            "app" or "apps" => Make("app-data", $"Deleting an app's program or data ({kind.Detail.TrimEnd('.')}): {full}"),
+            "other-account" => new Hazard("other-account", $"Deleting another account's files: {full}", "That account loses them.", DeleteWayBack),
+            "repo" => Make("personal-data", $"Deleting a git repository's history: {full}"),
+            _ => Make("personal-data", $"Deleting your files ({kind.Detail.TrimEnd('.')}): {full}"),
+        };
+    }
 
     private const string RegistryWrite = @"(Set-ItemProperty|New-ItemProperty|reg(\.exe)?\s+add)\b.*";
 
