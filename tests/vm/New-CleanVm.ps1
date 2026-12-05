@@ -79,7 +79,8 @@ $vhd = Join-Path $folder "$Name.vhdx"
 New-VM -Name $Name -Generation 2 -Path $Path -MemoryStartupBytes 2GB -NewVHDPath $vhd -NewVHDSizeBytes 64GB -SwitchName 'Default Switch' | Out-Null
 Set-VMMemory -VMName $Name -DynamicMemoryEnabled $true -MinimumBytes 2GB -StartupBytes 2GB -MaximumBytes 4GB
 Set-VMProcessor -VMName $Name -Count 4
-Set-VM -Name $Name -AutomaticCheckpointsEnabled $false
+# ShutDown rather than the default Save: Save reserves a file the size of the VM's memory next to it.
+Set-VM -Name $Name -AutomaticCheckpointsEnabled $false -AutomaticStopAction ShutDown
 Set-VMFirmware -VMName $Name -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows
 Set-VMKeyProtector -VMName $Name -NewLocalKeyProtector
 Enable-VMTPM -VMName $Name

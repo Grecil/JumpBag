@@ -16,11 +16,15 @@ param(
     [Parameter(Mandatory)] [string] $Exe,
     [string] $Dll,
     [Parameter(Mandatory)] [string] $Results,
-    [int] $WaitSeconds = 280
+    [int] $WaitSeconds = 280,
+    # Run in a throwaway VM (tests\vm\Invoke-TweakToolsInVm.ps1) instead of Windows Sandbox.
+    [switch] $IAmInADisposableVm
 )
 
 $ErrorActionPreference = 'Stop'
-if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'This test changes the PC it runs on: run it in Windows Sandbox only.' }
+if ($env:USERNAME -ne 'WDAGUtilityAccount' -and -not $IAmInADisposableVm) {
+    throw 'This test changes the PC it runs on: run it in Windows Sandbox, or in a disposable VM with -IAmInADisposableVm.'
+}
 
 # Pinned GitHub release tags for each tool run.
 $ToolVersions = [ordered]@{
@@ -40,6 +44,8 @@ if ($Dll) { $Dll = Join-Path $local (Split-Path $Dll -Leaf) } else { $Exe = Join
 
 $log = Join-Path $Results "tweak-tools-$Tool.log"
 function Say([string] $Text) { $Text | Out-File $log -Append -Encoding utf8 }
+# The test runs in a hidden window: an error that stops it goes to its log, or it's lost.
+trap { if ($log) { Say "FAILED: $($_ | Out-String)" }; Write-Error $_ -ErrorAction Continue; exit 1 }
 
 function JumpBag([string[]] $Arguments) {
     $all = if ($Dll) { @($Dll) + $Arguments } else { $Arguments }
@@ -210,6 +216,17 @@ switch ($Tool) {
         $presetScript = Get-ChildItem -LiteralPath $extractDir -Filter 'Sophia.ps1' -Recurse | Select-Object -First 1
         if (-not $tabScript -or -not $presetScript) { throw 'Sophia scripts not found in archive' }
 
+        # Sophia reads its minimum Windows build from a live list on its main branch, so a test image that isn't
+        # fully updated is refused (before refusing, it turns on Microsoft Update and starts update scans). Point
+        # that one lookup at a name that can't resolve: Sophia then uses the minimum built into this release.
+        # Nothing else in the tool changes.
+        $initialActions = Get-ChildItem -LiteralPath $extractDir -Filter 'InitialActions.ps1' -Recurse | Select-Object -First 1
+        $buildList = 'https://raw.githubusercontent.com/farag2/Sophia-Script-for-Windows/main/Windows_Builds.json'
+        $source = [IO.File]::ReadAllText($initialActions.FullName)
+        if (-not $source.Contains($buildList)) { throw "Sophia's build check changed: $($initialActions.FullName) doesn't read $buildList." }
+        [IO.File]::WriteAllText($initialActions.FullName, $source.Replace($buildList, 'https://sophia-build-list.invalid/Windows_Builds.json'), (New-Object System.Text.UTF8Encoding($true)))
+        Say "== Sophia's live minimum-build lookup points at an unreachable name, so it uses the release's own minimum"
+
         # Extract Sophia.ps1 uncommented preset calls, omitting functions that open dialogs or interactive menus.
         $prompting = @('ScheduledTasks', 'WindowsFeatures', 'WindowsCapabilities', 'Set-UserShellFolderLocation', 'Import-Associations', 'Install-WSL', 'Uninstall-UWPApps')
         $funcs = New-Object System.Collections.Generic.List[string]
@@ -239,7 +256,7 @@ Write-Output '__SOPHIA_FINISHED__'
 "@
         [IO.File]::WriteAllText($runnerPath, $runnerBody, (New-Object System.Text.UTF8Encoding($false)))
         $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $runnerPath)
-        $commandText = ". .\Import-TabCompletion.ps1; Sophia -Functions @($quotedFuncs)"
+        $commandText = "(live minimum-build lookup disabled) . .\Import-TabCompletion.ps1; Sophia -Functions @($quotedFuncs)"
         Say "== running ($($funcs.Count) functions): powershell.exe $($argsList -join ' ')"
         $runResult = Invoke-TimedTool -FilePath 'powershell.exe' -ArgumentList $argsList -WorkingDirectory $tabScript.DirectoryName -LimitMinutes $TimeoutMinutes
         $durationSeconds = $runResult.DurationSeconds
