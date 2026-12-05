@@ -93,7 +93,7 @@ For anything outside the dedicated collectors, `query_event_log` (any log, Secur
 
 ### Make the machine yours, and do it again on the next install
 
-- **Tweak and setup packs:** `debloat` (Store apps), `privacy`, `explorer`, `gaming`, `registry`, `time`, and `keyboard`, along with `dev`, `settings`, `power`, `startup` and `wsl`, all using the same capture/undo engine.
+- **Tweak and setup packs:** `debloat` (Store apps), `privacy`, `explorer`, `gaming`, `registry`, `time`, and `keyboard`, along with `dev`, `updates`, `power`, `startup` and `wsl`, all using the same capture/undo engine.
 - **Recipes:** `jumpbag recipe export <folder>` turns your journaled settings into a shareable `recipe.yaml` for git; `show`, `drift` and `apply --yes` inspect a recipe, check a PC against it, and replay what's missing on a fresh install. See [docs/recipes.md](docs/recipes.md).
 
 ## Nets, not fences
