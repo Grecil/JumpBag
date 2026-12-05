@@ -136,6 +136,25 @@ public class PackValidatorTests
             Assert.Contains(error, errors);
     }
 
+    /// <summary>
+    /// A .set action replaces a value, so without setting_key every parameter counts, the value included, and export
+    /// keeps a replaced value that drift then reports as changed back.
+    /// </summary>
+    [Theory]
+    [InlineData("demo.flag.set", "params:\n  name: { type: string }", true)]
+    [InlineData("demo.flag.set", "params:\n  name: { type: string }\nsetting_key: [name]", false)]
+    [InlineData("demo.flag.set", "params:\n  name: { type: string }\nrecipe: one-off", false)]
+    [InlineData("demo.flag.set", "", false)]
+    [InlineData("demo.flag.add", "params:\n  name: { type: string }", false)]
+    public void AsksASetActionWhichParametersNameTheSetting(string id, string extra, bool warned)
+    {
+        using var pack = WithAction(TempPack.ActionYaml.ReplaceLineEndings("\n").Replace("id: demo.flag.set", "id: " + id) + "\n" + extra + "\n");
+
+        var report = PackValidator.Validate(pack.Dir);
+
+        Assert.Equal(warned, report.Issues.Any(issue => issue is { Code: "action.setting-key", Severity: Severity.Warning }));
+    }
+
     private const string TweakYaml = """
         id: demo.flag.set
         version: 1.0.0

@@ -208,6 +208,11 @@ public static partial class PackValidator
             foreach (var name in key.Where(k => !action.Params.ContainsKey(k)))
                 issues.Add(Error("action.setting-key", file, $"setting_key names '{name}', which isn't one of the action's parameters."));
         }
+        else if (action.Id.EndsWith(".set", StringComparison.Ordinal) && action.RecipeKind == "setting" && action.Params.Count > 0)
+        {
+            // Without it every parameter counts, the value too: a replaced value stays in a recipe, and drift reports it.
+            issues.Add(Warning("action.setting-key", file, "A .set action replaces a value: say which parameters name the setting with setting_key ([] when it has one setting)."));
+        }
 
         if (action.SetWslConfig is not null)
         {
