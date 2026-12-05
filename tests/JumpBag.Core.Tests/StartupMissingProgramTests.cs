@@ -23,8 +23,18 @@ public sealed class StartupMissingProgramTests
     }
 
     [Fact]
-    public void CommandLineDoesNotQuoteTwice() =>
+    public void CommandLineDoesNotQuoteTwice()
+    {
         Assert.Equal("\"C:\\a b\\x.exe\" -y", StartupCollector.CommandLine("\"C:\\a b\\x.exe\"", "-y"));
+        Assert.Equal("\"C:\\a b\\x.exe\" -y", StartupCollector.CommandLine("  \"C:\\a b\\x.exe\"", "-y"));
+    }
+
+    [Fact]
+    public void CommandLineReturnsNullWhenProgramIsMissing()
+    {
+        Assert.Null(StartupCollector.CommandLine(null, "x"));
+        Assert.Null(StartupCollector.CommandLine("   ", "x"));
+    }
 
     [Fact]
     public void ExpandsEnvironmentVariables() =>

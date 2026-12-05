@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace JumpBag.Core.Virtualization;
@@ -260,6 +259,6 @@ public static partial class WslConfigFile
     public static string? Read(string? path = null)
     {
         path ??= DefaultPath;
-        return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
+        return File.Exists(path) ? AtomicFile.Read(path) : null;
     }
 }

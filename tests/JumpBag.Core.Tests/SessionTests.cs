@@ -222,4 +222,44 @@ public sealed class SessionTests : IDisposable
     [InlineData(new[] { "Get-Date" }, "Get-Date")]
     [InlineData(new[] { "-NoProfile" }, null)]
     public void ReadsThePowerShellAScriptRuns(string[] arguments, string? script) => Assert.Equal(script, ExecRunner.PowerShellScript(arguments));
+
+    [Fact]
+    public void ClientDisconnectMidCommandStillFinishesAndSavesTheJournalEntry()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var calls = 0;
+
+        var reply = new ExecRunner(journal).Run(
+            new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "echo a& echo b& echo c"] },
+            _ =>
+            {
+                if (Interlocked.Increment(ref calls) >= 2)
+                    throw new IOException("pipe closed");
+            });
+
+        Assert.Equal("exit", reply.Type);
+        var entry = journal.Load(reply.Entry!)!;
+        Assert.NotEqual(Outcomes.Applying, entry.Outcome);
+        Assert.NotNull(entry.Finished);
+    }
+
+    [Fact]
+    public void ClientDisconnectOnTimeoutStillFinishesAndSavesTheJournalEntry()
+    {
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var calls = 0;
+
+        var reply = new ExecRunner(journal).Run(
+            new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "echo a& ping -n 4 127.0.0.1 >nul"], TimeoutSeconds = 1 },
+            _ =>
+            {
+                if (Interlocked.Increment(ref calls) >= 2)
+                    throw new IOException("pipe closed");
+            });
+
+        Assert.Equal("exit", reply.Type);
+        var entry = journal.Load(reply.Entry!)!;
+        Assert.NotEqual(Outcomes.Applying, entry.Outcome);
+        Assert.NotNull(entry.Finished);
+    }
 }

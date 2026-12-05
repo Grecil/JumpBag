@@ -60,7 +60,7 @@ Windows doesn't report Wi-Fi noise, so signal-to-noise ratio can't be measured; 
 The coding agent runs in the cloud, so it can't help once the internet is down, which is exactly when network help is needed. `jumpbag network fix` covers that case without a model:
 
 1. It runs the diagnosis and prints one line per layer, with the findings for anything broken.
-2. It shows the suggested fix and its plan (what is saved, changed and checked), then asks. Auto-tier fixes take `y`; Confirm-tier fixes need `yes` typed out. With several fixes, the person picks one by number.
+2. It shows the suggested fix and its plan (what is saved, changed and checked), then asks. Auto-tier fixes without hazards take `y`; Confirm-tier and hazard fixes need `yes` typed out. With several fixes, the person picks one by number.
 3. It runs the fix through the same engine: state saved for undo, verified, and reverted by the dead-man's switch if the network stays broken.
 4. It diagnoses again, and repeats for the next broken layer, at most three fixes in a row.
 

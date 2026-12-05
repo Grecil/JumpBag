@@ -294,7 +294,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             };
             return captured.Provider == "windows_feature"
                 ? checkpoint.Areas.Contains("features")
-                : key is not null && checkpoint.Areas.Contains("registry") && checkpoint.RegistryRoots.Any(root => RegistryArea.Under(key, root));
+                : key is not null && checkpoint.Areas.Contains("registry") && checkpoint.RegistryRoots.Any(root => RegistryPaths.Normalize(root) is { } r && RegistryArea.Under(key, r));
         });
 
     public const string RollbackActionId = "checkpoint.rollback";

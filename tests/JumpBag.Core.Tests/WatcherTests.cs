@@ -218,6 +218,21 @@ public sealed class WatcherTests : IDisposable
     }
 
     [Fact]
+    public void ALiveClearKeepsLaterPostClearEventsDeliveredBeforeTheCollision()
+    {
+        var store = new WatchStore(folder);
+        var time = DateTime.UtcNow.AddDays(-5);
+        store.Add(SystemEvent(10, time));
+        store.Add(SystemEvent(11, time.AddDays(1).AddMinutes(1)));
+
+        Assert.True(store.Add(SystemEvent(10, time.AddDays(1))));
+        Assert.Equal(
+            [(10L, time.AddDays(1)), (11L, time.AddDays(1).AddMinutes(1))],
+            store.Events.Where(e => e.Log == "System").Select(e => (e.RecordId, e.Time)).OrderBy(x => x.RecordId));
+        Assert.DoesNotContain(store.Events, e => e.RecordId == 10 && e.Time == time);
+    }
+
+    [Fact]
     public void TheSameEventTwiceIsStillOneEvent()
     {
         var store = new WatchStore(folder);

@@ -108,7 +108,7 @@ public sealed class WatchStore
                     return false;
 
                 // Same record id at another time: the log was cleared; drop only the old events that can still collide.
-                events.RemoveAll(x => x.RecordId >= e.RecordId && x.Log.Equals(e.Log, StringComparison.OrdinalIgnoreCase));
+                events.RemoveAll(x => x.RecordId >= e.RecordId && x.Time < e.Time && x.Log.Equals(e.Log, StringComparison.OrdinalIgnoreCase));
                 events.Add(e);
                 bookmarks[e.Log] = e.RecordId;
                 AtomicFile.Write(EventsFile, string.Concat(events.Select(x => JsonSerializer.Serialize(x, Json) + "\n")), Encoding.UTF8);

@@ -193,8 +193,13 @@ public static class StartupCollector
     }
 
     /// <summary>A command line with the program quoted, so ProgramPath keeps a path with spaces whole.</summary>
-    internal static string CommandLine(string program, string? arguments) =>
-        $"{(program.StartsWith('"') ? program : $"\"{program}\"")} {arguments}".Trim();
+    internal static string? CommandLine(string? program, string? arguments)
+    {
+        var path = program?.Trim();
+        if (string.IsNullOrEmpty(path))
+            return null;
+        return $"{(path.StartsWith('"') ? path : $"\"{path}\"")} {arguments}".Trim();
+    }
 
     /// <summary>
     /// Task Manager records disabled startup entries under StartupApproved. The first byte of the value is
@@ -218,9 +223,9 @@ public static class StartupCollector
                 if (shell is null)
                     return null;
                 dynamic shortcut = shell.CreateShortcut(path);
-                string target = shortcut.TargetPath;
-                string arguments = shortcut.Arguments;
-                return string.IsNullOrWhiteSpace(target) ? null : CommandLine(target, arguments);
+                string? target = shortcut.TargetPath;
+                string? arguments = shortcut.Arguments;
+                return CommandLine(target, arguments);
             });
         }
         catch (COMException)
@@ -316,7 +321,7 @@ public static class StartupCollector
             if ((int)action.Type != ActionExec)
                 continue;
 
-            string path = action.Path;
+            string? path = action.Path;
             string? arguments = action.Arguments;
             return CommandLine(path, arguments);
         }

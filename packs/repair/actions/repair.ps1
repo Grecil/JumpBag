@@ -35,6 +35,7 @@ function Test-RecentUnrepairable {
 function Select-LastScan {
     param([string[]] $Lines)
 
+    # shortcut: SFC logs this line per ~100-component batch, so a repair spanning more than one batch could hide earlier 'Cannot repair' lines; switch to a scan-start boundary if that shows up.
     $start = 0
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         if ($Lines[$i] -match '\[SR\] Beginning Verify and Repair transaction') { $start = $i + 1 }

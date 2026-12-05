@@ -317,6 +317,24 @@ public sealed class CheckpointTests : IDisposable
     }
 
     [Fact]
+    public void CoversNormalizesCheckpointRegistryRoots()
+    {
+        var checkpoint = new CheckpointInfo
+        {
+            Areas = ["registry"],
+            RegistryRoots = [$@"HKCU:\{keySubpath}\", @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\"],
+        };
+        var registryEntry = new JournalEntry { Captured = [FlagCapture()] };
+        var serviceEntry = new JournalEntry
+        {
+            Captured = [new CapturedState("service_state", JsonNode.Parse("""{"name":"DiagTrack"}"""), new JsonObject())],
+        };
+
+        Assert.True(TimeMachine.Covers(checkpoint, registryEntry));
+        Assert.True(TimeMachine.Covers(checkpoint, serviceEntry));
+    }
+
+    [Fact]
     public void RefusesWhileASafetyStopIsActive()
     {
         var checkpoint = Capture();

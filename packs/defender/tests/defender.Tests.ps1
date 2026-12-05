@@ -126,7 +126,7 @@ Describe 'Real-time protection off for a while' {
         PauseRealtime -Minutes 30
         $script:order | Should -Be @('task', 'off=True')
         Should -Invoke Register-ScheduledTask -Times 1 -ParameterFilter {
-            $Principal.UserId -in @('S-1-5-18', 'SYSTEM') -and $Action.Arguments -like '*DisableRealtimeMonitoring $false -ErrorAction Stop;*Unregister-ScheduledTask*' -and @($Trigger).Count -eq 2
+            $Principal.UserId -in @('S-1-5-18', 'SYSTEM') -and $Action.Arguments -like '*$ErrorActionPreference = ''Stop'';*Set-MpPreference -DisableRealtimeMonitoring $false*Unregister-ScheduledTask*' -and @($Trigger).Count -eq 2
         }
     }
 

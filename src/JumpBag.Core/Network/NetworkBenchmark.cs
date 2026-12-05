@@ -263,20 +263,31 @@ public static class NetworkBenchmarker
             var watch = Stopwatch.StartNew();
             long[] counts;
             double seconds;
+            LatencyStats? loaded = null;
+            var failed = true;
             try
             {
                 counts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Loop(transfer, budgetBytes / 4, stop.Token)));
                 seconds = Math.Max(watch.Elapsed.TotalSeconds, 0.1);
+                failed = false;
             }
             finally
             {
-                // A disposed timeout never fires, so a failed transfer must stop the pings itself.
+                // A disposed timeout never fires, so a failed transfer must stop the pings itself,
+                // and pings must finish before stop is disposed so cancel.WaitHandle isn't read after Dispose.
                 stop.Cancel();
+                try
+                {
+                    loaded = await pings;
+                }
+                catch when (failed)
+                {
+                    // Let the transfer exception propagate rather than masking it with a ping failure.
+                }
             }
-            var loaded = await pings;
             var bytes = counts.Sum();
             used += bytes;
-            return (bytes == 0 ? null : Math.Round(bytes * 8 / seconds / 1_000_000, 1), loaded);
+            return (bytes == 0 ? null : Math.Round(bytes * 8 / seconds / 1_000_000, 1), loaded!);
         }
 
         static async Task<long> Loop(Func<CancellationToken, Task<long>> transfer, long budget, CancellationToken stop)

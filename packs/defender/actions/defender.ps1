@@ -97,7 +97,7 @@ function GetRealtime {
 function PauseRealtime {
     param([int] $Minutes)
     # The task is in place before protection goes off, so a failure in between never leaves it off for good.
-    $command = "Set-MpPreference -DisableRealtimeMonitoring `$false -ErrorAction Stop; Unregister-ScheduledTask -TaskPath '$RealtimeTaskPath' -TaskName '$RealtimeTaskName' -Confirm:`$false"
+    $command = "`$ErrorActionPreference = 'Stop'; Set-MpPreference -DisableRealtimeMonitoring `$false -ErrorAction Stop; Unregister-ScheduledTask -TaskPath '$RealtimeTaskPath' -TaskName '$RealtimeTaskName' -Confirm:`$false"
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -Command `"$command`""
     $triggers = @(
         (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($Minutes)),

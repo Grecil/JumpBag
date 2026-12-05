@@ -40,7 +40,7 @@ Windows changes some keys by itself: recent files, usage counters, DHCP leases, 
 - A file added since is moved into the checkpoint's `set-aside` folder, never deleted, and a checkpoint holding set-aside files is never pruned. A file that was too big or locked to copy at checkpoint time is listed without its content: rollback leaves it alone.
 - A partial rollback is journaled as failed and lists what's left, but sets no safety stop: the state is known, and the stop would block the next rollback, which is the way out. An interrupted rollback can be finished by running it again, or undone by rolling back to its before-rollback checkpoint; any other interrupted change blocks rollback as it blocks every change.
 - Afterwards it compares everything again, and reports whatever still differs.
-- It's journaled. A full rollback marks JumpBag's actions since the checkpoint as undone by it, so a later `jumpbag undo` doesn't write stale state.
+- It's journaled. A full rollback marks as undone only the JumpBag actions since the checkpoint whose saved state the checkpoint covers, so a later `jumpbag undo` doesn't write stale state; others stay undoable.
 - `--area` limits it to some areas. Changes that need administrator rights need an elevated terminal, and the rollback is refused up front without one.
 - Like every change, it's refused while a safety stop is active. An elevated rollback refuses checkpoints another account could change, as `jumpbag run` does. It also refuses a checkpoint from another account or another PC.
 
