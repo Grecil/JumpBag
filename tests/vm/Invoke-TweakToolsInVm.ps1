@@ -21,13 +21,13 @@ param(
     [Parameter(Mandatory)] [string] $Release,
     [string] $VMName = 'jumpbag-clean',
     [string] $CredentialFile = 'D:\VMs\jumpbag-clean\credential.txt',
-    # Default: internal\tweak-tools-results\vm in the repository.
+    # Default: artifacts\tweak-tools-results\<time> in the repository.
     [string] $Results,
     [int] $TimeoutMinutes = 45
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Results) { $Results = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'internal\tweak-tools-results\vm' }
+if (-not $Results) { $Results = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "artifacts\tweak-tools-results\$(Get-Date -Format yyyyMMdd-HHmmss)" }
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this elevated (or through jumpbag exec): Hyper-V needs administrator rights.' }
 $Release = (Resolve-Path -LiteralPath $Release).Path

@@ -27,7 +27,7 @@ param(
     [Parameter(Mandatory)] [string] $Zip,
     [string] $VMName = 'jumpbag-clean',
     [string] $CredentialFile = 'D:\VMs\jumpbag-clean\credential.txt',
-    # Default: internal\clean-pc-results\<time> in the repository.
+    # Default: artifacts\clean-pc-results\<time> in the repository.
     [string] $Results,
     [switch] $SmartAppControl,
     [switch] $ClaudeCode,
@@ -37,7 +37,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Results) { $Results = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "internal\clean-pc-results\$(Get-Date -Format yyyyMMdd-HHmmss)$(if ($SmartAppControl) { '-sac' })" }
+if (-not $Results) { $Results = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "artifacts\clean-pc-results\$(Get-Date -Format yyyyMMdd-HHmmss)$(if ($SmartAppControl) { '-sac' })" }
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this elevated (or through jumpbag exec): Hyper-V needs administrator rights.' }
 $Zip = (Resolve-Path -LiteralPath $Zip).Path
