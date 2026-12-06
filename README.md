@@ -19,7 +19,7 @@ Agent: Starts an admin session (jumpbag session start, one UAC prompt) and runs:
        Committed as 20261205-141022-a3b4c5. Restart to try it.
 You:   "Done testing VMware, put WSL back."
 Agent: Runs: jumpbag undo 20261205-141022-a3b4c5 --yes
-       Restored.
+       Undone. Restart, and the hypervisor and WSL 2 are back.
 ```
 
 ## Install
@@ -38,6 +38,12 @@ JumpBag goes to `%LOCALAPPDATA%\JumpBag\current`, which is put on your PATH, and
 
 Name clients (`setup cursor vscode`) to register only those, add `--service` (from an elevated prompt) for the watcher and `--tray` for the tray icon, and `jumpbag setup --remove` undoes it (`--remove --tray` or `--remove --service` removes just that). On a standard (non-admin) Windows account, run `setup --service` from an elevated prompt and `setup` from your normal account. A copy of `jumpbag.exe` that setup didn't install (a newer download) says when your clients still use another version: run its `setup` to update them.
 
+### Admin rights and optional parts
+
+**Admin rights:** when something needs them, the agent runs `jumpbag session start` and Windows shows you one UAC prompt. For the next 2 hours (or `--for 30m`), `jumpbag exec -- <command>` runs commands with administrator rights for that agent only, and `jumpbag run` and `undo` go through it too. The session takes a checkpoint first, ends early with `jumpbag session end` (or from the tray icon, if you turned it on), and every command is journaled. Or skip the session: start Claude Code (or your terminal) with Run as administrator. Either way there's no per-change dialog. The agent asks you before a hazard (exec refuses one without `--yes`), but the check that actually holds is your client's permission prompt on `jumpbag exec`, `jumpbag run ... --yes` and the rest. Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
+
+**Optional, and off unless you ask:** the watcher service, which notices problems as they happen (`--service` on `setup`, or `-Service` on `install.ps1`, from an elevated prompt), and a tray icon that shows its findings as notifications and any open admin session (`--tray`, or `-Tray`). Once on, updates keep them; `--remove --tray` or `--remove --service` (`-Remove -Tray` or `-Remove -Service`) turns one off.
+
 ### From source
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download). Run from a normal terminal (not inside the Claude app):
@@ -48,11 +54,7 @@ cd jumpbag
 powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
 ```
 
-It builds a release and runs `jumpbag setup` from it, installing the same way.
-
-**Admin rights:** when something needs them, the agent runs `jumpbag session start` and Windows shows you one UAC prompt. For the next 2 hours (or `--for 30m`), `jumpbag exec -- <command>` runs commands with administrator rights for that agent only, and `jumpbag run` and `undo` go through it too. The session takes a checkpoint first, ends early with `jumpbag session end` (or from the tray icon, if you turned it on), and every command is journaled. Or skip the session: start Claude Code (or your terminal) with Run as administrator. Either way there's no per-change dialog. The agent asks you before a hazard (exec refuses one without `--yes`), but the check that actually holds is your client's permission prompt on `jumpbag exec`, `jumpbag run ... --yes` and the rest. Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
-
-**Optional, and off unless you ask:** the watcher service, which notices problems as they happen (`--service` on `setup`, or `-Service` on `install.ps1`, from an elevated prompt), and a tray icon that shows its findings as notifications and any open admin session (`--tray`, or `-Tray`). Once on, updates keep them; `--remove --tray` or `--remove --service` (`-Remove -Tray` or `-Remove -Service`) turns one off.
+It builds a release and runs `jumpbag setup` from it, installing the same way. To turn on the optional parts as well:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service -Tray
