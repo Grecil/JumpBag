@@ -550,7 +550,6 @@ internal static class Cli
         writer.WriteLine($"JumpBag {Version}");
         writer.WriteLine();
         writer.WriteLine("Usage:");
-        writer.WriteLine();
         writer.WriteLine("Changes and undo:");
         writer.WriteLine("  jumpbag plan <action> [name=value]  Show what an action would do and any hazard. Changes nothing.");
         writer.WriteLine("  jumpbag run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");
