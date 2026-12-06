@@ -127,7 +127,22 @@ while (-not $done -and (Get-Date) -lt $deadline) {
 
 New-Item -ItemType Directory -Force -Path $Results | Out-Null
 $session = New-PSSession -VMName $VMName -Credential $credential
-try { Copy-Item -FromSession $session -Path 'C:\JumpBagTest\results\*' -Destination $Results -Recurse -Force }
+try {
+    foreach ($name in (Invoke-Command -Session $session -ScriptBlock { Get-ChildItem C:\JumpBagTest\results -File | ForEach-Object Name })) {
+        $guestPath = "C:\JumpBagTest\results\$name"
+        try { Copy-Item -FromSession $session -Path $guestPath -Destination $Results -Force -ErrorAction Stop }
+        catch {
+            # Something the tool started can outlive it and keep its output open (WinUtil's Disk Cleanup does):
+            # read the file with sharing instead.
+            $text = Invoke-Command -Session $session -ScriptBlock {
+                param($Path)
+                $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+                try { (New-Object IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
+            } -ArgumentList $guestPath
+            Set-Content -LiteralPath (Join-Path $Results $name) -Value $text -Encoding UTF8
+        }
+    }
+}
 finally { Remove-PSSession $session }
 Stop-VM -Name $VMName -TurnOff -Force
 
