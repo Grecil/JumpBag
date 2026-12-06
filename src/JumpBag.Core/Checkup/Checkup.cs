@@ -280,10 +280,11 @@ public static partial class Checkup
     {
         if (source.Area == "network" && json["layers"] is JsonArray layers)
         {
-            // Only a layer's problems: its other findings say what was seen working. Each problem carries its own fixes.
+            // Only a layer's problems: its other findings say what was seen working. Each problem carries its own fixes,
+            // and the notes that explain it.
             foreach (var problem in layers.OfType<JsonObject>().SelectMany(l => l["problems"] is JsonArray p ? p.OfType<JsonObject>() : []))
             {
-                var text = problem["text"]?.GetValue<string>() ?? "";
+                var text = string.Join(' ', Strings(problem["details"]).Prepend(problem["text"]?.GetValue<string>() ?? ""));
                 var severity = problem["severity"]?.GetValue<string>() == "failed" ? Problem : Warning;
                 yield return new(source.Area, severity, Clip(text), source.Tool, [.. Actions(text).Union(Strings(problem["fixes"]))]);
             }

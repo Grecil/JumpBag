@@ -60,7 +60,11 @@ public sealed record LayerResult(string Layer, string Status, List<string> Findi
 }
 
 /// <summary>One of a layer's findings that is a problem: warning or failed, and the actions suggested for it.</summary>
-public sealed record LayerProblem(string Severity, string Text, List<string> Fixes);
+public sealed record LayerProblem(string Severity, string Text, List<string> Fixes)
+{
+    /// <summary>The notes that follow it in its layer and explain it (which adapter is off, a VPN, who manages a rule).</summary>
+    public List<string> Details { get; init; } = [];
+}
 
 public sealed record NetworkDiagnosis
 {
@@ -213,6 +217,15 @@ public static partial class NetworkDiagnoser
 
         public Layer Note(string text) => Ok(text);
 
+        /// <summary>A note that says why the problem added last happened: checkup shows it with that problem.</summary>
+        public Layer Explain(string text)
+        {
+            findings.Add(text);
+            if (problems.Count > 0)
+                problems[^1].Details.Add(text);
+            return this;
+        }
+
         public Layer Warn(string text)
         {
             findings.Add(text);
@@ -237,8 +250,8 @@ public static partial class NetworkDiagnoser
         }
 
         /// <summary>
-        /// A fix for the problem added last: call it right after the Warn or Fail it fixes (Notes in between are
-        /// fine), or checkup shows it beside the wrong problem.
+        /// A fix for the problem added last: call it right after the Warn or Fail it fixes (Notes and Explains in
+        /// between are fine), or checkup shows it beside the wrong problem.
         /// </summary>
         public Layer Fix(string action, string why, params (string Key, string Value)[] parameters)
         {
@@ -263,13 +276,13 @@ public static partial class NetworkDiagnoser
             adapter.Fail("No network connection: no adapter is connected to a network.");
             var hardware = o.Adapters.Where(a => a.Kind is "wifi" or "ethernet" or "cellular").ToList();
             if (hardware.Count == 0)
-                adapter.Note("Windows sees no network hardware. The adapter or its driver may be missing: check Device Manager, Network adapters.");
+                adapter.Explain("Windows sees no network hardware. The adapter or its driver may be missing: check Device Manager, Network adapters.");
             foreach (var a in hardware)
             {
                 if (!a.Enabled)
-                    adapter.Note($"{a.Name} ({a.Description}) is turned off in Windows. Turn it on in Settings, Network & internet, Advanced network settings.");
+                    adapter.Explain($"{a.Name} ({a.Description}) is turned off in Windows. Turn it on in Settings, Network & internet, Advanced network settings.");
                 else if (!a.Connected)
-                    adapter.Note(a.Kind == "wifi"
+                    adapter.Explain(a.Kind == "wifi"
                         ? $"{a.Name} is not connected to a network. Pick one from the Wi-Fi list, and check airplane mode and any Wi-Fi key or switch."
                         : $"{a.Name} has no link. Check the cable at both ends and that the router or switch is on.");
             }
@@ -435,7 +448,7 @@ public static partial class NetworkDiagnoser
             {
                 internet.Fail("Nothing past the router answers: the modem, the router's internet connection, or the internet provider has a problem. Restart the modem and router; if that doesn't help, check the provider's status page.");
                 foreach (var vpn in o.Adapters.Where(a => a.Kind == "vpn" && a.Connected))
-                    internet.Note($"A VPN adapter is connected ({vpn.Description}). Disconnect the VPN to test without it.");
+                    internet.Explain($"A VPN adapter is connected ({vpn.Description}). Disconnect the VPN to test without it.");
             }
         }
         else if (web.Result == "captive-portal")
@@ -583,12 +596,12 @@ public static partial class NetworkDiagnoser
             var what = rule.Protocol == "Any" ? "all traffic" : $"{rule.Protocol} port(s) {rule.RemotePorts}";
             if (rule.Id is { } id)
             {
-                layer.Note($"Rule \"{rule.DisplayName}\" blocks {what} for all programs.")
+                layer.Explain($"Rule \"{rule.DisplayName}\" blocks {what} for all programs.")
                     .Fix("network.firewall.block-rule.disable", $"Turn off the firewall rule \"{rule.DisplayName}\". The firewall stays on; undo turns the rule back on.", ("rule", id));
             }
             else
             {
-                layer.Note($"Rule \"{rule.DisplayName}\" blocks {what} for all programs. It comes from Group Policy or another store, so whoever manages this PC has to change it.");
+                layer.Explain($"Rule \"{rule.DisplayName}\" blocks {what} for all programs. It comes from Group Policy or another store, so whoever manages this PC has to change it.");
             }
         }
     }

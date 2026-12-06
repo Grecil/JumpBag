@@ -452,6 +452,23 @@ public class NetworkLadderTests
     }
 
     [Fact]
+    public void CheckupKeepsTheNotesThatExplainAProblem()
+    {
+        // Wi-Fi turned off: the adapter layer fails, and a note after the failure says why.
+        var o = Healthy() with { Adapters = [Adapter(enabled: false, connected: false, primary: false)] };
+        var diagnosis = new NetworkDiagnosis { Layers = NetworkDiagnoser.Evaluate(o) };
+        var json = System.Text.Json.Nodes.JsonNode.Parse(JumpBag.Core.Insight.InsightJson.Serialize(diagnosis))!;
+        var source = new Checkup.Checkup.Source("network", "diagnose_network", TimeSpan.FromSeconds(5), () => new object());
+
+        var report = Checkup.Checkup.Build([(source, json)], [], [], DateTimeOffset.Now, 1);
+
+        var finding = Assert.Single(report.Findings, f => f.Area == "network");
+        Assert.StartsWith("No network connection", finding.Text, StringComparison.Ordinal);
+        Assert.Contains("is turned off in Windows", finding.Text, StringComparison.Ordinal);
+        Assert.Equal("problem", finding.Severity);
+    }
+
+    [Fact]
     public async Task ASingleMissedLookupIsTriedOnceMore()
     {
         var limits = new List<TimeSpan>();
