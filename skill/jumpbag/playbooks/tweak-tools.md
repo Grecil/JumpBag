@@ -43,7 +43,7 @@ Sophia won't run in Windows Sandbox (it needs Defender). It reads its minimum Wi
 - **ViVeTool:** its feature overrides are listed and put back. Its feature subscriptions are treated as Windows' own bookkeeping and left out.
 - **On a fresh account**, a tool's setting inside a Store app's file-type entry that Windows registers after the checkpoint isn't seen.
 - **Firewall:** if Windows added rules for Store apps since the checkpoint, rollback writes the saved rules back and they apply after a restart. Rollback says so: ask the user to restart.
-- **Secure Boot updates:** rollback never asks for a Secure Boot update again that Windows already finished, and leaves Windows' own SBAT record alone. The exception is a by-hand opt-out (`OptOut` under `SecureBoot\SBAT`) set since the checkpoint: rollback undoes it, and if the whole `SBAT` key is new since then, it removes the key with Windows' record in it.
+- **Secure Boot updates:** rollback never changes Windows' Secure Boot update requests (`SecureBoot\AvailableUpdates`): diff shows a request made since, but Windows makes them itself too, so rollback neither cancels one nor asks again for one already finished. It leaves Windows' own SBAT record alone too. The exception is a by-hand opt-out (`OptOut` under `SecureBoot\SBAT`) set since the checkpoint: rollback undoes it, and if the whole `SBAT` key is new since then, it removes the key with Windows' record in it.
 
 ## A new PC
 

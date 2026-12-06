@@ -739,8 +739,8 @@ public class CheckpointAreaTests
 
     /// <summary>
     /// SecureBoot\AvailableUpdates is a request register: Windows clears each bit once that Secure Boot update is
-    /// applied. Bits cleared since aren't a change (putting them back would ask the firmware for it again); bits
-    /// set since are a request someone made.
+    /// applied, and sets bits itself when it rolls out an update. Bits cleared since aren't a change; bits set since
+    /// show, but rollback never writes the value: it can't tell Windows' request from a tool's.
     /// </summary>
     [Theory]
     [InlineData(1026, 0, false)]
@@ -748,33 +748,25 @@ public class CheckpointAreaTests
     [InlineData(0x402, null, false)]
     [InlineData(0, 0x5944, true)]
     [InlineData(0x400, 0x5944, true)]
-    public void SecureBootUpdateRequestsShowOnlyWhenSet(int then, int? now, bool shown)
+    [InlineData(null, 0x40, true)]  // requested since, where there was no value
+    public void SecureBootUpdateRequestsShowOnlyWhenSetAndAreNeverPutBack(int? then, int? now, bool shown)
     {
         const string key = @"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot";
-        var old = Snapshot(key, "AvailableUpdates", new RegValue("DWord", then.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        var current = now is { } value
-            ? Snapshot(key, "AvailableUpdates", new RegValue("DWord", value.ToString(System.Globalization.CultureInfo.InvariantCulture)))
-            : Snapshot(key, "HighConfidenceOptOut", new RegValue("DWord", "0"));
-        old.Keys[key]["HighConfidenceOptOut"] = new RegValue("DWord", "0");
+        RegistrySnapshot Make(int? bits)
+        {
+            var snapshot = Snapshot(key, "HighConfidenceOptOut", new RegValue("DWord", "0"));
+            if (bits is { } value)
+                snapshot.Keys[key]["AvailableUpdates"] = new RegValue("DWord", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return snapshot;
+        }
 
-        var changes = RegistryArea.Compare(old, current, new CheckpointInfo());
+        var changes = RegistryArea.Compare(Make(then), Make(now), new CheckpointInfo());
 
-        Assert.Equal(shown, changes.Any(c => c.Item.EndsWith(@"\AvailableUpdates", StringComparison.Ordinal)));
+        var request = changes.SingleOrDefault(c => c.Item.EndsWith(@"\AvailableUpdates", StringComparison.Ordinal));
+        Assert.Equal(shown, request is not null);
+        if (request is not null)
+            Assert.Equal("Secure Boot update requests are Windows' own; rollback leaves them alone", request.CantPutBack);
     }
-
-    /// <summary>Rollback cancels only requests made since: a bit Windows has cleared is never written back.</summary>
-    [Theory]
-    [InlineData(0x402, 0x442, 0x402)]   // a request added since is cancelled; the two still pending stay
-    [InlineData(0x402, 0x440, 0x400)]   // 0x2 finished since: not requested again
-    [InlineData(0x400, 0x5944, 0)]      // 0x400 finished, others requested since
-    [InlineData(0x400, 0x40, 0)]
-    public void PuttingBackSecureBootRequestsNeverRequestsAgain(int then, int now, int written) =>
-        Assert.Equal((uint)written, RegistryArea.SecureBootRequestToWrite((uint)then, (uint)now));
-
-    /// <summary>Deleted between the diff and the rollback: everything was serviced, so nothing is requested again.</summary>
-    [Fact]
-    public void PuttingBackAMissingSecureBootRequestRequestsNothing() =>
-        Assert.Equal(0u, RegistryArea.SecureBootRequestToWrite(0x402, null));
 
     /// <summary>
     /// SBAT servicing's own record, seen added with nothing running in the clean VM, is left out (deleting it could

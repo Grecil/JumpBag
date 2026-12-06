@@ -305,16 +305,16 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 {
                     // Windows' rules for a Store app come and go with the app; one changed since still shows.
                     if (!IsStoreAppRuleValue(key, name) && !SecureBootRequestsOnlyCleared(key, name, value, null))
-                        changes.Add(Make(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null));
+                        changes.Add(Make(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null, SecureBootLeftAlone(key, name)));
                 }
                 else if (current != value && !SameText(key, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current))
                 {
-                    changes.Add(Make(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value)));
+                    changes.Add(Make(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value), SecureBootLeftAlone(key, name)));
                 }
             }
 
             foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
-                changes.Add(Make(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value)));
+                changes.Add(Make(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value), SecureBootLeftAlone(key, name)));
         }
 
         return changes;
@@ -331,11 +331,12 @@ internal sealed partial class RegistryArea : ICheckpointArea
     }
 
     /// <summary>
-    /// SecureBoot\AvailableUpdates is a request register, not a setting: someone sets a bit to ask for a Secure Boot
-    /// update (DB, DBX, SBAT, the boot manager), and Windows clears that bit once the firmware has it. A bit cleared
-    /// since is servicing that finished; writing it back would ask the firmware for the update again, which can
-    /// trigger BitLocker recovery or break a dual-boot loader, and gains nothing, since the firmware change can't be
-    /// undone. So only bits set since are a change, and rollback only clears those (SecureBootRequestToWrite).
+    /// SecureBoot\AvailableUpdates is a request register, not a setting: a bit set asks for a Secure Boot update
+    /// (DB, DBX, SBAT, the boot manager), and Windows clears that bit once the firmware has it. A bit cleared since is
+    /// servicing that finished, so it isn't a change. A bit set since shows, but Windows sets them itself as it rolls
+    /// out an update (the 2023 certificates), and rollback can't tell its request from a tool's: cancelling it could
+    /// leave the PC on certificates that expire, and writing a cleared bit back would ask the firmware for the update
+    /// again (BitLocker recovery, a broken dual-boot loader). So rollback never writes it.
     /// </summary>
     private const string SecureBoot = @"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot";
     private const string SecureBootRequests = "AvailableUpdates";
@@ -350,8 +351,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static bool SecureBootRequestsOnlyCleared(string key, string name, RegValue then, RegValue? now) =>
         IsSecureBootRequests(key, name) && Bits(then) is { } before && (now is null || (Bits(now) is { } after && (after & ~before) == 0));
 
-    /// <summary>What rollback writes: the requests made since are cancelled, and none Windows has completed is made again.</summary>
-    internal static uint SecureBootRequestToWrite(uint then, uint? now) => then & (now ?? 0);
+    private static string? SecureBootLeftAlone(string key, string name) =>
+        IsSecureBootRequests(key, name) ? "Secure Boot update requests are Windows' own; rollback leaves them alone" : null;
 
     /// <summary>
     /// A firewall rule Windows makes for a Store app as it registers it for a user: named by the package family,
@@ -657,15 +658,6 @@ internal sealed partial class RegistryArea : ICheckpointArea
             default:
                 using (var key = Open(reg.KeyPath, create: true)!)
                 {
-                    if (IsSecureBootRequests(reg.KeyPath, reg.ValueName) && Bits(reg.Old) is { } then)
-                    {
-                        // Only the requests made since are cancelled: a bit Windows cleared since stays cleared. Gone
-                        // since the diff (or not a number) counts as all cleared.
-                        var write = SecureBootRequestToWrite(then, key.GetValue(reg.ValueName) is int live ? unchecked((uint)live) : null);
-                        key.SetValue(reg.ValueName, unchecked((int)write), RegistryValueKind.DWord);
-                        return write == then ? "value put back" : $"requests made since cancelled (0x{write:X}); updates Windows finished since aren't requested again";
-                    }
-
                     SetValue(key, reg.ValueName!, reg.Old!);
                 }
 
