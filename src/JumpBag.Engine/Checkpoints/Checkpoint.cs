@@ -102,6 +102,9 @@ public sealed class RestoreLog
     public List<(Change Change, bool Ok, string Detail)> Results { get; } = [];
 
     public void Record(Change change, bool ok, string detail) => Results.Add((change, ok, detail));
+
+    /// <summary>What the person should know about the rollback as a whole, shown once after it.</summary>
+    public List<string> Notes { get; } = [];
 }
 
 /// <summary>Checkpoints on disk: a folder each, newest kept, oldest pruned.</summary>

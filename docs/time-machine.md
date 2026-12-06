@@ -33,6 +33,8 @@ A checkpoint is about 5 MB. The newest 20 full checkpoints are kept, and separat
 
 Windows changes some things by itself: recent files, usage counters, DHCP leases, device lists, Windows Update, Defender and System Restore bookkeeping, search indexing, a few of Windows' own scheduled tasks it turns on and off. Those are left out, so a diff shows what someone changed. If you see noise that isn't yours, it's a bug: report the key.
 
+Secure Boot update requests (`SecureBoot\AvailableUpdates`) are bits Windows clears once each update is in the firmware. A request completed since isn't a change, and rollback never asks for it again; it only cancels requests made since.
+
 Windows also sets up Store apps by itself: in a new account's first minutes, and after Store updates, it registers the apps installed for all users for you, with their file types, protocols, background tasks and firewall rules. Those aren't listed (diff says how many apps it set up), and rollback leaves them alone rather than strip a working app. A Store app removed for all users is listed, though rollback can't reinstall it. If Windows made firewall rules for Store apps since the checkpoint, rollback writes the saved firewall rules to the registry instead of importing the saved policy, which would drop the new ones, so they apply after a restart.
 
 ## Rollback

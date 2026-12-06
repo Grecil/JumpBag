@@ -296,7 +296,8 @@ internal sealed class AppsArea : ICheckpointArea
             foreach (var fullName in provisionedThen.Where(p => !stillProvisioned.Contains(PackageName(p))).Order(StringComparer.OrdinalIgnoreCase))
             {
                 var name = PackageName(fullName);
-                if (before.Contains("store|" + name))
+                var id = "store|" + name;
+                if (before.Contains(id) && !after.Contains(id))
                     continue; // removed for the user too: listed below, once
                 var parts = fullName.Split('_');
                 changes.Add(new Change
@@ -305,7 +306,10 @@ internal sealed class AppsArea : ICheckpointArea
                     Item = $"Store app {name} (installed for all users)",
                     What = "removed",
                     Before = parts.Length > 1 ? parts[1] : null,
-                    CantPutBack = "its files are gone; reinstall it from the Microsoft Store or with winget",
+                    // Removed only for new accounts ("remove for new users"): this user still has it, files and all.
+                    CantPutBack = after.Contains(id)
+                        ? "removed for all users (new accounts won't get it); reinstall it for all users from the Microsoft Store or with winget if you want it back"
+                        : "its files are gone; reinstall it from the Microsoft Store or with winget",
                     Key = new SavedApp(name, parts.Length > 1 ? parts[1] : null, "provisioned", null),
                 });
             }
@@ -349,7 +353,7 @@ internal sealed class AppsArea : ICheckpointArea
         }
 
         if (setUp > 0)
-            notes.Add($"apps: Windows finished setting up {setUp} Store app(s) for this user since the checkpoint (they were already installed for all users); they aren't listed, and rollback leaves them alone.");
+            notes.Add($"apps: {setUp} Store app(s) already installed for all users were registered for this user since the checkpoint; they aren't listed, and rollback leaves them alone.");
         return changes;
     }
 

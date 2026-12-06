@@ -139,7 +139,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore\\Volatile",
         // Seen changing by themselves in a clean Windows 11 VM: feature usage reporting (the Overrides next to it
         // are real feature toggles and stay), an isolation session's data, and Secure Boot servicing's record of
-        // the device and its revocation list.
+        // the device.
         // What Windows writes as it registers a Store app for the user (a new account's first minutes, a Store
         // update): the app's contracts, packaged COM, background-task capabilities and Explorer's install list.
         @"HKCU\\Software\\Classes\\Extensions\\ContractId",
@@ -151,8 +151,9 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\(ClientCache|Auto Update\\LastOnlineScanTimeForAppCategory)",
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR\\Debug",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\UsageSubscriptions",
-        @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\IsolationSession",
-        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\(SBAT|SBInstalledInCurrentBootCycle|Servicing\\DeviceAttributes)",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\IsolationSession\\Data2",
+        // SBAT and SBInstalledInCurrentBootCycle, next to it, stay: SBAT holds OptOut, which dual-boot users set by hand.
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing\\DeviceAttributes",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows Search\\(CatalogNames|Gather|Gathering Manager|CrawlScopeManager|Databases|UsnNotifier|Applications|ProjectModel|FileChangeClientConfigs|Preferences\\Collector|SetupCompletedSuccessfully|VolumeInfoCache|Tri)",
     ];
 
@@ -296,10 +297,10 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 if (!newValues.TryGetValue(name, out var current))
                 {
                     // Windows' rules for a Store app come and go with the app; one changed since still shows.
-                    if (!IsStoreAppRuleValue(key, name))
+                    if (!IsStoreAppRuleValue(key, name) && !SecureBootRequestsOnlyCleared(key, name, value, null))
                         changes.Add(Make(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null));
                 }
-                else if (current != value && !SameText(key, value, current))
+                else if (current != value && !SameText(key, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current))
                 {
                     changes.Add(Make(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value)));
                 }
@@ -321,6 +322,29 @@ internal sealed partial class RegistryArea : ICheckpointArea
             return "a device installed since; rollback doesn't remove it";
         return null;
     }
+
+    /// <summary>
+    /// SecureBoot\AvailableUpdates is a request register, not a setting: someone sets a bit to ask for a Secure Boot
+    /// update (DB, DBX, SBAT, the boot manager), and Windows clears that bit once the firmware has it. A bit cleared
+    /// since is servicing that finished; writing it back would ask the firmware for the update again, which can
+    /// trigger BitLocker recovery or break a dual-boot loader, and gains nothing, since the firmware change can't be
+    /// undone. So only bits set since are a change, and rollback only clears those (SecureBootRequestToWrite).
+    /// </summary>
+    private const string SecureBoot = @"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot";
+    private const string SecureBootRequests = "AvailableUpdates";
+
+    private static bool IsSecureBootRequests(string key, string? name) =>
+        key.Equals(SecureBoot, StringComparison.OrdinalIgnoreCase) && SecureBootRequests.Equals(name, StringComparison.OrdinalIgnoreCase);
+
+    private static uint? Bits(RegValue? value) =>
+        value is { Kind: "DWord" } && long.TryParse(value.Data, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? unchecked((uint)number) : null;
+
+    /// <summary>True when AvailableUpdates only lost bits since (or went away): Windows finished what was asked.</summary>
+    private static bool SecureBootRequestsOnlyCleared(string key, string name, RegValue then, RegValue? now) =>
+        IsSecureBootRequests(key, name) && Bits(then) is { } before && (now is null || (Bits(now) is { } after && (after & ~before) == 0));
+
+    /// <summary>What rollback writes: the requests made since are cancelled, and none Windows has completed is made again.</summary>
+    internal static uint SecureBootRequestToWrite(uint then, uint now) => then & now;
 
     /// <summary>
     /// A firewall rule Windows makes for a Store app as it registers it for a user: named by the package family,
@@ -504,6 +528,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 }
             }
 
+            // The verifying diff reads the registry, so it finds nothing left: the person must hear it from here.
+            log.Notes.Add("firewall: the firewall rules were written back, but Windows applies them after a restart; until then the rules changed since stay in force. (The saved policy wasn't imported: that would drop the rules Windows made for Store apps since.)");
             todo = todo.Except(firewall).ToList();
         }
         else if (firewall.Count > 0 && File.Exists(policy))
@@ -620,7 +646,18 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 return "value deleted";
             default:
                 using (var key = Open(reg.KeyPath, create: true)!)
+                {
+                    if (IsSecureBootRequests(reg.KeyPath, reg.ValueName) && Bits(reg.Old) is { } then && key.GetValue(reg.ValueName) is int live)
+                    {
+                        // Only the requests made since are cancelled: a bit Windows cleared since stays cleared.
+                        var write = SecureBootRequestToWrite(then, unchecked((uint)live));
+                        key.SetValue(reg.ValueName, unchecked((int)write), RegistryValueKind.DWord);
+                        return write == then ? "value put back" : $"requests made since cancelled (0x{write:X}); updates Windows finished since aren't requested again";
+                    }
+
                     SetValue(key, reg.ValueName!, reg.Old!);
+                }
+
                 return "value put back";
         }
     }

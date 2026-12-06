@@ -204,12 +204,13 @@ $report = [ordered]@{
     listed = @($applied | Where-Object { $_.Listed }).Count
     restored = @($applied | Where-Object { $_.Back }).Count
     rollbackExit = $rollback.Code
+    finalDiffExit = $again.Code
     leftAfterRollback = @($left | ForEach-Object { "$($_.area): $($_.what) $($_.item)" })
     notApplicable = @($tweaks | Where-Object { -not $_.Applied } | ForEach-Object { "$($_.Name): $($_.Why)" })
     notListed = @($applied | Where-Object { -not $_.Listed } | ForEach-Object { $_.Name })
     notRestored = @($applied | Where-Object { -not $_.Back } | ForEach-Object { "$($_.Name): before '$($_.Before)', after rollback '$($_.Restored)'" })
 }
 $report | ConvertTo-Json -Depth 4 | Out-File (Join-Path $Results 'time-machine.json') -Encoding utf8
-$passed = $report.applied -ge 40 -and $report.listed -eq $report.applied -and $report.restored -eq $report.applied -and $report.rollbackExit -eq 0 -and $report.leftAfterRollback.Count -eq 0
+$passed = $report.applied -ge 40 -and $report.listed -eq $report.applied -and $report.restored -eq $report.applied -and $report.rollbackExit -eq 0 -and $report.finalDiffExit -eq 0 -and $report.leftAfterRollback.Count -eq 0
 Say "== result: $($report.applied) applied, $($report.listed) listed, $($report.restored) restored; $($report.leftAfterRollback.Count) other change(s) left"
 if ($passed) { exit 0 } else { exit 1 }

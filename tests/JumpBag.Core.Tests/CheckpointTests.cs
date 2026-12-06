@@ -529,8 +529,6 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "UEFICA2023Status")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "WindowsUEFICA2023Capable")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing\DeviceAttributes", "Any")]
-    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBAT", "Any")]
-    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBInstalledInCurrentBootCycle", "Any")]
     // Left after rollback in every VM run: Windows writes them again straight away.
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "LastMAPSFailureTimeString")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\ClientCache\{8B24B027-1DEE-BABB-9A95-3517DFB9C552}", "CWSCookie")]
@@ -558,6 +556,10 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "SpynetReporting")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "SubmitSamplesConsent")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update", "AUOptions")]
+    // Microsoft's SBAT opt-out for dual-boot PCs is set by hand.
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBAT", "OptOut")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBInstalledInCurrentBootCycle", "Any")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\IsolationSession", "Start")]
     public void SettingsNextToBookkeepingStay(string key, string value)
     {
         Assert.False(RegistryArea.IsNoise(key));
@@ -692,13 +694,14 @@ public class CheckpointAreaTests
     public void StoreAppsWindowsSetsUpForTheUserAreNotChanges()
     {
         SavedApp Store(string name, string version) => new(name, version, "store", null);
-        var old = new List<SavedApp> { Store("Microsoft.WindowsCalculator", "11.2502.2.0"), Store("Microsoft.Todos", "0.176.7601.0") };
+        var old = new List<SavedApp> { Store("Microsoft.WindowsCalculator", "11.2502.2.0"), Store("Microsoft.Todos", "0.176.7601.0"), Store("Microsoft.YourPhone", "0.26062.148.0") };
         var now = new List<SavedApp>
         {
             Store("Microsoft.WindowsCalculator", "11.2502.2.0"),
             Store("Clipchamp.Clipchamp", "4.5.10920.0"),     // provisioned then: Windows finishing setup
             Store("Microsoft.BingNews", "1.0.2.0"),          // provisioned then: Windows finishing setup
             Store("Vendor.Sideloaded", "1.0.0.0"),           // not provisioned: the user's
+            Store("Microsoft.YourPhone", "0.26062.148.0"),   // deprovisioned only: the user keeps it
         };
         string[] then =
         [
@@ -707,6 +710,7 @@ public class CheckpointAreaTests
             "Microsoft.Todos_0.176.7601.0_x64__8wekyb3d8bbwe",
             "Microsoft.PowerAutomateDesktop_1.0.2046.0_neutral_~_8wekyb3d8bbwe",
             "Microsoft.WindowsCalculator_11.2502.2.0_x64__8wekyb3d8bbwe",
+            "Microsoft.YourPhone_0.26062.148.0_x64__8wekyb3d8bbwe",
         ];
         string[] after = ["Clipchamp.Clipchamp_4.5.10920.0_x64__yxz26nhyzhsrt", "Microsoft.BingNews_1.0.2.0_x64__8wekyb3d8bbwe", "Microsoft.WindowsCalculator_11.2502.2.0_x64__8wekyb3d8bbwe"];
         var notes = new List<string>();
@@ -722,12 +726,51 @@ public class CheckpointAreaTests
         Assert.Equal("removed", gone.What);
         Assert.Equal("1.0.2046.0", gone.Before);
         Assert.Contains("reinstall", gone.CantPutBack, StringComparison.Ordinal);
+        // Removed for all users only ("remove for new users"): the user still has it, so its files aren't gone.
+        var deprovisioned = Assert.Single(changes, c => c.Item.Contains("Microsoft.YourPhone", StringComparison.Ordinal));
+        Assert.Equal("removed", deprovisioned.What);
+        Assert.Contains("new accounts won't get it", deprovisioned.CantPutBack, StringComparison.Ordinal);
+        Assert.DoesNotContain("files are gone", deprovisioned.CantPutBack, StringComparison.Ordinal);
 
         // A checkpoint saved before JumpBag read provisioned apps behaves as it did.
         var legacy = AppsArea.Compare(old, now, null, after, []);
         Assert.Contains(legacy, c => c.Item == "Store app Clipchamp.Clipchamp" && c.What == "added");
         Assert.DoesNotContain(legacy, c => c.Item.Contains("PowerAutomateDesktop", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// SecureBoot\AvailableUpdates is a request register: Windows clears each bit once that Secure Boot update is
+    /// applied. Bits cleared since aren't a change (putting them back would ask the firmware for it again); bits
+    /// set since are a request someone made.
+    /// </summary>
+    [Theory]
+    [InlineData(1026, 0, false)]
+    [InlineData(0x402, 0x400, false)]
+    [InlineData(0x402, null, false)]
+    [InlineData(0, 0x5944, true)]
+    [InlineData(0x400, 0x5944, true)]
+    public void SecureBootUpdateRequestsShowOnlyWhenSet(int then, int? now, bool shown)
+    {
+        const string key = @"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot";
+        var old = Snapshot(key, "AvailableUpdates", new RegValue("DWord", then.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var current = now is { } value
+            ? Snapshot(key, "AvailableUpdates", new RegValue("DWord", value.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            : Snapshot(key, "HighConfidenceOptOut", new RegValue("DWord", "0"));
+        old.Keys[key]["HighConfidenceOptOut"] = new RegValue("DWord", "0");
+
+        var changes = RegistryArea.Compare(old, current, new CheckpointInfo());
+
+        Assert.Equal(shown, changes.Any(c => c.Item.EndsWith(@"\AvailableUpdates", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Rollback cancels only requests made since: a bit Windows has cleared is never written back.</summary>
+    [Theory]
+    [InlineData(0x402, 0x442, 0x402)]   // a request added since is cancelled; the two still pending stay
+    [InlineData(0x402, 0x440, 0x400)]   // 0x2 finished since: not requested again
+    [InlineData(0x400, 0x5944, 0)]      // 0x400 finished, others requested since
+    [InlineData(0x400, 0x40, 0)]
+    public void PuttingBackSecureBootRequestsNeverRequestsAgain(int then, int now, int written) =>
+        Assert.Equal((uint)written, RegistryArea.SecureBootRequestToWrite((uint)then, (uint)now));
 
     [Fact]
     public void ImportingTheFirewallPolicyWaitsWhenStoreAppsGotRulesSince()

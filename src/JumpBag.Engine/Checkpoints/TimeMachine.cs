@@ -278,7 +278,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             }
         }
 
-        return new RollbackResult(checkpoint, before, entry, log.Results, still, diff.CantPutBack, after.Notes);
+        return new RollbackResult(checkpoint, before, entry, log.Results, still, diff.CantPutBack, [.. log.Notes, .. after.Notes]);
     }
 
     /// <summary>True when everything the entry saved before it ran lies inside what the checkpoint saved.</summary>
