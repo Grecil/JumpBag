@@ -44,8 +44,7 @@ public sealed class SharingTests : IDisposable
             Services = ["FDResPub: stopped, start manual", "LanmanServer: running, start auto"],
         });
 
-        Assert.Empty(SharingCollector.Findings(report));
-        Assert.Contains(SharingCollector.NetworkNotes(report), n => n.StartsWith("Ethernet is on a Public network", StringComparison.Ordinal)); // get_sharing_status still says it
+        Assert.Empty(SharingCollector.Findings(report)); // the networks list still shows it's Public
     }
 
     [Fact]
@@ -62,7 +61,6 @@ public sealed class SharingTests : IDisposable
         var report = Healthy(r => r with { Networks = [new("Ethernet", "Public", "internet")], Shares = [new("Projects", @"D:\Projects", null)] });
 
         var finding = Assert.Single(SharingCollector.Findings(report));
-        Assert.Empty(SharingCollector.NetworkNotes(report));
 
         Assert.Contains("sharing.network-profile.set adapter=\"Ethernet\" category=Private", finding, StringComparison.Ordinal);
         Assert.Contains("networks you don't trust", finding, StringComparison.Ordinal);
