@@ -2,6 +2,8 @@
 
 JumpBag's actions undo themselves. Everything else doesn't: the agent's own shell commands, a debloat script, a `.reg` file, an installer. A checkpoint is the net for those.
 
+For running a tweak or debloat tool (WinUtil, Win11Debloat, Sophia Script and others) under a checkpoint, and what each one leaves that rollback can't put back, see the skill's [tweak tools playbook](../skill/jumpbag/playbooks/tweak-tools.md).
+
 ```powershell
 jumpbag checkpoint before-debloat      # save the state, about 15 seconds
 # ... tweak away, by hand, with a script, or through the agent ...

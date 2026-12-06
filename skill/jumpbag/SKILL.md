@@ -44,5 +44,6 @@ The `jumpbag` MCP server's tools describe this PC, nothing masked: names, addres
 | Copying, backing up and mirroring folders | [robocopy](playbooks/robocopy.md) |
 | Scheduled tasks, cron on Windows, running a script on a schedule or at startup, a task that doesn't run | [tasks](playbooks/tasks.md) |
 | Trying files or tweaks safely in a throwaway Windows | [sandbox](playbooks/sandbox.md) |
+| Running WinUtil, Win11Debloat, Sophia or another tweak or debloat script so it can be undone | [tweak-tools](playbooks/tweak-tools.md) |
 | Saving this PC's setup as a recipe, setting up a new PC from one, checking for drift | [recipes](playbooks/recipes.md) |
 | Autoruns, Process Explorer and Monitor, Handle, TCPView, Sigcheck | [sysinternals](playbooks/sysinternals.md) |
