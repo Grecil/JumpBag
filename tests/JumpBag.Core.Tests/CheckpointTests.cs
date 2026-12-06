@@ -558,7 +558,6 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update", "AUOptions")]
     // Microsoft's SBAT opt-out for dual-boot PCs is set by hand.
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBAT", "OptOut")]
-    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBInstalledInCurrentBootCycle", "Any")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\IsolationSession", "Start")]
     public void SettingsNextToBookkeepingStay(string key, string value)
     {
@@ -771,6 +770,43 @@ public class CheckpointAreaTests
     [InlineData(0x400, 0x40, 0)]
     public void PuttingBackSecureBootRequestsNeverRequestsAgain(int then, int now, int written) =>
         Assert.Equal((uint)written, RegistryArea.SecureBootRequestToWrite((uint)then, (uint)now));
+
+    /// <summary>Deleted between the diff and the rollback: everything was serviced, so nothing is requested again.</summary>
+    [Fact]
+    public void PuttingBackAMissingSecureBootRequestRequestsNothing() =>
+        Assert.Equal(0u, RegistryArea.SecureBootRequestToWrite(0x402, null));
+
+    /// <summary>
+    /// SBAT servicing's own record, seen added with nothing running in the clean VM, is left out (deleting it could
+    /// start SBAT servicing again); OptOut, which dual-boot users set by hand, is a setting.
+    /// </summary>
+    [Theory]
+    [InlineData(null, new[] { "Revision", "Status" }, false)]          // added without OptOut
+    [InlineData(null, new[] { "Revision", "OptOut" }, true)]           // added with OptOut
+    [InlineData(new[] { "Revision" }, null, false)]                     // removed without OptOut
+    [InlineData(new[] { "OptOut=0" }, new[] { "OptOut=1" }, true)]      // OptOut changed
+    [InlineData(new[] { "Revision=1", "OptOut=1" }, new[] { "Revision=2", "OptOut=1" }, false)] // another value changed
+    public void SbatServicingIsNoiseButItsOptOutIsNot(string[]? then, string[]? now, bool shown)
+    {
+        const string root = @"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot";
+        const string sbat = root + @"\SBAT";
+        RegistrySnapshot Make(string[]? values)
+        {
+            var snapshot = new RegistrySnapshot { Roots = [root], Keys = new(StringComparer.OrdinalIgnoreCase) { [root] = new(StringComparer.OrdinalIgnoreCase) { ["AvailableUpdates"] = new("DWord", "0") } } };
+            if (values is not null)
+                snapshot.Keys[sbat] = values.Select(v => v.Split('=')).ToDictionary(p => p[0], p => new RegValue("DWord", p.Length > 1 ? p[1] : "1"), StringComparer.OrdinalIgnoreCase);
+            RegistryArea.DropNoise(snapshot); // as Diff reads them
+            return snapshot;
+        }
+
+        var changes = RegistryArea.Compare(Make(then), Make(now), new CheckpointInfo());
+
+        Assert.Equal(shown, changes.Any(c => c.Item.Contains(@"\SBAT", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void SbatInstalledThisBootIsNoise() =>
+        Assert.True(RegistryArea.IsNoise(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBInstalledInCurrentBootCycle"));
 
     [Fact]
     public void ImportingTheFirewallPolicyWaitsWhenStoreAppsGotRulesSince()
