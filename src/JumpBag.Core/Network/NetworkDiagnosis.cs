@@ -53,7 +53,14 @@ public sealed record SuggestedFix(string Action, Dictionary<string, string> Para
 }
 
 /// <summary>One rung of the ladder: ok, warning, failed, or skipped (a lower layer failed, or it doesn't apply).</summary>
-public sealed record LayerResult(string Layer, string Status, List<string> Findings, List<SuggestedFix> Fixes);
+public sealed record LayerResult(string Layer, string Status, List<string> Findings, List<SuggestedFix> Fixes)
+{
+    /// <summary>The findings that are problems (warnings and failures, not what was seen working), each with the actions that fix it.</summary>
+    public List<LayerProblem> Problems { get; init; } = [];
+}
+
+/// <summary>One of a layer's findings that is a problem: warning or failed, and the actions suggested for it.</summary>
+public sealed record LayerProblem(string Severity, string Text, List<string> Fixes);
 
 public sealed record NetworkDiagnosis
 {
@@ -193,6 +200,7 @@ public static partial class NetworkDiagnoser
     {
         private readonly List<string> findings = [];
         private readonly List<SuggestedFix> fixes = [];
+        private readonly List<LayerProblem> problems = [];
         private int severity; // 0 ok, 1 warning, 2 failed, -1 skipped
 
         public bool Failed => severity == 2;
@@ -208,6 +216,7 @@ public static partial class NetworkDiagnoser
         public Layer Warn(string text)
         {
             findings.Add(text);
+            problems.Add(new LayerProblem("warning", text, []));
             severity = Math.Max(severity, 1);
             return this;
         }
@@ -215,6 +224,7 @@ public static partial class NetworkDiagnoser
         public Layer Fail(string text)
         {
             findings.Add(text);
+            problems.Add(new LayerProblem("failed", text, []));
             severity = 2;
             return this;
         }
@@ -229,10 +239,12 @@ public static partial class NetworkDiagnoser
         public Layer Fix(string action, string why, params (string Key, string Value)[] parameters)
         {
             fixes.Add(new SuggestedFix(action, parameters.ToDictionary(p => p.Key, p => p.Value), why));
+            if (problems.Count > 0 && !problems[^1].Fixes.Contains(action))
+                problems[^1].Fixes.Add(action); // a fix follows the problem it fixes
             return this;
         }
 
-        public LayerResult Build() => new(name, severity switch { -1 => "skipped", 0 => "ok", 1 => "warning", _ => "failed" }, findings, fixes);
+        public LayerResult Build() => new(name, severity switch { -1 => "skipped", 0 => "ok", 1 => "warning", _ => "failed" }, findings, fixes) { Problems = problems };
     }
 
     internal static List<LayerResult> Evaluate(Observations o)
@@ -769,13 +781,25 @@ public static partial class NetworkDiagnoser
             times.Count == 0 ? LocalLink.AnswersArp(target) : null);
     }
 
-    private static async Task<(bool? Ok, double? Ms)> SystemResolveAsync()
+    /// <summary>
+    /// Windows' DNS client, asked once more after a miss: one slow lookup (just after sign-in, say) doesn't mean it's broken.
+    /// 4 seconds, then 3, stays inside checkup's network limit.
+    /// </summary>
+    internal static async Task<(bool? Ok, double? Ms)> ResolveWithRetryAsync(Func<TimeSpan, Task<(bool? Ok, double? Ms)>> attempt)
+    {
+        var first = await attempt(TimeSpan.FromSeconds(4));
+        return first.Ok == false ? await attempt(TimeSpan.FromSeconds(3)) : first;
+    }
+
+    private static Task<(bool? Ok, double? Ms)> SystemResolveAsync() => ResolveWithRetryAsync(SystemResolveOnceAsync);
+
+    private static async Task<(bool? Ok, double? Ms)> SystemResolveOnceAsync(TimeSpan limit)
     {
         var watch = Stopwatch.StartNew();
         try
         {
             var lookup = Dns.GetHostAddressesAsync(DnsProbe.ProbeName);
-            var finished = await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(4)));
+            var finished = await Task.WhenAny(lookup, Task.Delay(limit));
             if (finished != lookup)
                 return (false, null);
             var addresses = await lookup;

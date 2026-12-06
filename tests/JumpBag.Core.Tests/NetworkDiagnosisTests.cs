@@ -432,4 +432,58 @@ public class NetworkLadderTests
         var fix = new SuggestedFix("network.dns.automatic", new() { ["adapter"] = "Ethernet 2" }, "why");
         Assert.Equal("jumpbag run network.dns.automatic \"adapter=Ethernet 2\"", fix.Command);
     }
+
+    [Fact]
+    public void CheckupTakesOnlyALayersProblemsEachWithItsOwnFix()
+    {
+        // The DNS layer as on the clean VM: an OK line, then a warning with a fix.
+        var o = Healthy() with { Dns = Healthy().Dns with { SystemResolver = false, SystemResolverMs = null } };
+        var diagnosis = new NetworkDiagnosis { Layers = NetworkDiagnoser.Evaluate(o) };
+        var json = System.Text.Json.Nodes.JsonNode.Parse(JumpBag.Core.Insight.InsightJson.Serialize(diagnosis))!;
+        var source = new Checkup.Checkup.Source("network", "diagnose_network", TimeSpan.FromSeconds(5), () => new object());
+
+        var report = Checkup.Checkup.Build([(source, json)], [], [], DateTimeOffset.Now, 1);
+
+        var finding = Assert.Single(report.Findings, f => f.Area == "network");
+        Assert.StartsWith("Windows' DNS client fails", finding.Text, StringComparison.Ordinal);
+        Assert.Equal("warning", finding.Severity);
+        Assert.Equal(["network.dns.flush"], finding.Actions);
+        Assert.StartsWith("DNS works", Layer(diagnosis.Layers, "dns").Findings[0], StringComparison.Ordinal); // diagnose_network still says it
+    }
+
+    [Fact]
+    public async Task ASingleMissedLookupIsTriedOnceMore()
+    {
+        var limits = new List<TimeSpan>();
+        var answers = new Queue<(bool?, double?)>([(false, null), (true, 40)]);
+
+        var result = await NetworkDiagnoser.ResolveWithRetryAsync(limit =>
+        {
+            limits.Add(limit);
+            return Task.FromResult(answers.Dequeue());
+        });
+
+        Assert.Equal((true, 40), result);
+        Assert.Equal([TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(3)], limits);
+    }
+
+    [Fact]
+    public async Task TwoMissedLookupsFailAndAnAnswerIsntAskedAgain()
+    {
+        var calls = 0;
+        Assert.Equal((false, null), await NetworkDiagnoser.ResolveWithRetryAsync(_ =>
+        {
+            calls++;
+            return Task.FromResult<(bool?, double?)>((false, null));
+        }));
+        Assert.Equal(2, calls);
+
+        calls = 0;
+        Assert.Equal((true, 12), await NetworkDiagnoser.ResolveWithRetryAsync(_ =>
+        {
+            calls++;
+            return Task.FromResult<(bool?, double?)>((true, 12));
+        }));
+        Assert.Equal(1, calls);
+    }
 }

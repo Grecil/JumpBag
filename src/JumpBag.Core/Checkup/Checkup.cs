@@ -280,15 +280,12 @@ public static partial class Checkup
     {
         if (source.Area == "network" && json["layers"] is JsonArray layers)
         {
-            // Network layers say how bad they are; a layer that's fine only reports what it saw.
-            foreach (var layer in layers.OfType<JsonObject>())
+            // Only a layer's problems: its other findings say what was seen working. Each problem carries its own fixes.
+            foreach (var problem in layers.OfType<JsonObject>().SelectMany(l => l["problems"] is JsonArray p ? p.OfType<JsonObject>() : []))
             {
-                var status = layer["status"]?.GetValue<string>() ?? "";
-                if (status is not ("failed" or "warning"))
-                    continue;
-                var fixes = layer["fixes"] is JsonArray f ? f.OfType<JsonObject>().Select(x => x["action"]?.GetValue<string>()).OfType<string>().ToList() : [];
-                foreach (var text in Strings(layer["findings"]))
-                    yield return new(source.Area, status == "failed" ? Problem : Warning, Clip(text), source.Tool, [.. Actions(text).Union(fixes)]);
+                var text = problem["text"]?.GetValue<string>() ?? "";
+                var severity = problem["severity"]?.GetValue<string>() == "failed" ? Problem : Warning;
+                yield return new(source.Area, severity, Clip(text), source.Tool, [.. Actions(text).Union(Strings(problem["fixes"]))]);
             }
 
             yield break;
