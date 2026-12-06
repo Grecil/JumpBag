@@ -80,11 +80,14 @@ public sealed class AccountsTests : IDisposable
         Assert.Contains(timeoutNotes, n => n.Contains("timed out after 15 s", StringComparison.Ordinal));
 
         var stderrNotes = new List<string>();
-        var err = "Import-Module : No valid module file was found.\r\nAt line:1 char:1";
+        var err = "The specified module 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Microsoft.PowerShell.LocalAccounts' was not loaded because no valid module file was found in any module directory.\r\n";
         Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(1, "", err, TimedOut: false), stderrNotes));
         Assert.Single(stderrNotes);
-        Assert.Contains("Import-Module : No valid module file was found.", stderrNotes[0], StringComparison.Ordinal);
-        Assert.DoesNotContain("At line:1", stderrNotes[0], StringComparison.Ordinal);
+        Assert.Equal($"Couldn't list local accounts ({err.Trim()}).", stderrNotes[0]);
+
+        var missingModuleNotes = new List<string>();
+        Assert.Empty(AccountsCollector.Accounts(missingModuleNotes, Path.Combine(scratch, "no-powershell")));
+        Assert.Equal(["Windows PowerShell's LocalAccounts module isn't on this PC (some Windows editions leave it out), so local accounts can't be listed."], missingModuleNotes);
 
         var emptyNotes = new List<string>();
         Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(0, "", "", TimedOut: false), emptyNotes));

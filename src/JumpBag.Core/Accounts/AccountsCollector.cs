@@ -94,15 +94,25 @@ public static class AccountsCollector
     private static readonly TimeSpan AccountsTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>Local accounts with their source (local or Microsoft account) through Windows PowerShell's LocalAccounts module, which reads them from Windows' account database.</summary>
-    private static List<RawAccount> Accounts(List<string> notes)
+    internal static List<RawAccount> Accounts(List<string> notes, string? powerShellHome = null)
     {
-        // Import both modules explicitly by path so a fresh profile doesn't trigger full-PSModulePath command discovery.
-        const string Script = "Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.Utility\", \"$PSHOME\\Modules\\Microsoft.PowerShell.LocalAccounts\" -ErrorAction Stop; " +
+        var home = powerShellHome ?? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0");
+        if (!Directory.Exists(Path.Combine(home, "Modules", "Microsoft.PowerShell.LocalAccounts")))
+        {
+            notes.Add("Windows PowerShell's LocalAccounts module isn't on this PC (some Windows editions leave it out), so local accounts can't be listed.");
+            return [];
+        }
+
+        // Import both modules explicitly by path so a fresh profile doesn't trigger full-PSModulePath command discovery;
+        // use plain hashtables so Constrained Language Mode works, and emit errors on a single unwrapped stderr line.
+        const string Script = "$ErrorActionPreference = 'Stop'; try { " +
+            "Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.Utility\", \"$PSHOME\\Modules\\Microsoft.PowerShell.LocalAccounts\" -ErrorAction Stop; " +
             "$admins = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.SID)\" }); " +
-            "@(Get-LocalUser | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Sid = \"$($_.SID)\"; Enabled = $_.Enabled; Source = \"$($_.PrincipalSource)\"; " +
-            "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null }; Admin = $admins -contains \"$($_.SID)\" } }) | ConvertTo-Json -Compress";
+            "@(Get-LocalUser | ForEach-Object { @{ Name = $_.Name; Sid = \"$($_.SID)\"; Enabled = $_.Enabled; Source = \"$($_.PrincipalSource)\"; " +
+            "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null }; Admin = $admins -contains \"$($_.SID)\" } }) | ConvertTo-Json -Compress " +
+            "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
         var result = ProcessRunner.Run(
-            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+            Path.Combine(home, "powershell.exe"),
             ["-NoProfile", "-NonInteractive", "-Command", Script],
             AccountsTimeout,
             notes);

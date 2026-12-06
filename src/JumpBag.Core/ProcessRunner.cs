@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace JumpBag.Core;
 
@@ -76,8 +79,8 @@ public static class ProcessRunner
         using (process)
         {
             process.StandardInput.Close();
-            var readOutput = StartReader(process.StandardOutput);
-            var readError = StartReader(process.StandardError);
+            var readOutput = new PipeReader(process.StandardOutput);
+            var readError = new PipeReader(process.StandardError);
             var timedOut = !process.WaitForExit(timeout);
             if (timedOut)
             {
@@ -122,35 +125,137 @@ public static class ProcessRunner
         }
     }
 
-    /// <summary>
-    /// Drains a redirected stream on its own thread instead of ReadToEndAsync: on Windows, redirected pipes
-    /// wrap synchronous streams, so async reads queue onto the ThreadPool and miss the 2 s cutoff when the pool is busy.
-    /// </summary>
-    private static Func<int, string> StartReader(StreamReader reader)
+    private static int liveReaders;
+    private static readonly AsyncLocal<StrongBox<int>?> scopedLiveReaders = new();
+
+    internal static int LiveReaders => Volatile.Read(ref liveReaders);
+
+    internal static IDisposable TrackLiveReaders(out Func<int> count)
     {
-        var text = "";
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                text = reader.ReadToEnd();
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
-            {
-            }
-        })
-        {
-            IsBackground = true,
-        };
-        thread.Start();
-        return ms => thread.Join(ms) ? text : "";
+        var box = new StrongBox<int>();
+        var previous = scopedLiveReaders.Value;
+        scopedLiveReaders.Value = box;
+        count = () => Volatile.Read(ref box.Value);
+        return new ReaderScope(previous);
     }
 
-    private static (string Output, string Error) Drain(Func<int, string> readOutput, Func<int, string> readError, int graceMs)
+    private sealed class ReaderScope(StrongBox<int>? previous) : IDisposable
+    {
+        public void Dispose() => scopedLiveReaders.Value = previous;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CancelIoEx(SafeFileHandle handle, IntPtr overlapped);
+
+    /// <summary>
+    /// Drains a redirected stream on its own thread instead of ReadToEndAsync: on Windows, redirected pipes
+    /// wrap synchronous streams, so async reads queue onto the ThreadPool and miss the 2 s cutoff when the pool
+    /// is busy. On deadline expiry, CancelIoEx unblocks any pending synchronous pipe read so neither thread nor handle leaks.
+    /// </summary>
+    private sealed class PipeReader
+    {
+        private readonly StreamReader reader;
+        private readonly SafeFileHandle? handle;
+        private readonly StrongBox<int>? scope;
+        private readonly Thread thread;
+        private volatile bool stop;
+        private string text = "";
+
+        public PipeReader(StreamReader reader)
+        {
+            this.reader = reader;
+            handle = (reader.BaseStream as FileStream)?.SafeFileHandle;
+            scope = scopedLiveReaders.Value;
+            thread = new Thread(ReadAll) { IsBackground = true };
+            Interlocked.Increment(ref liveReaders);
+            if (scope is not null)
+                Interlocked.Increment(ref scope.Value);
+            try
+            {
+                thread.Start();
+            }
+            catch
+            {
+                DecrementLive();
+                throw;
+            }
+        }
+
+        public string Wait(int ms)
+        {
+            if (thread.Join(ms))
+                return text;
+
+            stop = true;
+            for (var attempt = 0; attempt < 50; attempt++)
+            {
+                if (handle is { IsInvalid: false, IsClosed: false })
+                {
+                    try
+                    {
+                        CancelIoEx(handle, IntPtr.Zero);
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }
+
+                if (thread.Join(10))
+                    break;
+            }
+
+            return "";
+        }
+
+        private void ReadAll()
+        {
+            var buffer = new char[4096];
+            var sb = new StringBuilder();
+            try
+            {
+                while (!stop)
+                {
+                    var read = reader.Read(buffer, 0, buffer.Length);
+                    if (read == 0)
+                        break;
+                    sb.Append(buffer, 0, read);
+                }
+
+                if (!stop)
+                    text = sb.ToString();
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
+            {
+            }
+            finally
+            {
+                try
+                {
+                    reader.Dispose();
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+                {
+                }
+                finally
+                {
+                    DecrementLive();
+                }
+            }
+        }
+
+        private void DecrementLive()
+        {
+            if (scope is not null)
+                Interlocked.Decrement(ref scope.Value);
+            Interlocked.Decrement(ref liveReaders);
+        }
+    }
+
+    private static (string Output, string Error) Drain(PipeReader output, PipeReader error, int graceMs)
     {
         var deadline = Environment.TickCount64 + graceMs;
         int Remaining() => (int)Math.Max(0, deadline - Environment.TickCount64);
-        return (readOutput(Remaining()), readError(Remaining()));
+        return (output.Wait(Remaining()), error.Wait(Remaining()));
     }
 
     private static string Describe(TimeSpan timeout) =>

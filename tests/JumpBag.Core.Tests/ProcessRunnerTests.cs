@@ -21,6 +21,7 @@ public sealed class ProcessRunnerTests
     [Fact]
     public void StopsAProgramThatRunsPastTheTimeout()
     {
+        using var _ = ProcessRunner.TrackLiveReaders(out var readers);
         var notes = new List<string>();
         var clock = Stopwatch.StartNew();
 
@@ -32,6 +33,7 @@ public sealed class ProcessRunnerTests
         Assert.False(result.Succeeded);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), $"took {clock.Elapsed}");
         Assert.Contains(notes, n => n.Contains("cmd.exe didn't finish within 1 seconds", StringComparison.Ordinal));
+        Assert.True(SpinWait.SpinUntil(() => readers() == 0, TimeSpan.FromSeconds(1)), $"still {readers()} reader(s) alive");
     }
 
     [Fact]
@@ -57,6 +59,21 @@ public sealed class ProcessRunnerTests
         Assert.NotNull(result);
         Assert.False(result.TimedOut);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
+    }
+
+    [Fact]
+    public void CancelsBlockedReadersWhenABackgroundChildKeepsPipesOpen()
+    {
+        using var _ = ProcessRunner.TrackLiveReaders(out var readers);
+        var clock = Stopwatch.StartNew();
+
+        // ping -n 10 lives ~9 seconds while holding stdout/stderr open; Drain must cut off at ~2 s and cancel both readers.
+        var result = ProcessRunner.Run(Cmd, ["/c", "start /b ping -n 10 127.0.0.1"], TimeSpan.FromSeconds(60));
+
+        Assert.NotNull(result);
+        Assert.False(result.TimedOut);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"took {clock.Elapsed}");
+        Assert.True(SpinWait.SpinUntil(() => readers() == 0, TimeSpan.FromSeconds(1)), $"still {readers()} reader(s) alive");
     }
 
     [Fact]
