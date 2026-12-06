@@ -32,10 +32,17 @@ New-Item -ItemType Directory -Force -Path $local | Out-Null
 Copy-Item -Path (Join-Path $program '*') -Destination $local -Recurse -Force
 if ($Dll) { $Dll = Join-Path $local (Split-Path $Dll -Leaf) } else { $Exe = Join-Path $local (Split-Path $Exe -Leaf) }
 
+# Output is stdout only, so --json parses; stderr (a release outside the install folder notes that setup hasn't run)
+# goes to the log. Windows PowerShell turns a redirected stderr line into an error, which 'Stop' would throw.
 function JumpBag([string[]] $Arguments) {
+    $ErrorActionPreference = 'Continue'
     $all = if ($Dll) { @($Dll) + $Arguments } else { $Arguments }
-    $output = & $Exe @all 2>&1 | Out-String
-    [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+    $errors = [IO.Path]::GetTempFileName()
+    $output = & $Exe @all 2>$errors | Out-String
+    $code = $LASTEXITCODE
+    $stderr = Get-Content -LiteralPath $errors -Raw
+    Remove-Item -LiteralPath $errors
+    [pscustomobject]@{ Code = $code; Output = $(if ($stderr) { $output + "`n[stderr] " + $stderr.Trim() } else { $output }); Stdout = $output }
 }
 
 function RegValue([string] $Path, [string] $Name) {
@@ -170,7 +177,7 @@ foreach ($t in $tweaks) {
 # 2. diff lists every tweak.
 $diff = JumpBag @('diff', '--json')
 Say "== diff (exit $($diff.Code))`n$($diff.Output)"
-$changes = ($diff.Output | ConvertFrom-Json).changes
+$changes = ($diff.Stdout | ConvertFrom-Json).changes
 $lines = @($changes | ForEach-Object { "$($_.area) $($_.item) $($_.before) $($_.after)" })
 foreach ($t in $tweaks | Where-Object { $_.Applied }) {
     $t.Listed = [bool]($lines | Where-Object { $_ -match $t.Match })
@@ -188,7 +195,7 @@ foreach ($t in $tweaks | Where-Object { $_.Applied }) {
 
 $again = JumpBag @('diff', '--json')
 Say "== diff after rollback (exit $($again.Code))`n$($again.Output)"
-$left = @(($again.Output | ConvertFrom-Json).changes | Where-Object { -not $_.cantPutBack })
+$left = @(($again.Stdout | ConvertFrom-Json).changes | Where-Object { -not $_.cantPutBack })
 
 $applied = @($tweaks | Where-Object { $_.Applied })
 $report = [ordered]@{
