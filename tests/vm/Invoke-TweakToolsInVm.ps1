@@ -36,6 +36,13 @@ if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) { throw '
 # Every write in the guest grows the checkpoint's differencing disk, and Hyper-V pauses the VM when its drive fills.
 $vmDrive = Split-Path -Qualifier (Get-VM -Name $VMName).Path
 function Get-FreeGB { [math]::Round((Get-PSDrive ($vmDrive.TrimEnd(':'))).Free / 1GB, 1) }
+# If this PC sleeps, the VM pauses with it and the wait below runs out in the meantime: keep the PC awake until this
+# script ends (the request ends with the process).
+if (-not ('VmRun.Power' -as [type])) {
+    Add-Type -Namespace VmRun -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+}
+# ES_CONTINUOUS | ES_SYSTEM_REQUIRED (0x80000001; PowerShell 5.1 reads that hex literal as a negative Int32).
+[void][VmRun.Power]::SetThreadExecutionState([uint32]2147483649)
 
 $lines = Get-Content -LiteralPath $CredentialFile
 $user = ($lines | Where-Object { $_ -like 'user: *' }) -replace '^user: ', ''
