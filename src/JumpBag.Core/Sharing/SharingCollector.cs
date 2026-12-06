@@ -133,13 +133,28 @@ public static class SharingCollector
 
     private static bool? Policy(string path, string name) => Reg.Int(RegistryHive.LocalMachine, path, name) is { } v ? v == 1 : null;
 
-    private static FirewallGroup Group(string name, string group, List<string> notes)
-    {
-        var rules = Wmi.Query(StandardCimv2, $"SELECT Enabled, Profiles, Direction FROM MSFT_NetFirewallRule WHERE RuleGroup = '{group}'", notes, $"{name} firewall rules")
+    private static FirewallGroup Group(string name, string group, List<string> notes) =>
+        Group(name, Wmi.Query(StandardCimv2, $"SELECT InstanceID, Enabled, Profiles, Direction FROM MSFT_NetFirewallRule WHERE RuleGroup = '{group}'", notes, $"{name} firewall rules")
             .Where(r => Wmi.Int(r, "Direction") == 1) // inbound
-            .ToList();
-        var enabled = rules.Where(r => Wmi.Int(r, "Enabled") == 1).ToList();
-        var profiles = enabled.Select(r => Wmi.Int(r, "Profiles") ?? 0).Aggregate(0, (all, p) => all | (p == 0 ? 7 : p));
+            .Select(r => (Wmi.Str(r, "InstanceID"), Wmi.Int(r, "Enabled") == 1, Wmi.Int(r, "Profiles") ?? 0))
+            .ToList());
+
+    /// <summary>
+    /// Network Discovery's Teredo rules, which a clean Windows 11 turns on for Public networks only. They don't make
+    /// discovery open on Public networks, so they don't count toward the profiles a group is on for.
+    /// </summary>
+    private static readonly HashSet<string> WindowsDefaultPublicRules = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "NETDIS-SSDPSrv-In-UDP-Teredo",
+        "NETDIS-UPnPHost-In-TCP-Teredo",
+    };
+
+    /// <summary>A group's inbound rules (ID, enabled, profile bits): how many are on, and for which profiles.</summary>
+    internal static FirewallGroup Group(string name, IReadOnlyList<(string? Id, bool Enabled, int Profiles)> rules)
+    {
+        var enabled = rules.Where(r => r.Enabled).ToList();
+        var profiles = enabled.Where(r => r.Id is null || !WindowsDefaultPublicRules.Contains(r.Id))
+            .Aggregate(0, (all, r) => all | (r.Profiles == 0 ? 7 : r.Profiles));
         return new FirewallGroup(name, rules.Count, enabled.Count, ProfileNames(profiles));
     }
 

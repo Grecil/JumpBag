@@ -129,6 +129,24 @@ public sealed class SharingTests : IDisposable
     [InlineData(7, "Domain,Private,Public")]
     public void NamesFirewallProfiles(int bits, string names) => Assert.Equal(names, string.Join(",", SharingCollector.ProfileNames(bits)));
 
+    /// <summary>
+    /// A clean Windows 11 turns on two Network Discovery rules for Teredo on Public networks only; every other
+    /// discovery rule is on for Private. Those two don't make discovery "open on Public networks".
+    /// </summary>
+    [Theory]
+    [InlineData("NETDIS-SSDPSrv-In-UDP-Teredo,NETDIS-UPnPHost-In-TCP-Teredo", "Private")]
+    [InlineData("NETDIS-SSDPSrv-In-UDP-Teredo,NETDIS-UPnPHost-In-TCP-Teredo,NETDIS-UPnPHost-In-TCP", "Private,Public")]
+    public void WindowsDefaultTeredoDiscoveryRulesDontOpenDiscoveryOnPublic(string onForPublic, string enabledFor)
+    {
+        List<(string?, bool, int)> rules = [.. onForPublic.Split(',').Select(id => ((string?)id, true, 4)), ("NETDIS-UPnPHost-In-TCP-Active", true, 2), ("NETDIS-SSDPSrv-In-UDP-Active", true, 2)];
+
+        var group = SharingCollector.Group("Network Discovery", rules);
+
+        Assert.Equal(enabledFor, string.Join(",", group.EnabledFor));
+        var findings = SharingCollector.Findings(Healthy(r => r with { Firewall = [r.Firewall[0], group, r.Firewall[2]] }));
+        Assert.Equal(enabledFor.Contains("Public", StringComparison.Ordinal), findings.Any(f => f.StartsWith("Network Discovery is open on Public networks", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void ReadsThisMachineWithoutChangingIt()
     {
