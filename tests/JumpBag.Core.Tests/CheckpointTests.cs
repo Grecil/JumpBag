@@ -174,6 +174,59 @@ public sealed class CheckpointTests : IDisposable
         Assert.NotNull(machine.Store.Find(checkpoint.Id));
     }
 
+    private CheckpointInfo CaptureFiles(string root) =>
+        machine.Create(new CheckpointRequest("test", CheckpointKinds.Capture, ["files"], [], [root]));
+
+    /// <summary>Local Group Policy's folder, usually missing until a tool writes Registry.pol with LGPO.exe.</summary>
+    [Fact]
+    public void AFolderMissingAtCheckpointThatAppearsLaterIsSetAside()
+    {
+        var root = Path.Combine(scratch, "GroupPolicy");
+        var checkpoint = CaptureFiles(root);
+
+        Directory.CreateDirectory(Path.Combine(root, "Machine"));
+        File.WriteAllText(Path.Combine(root, "Machine", "Registry.pol"), "PReg");
+        File.WriteAllText(Path.Combine(root, "gpt.ini"), "[General]");
+
+        var changes = machine.Diff(checkpoint).Changes;
+        Assert.Contains(changes, c => c.Area == "files" && c.What == "added" && c.Item == Path.Combine(root, "Machine", "Registry.pol"));
+        Assert.Contains(changes, c => c.Area == "files" && c.What == "added" && c.Item == Path.Combine(root, "gpt.ini"));
+
+        Assert.True(machine.Rollback(checkpoint).Complete);
+        Assert.Empty(Directory.GetFiles(root, "*", SearchOption.AllDirectories));
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(machine.Store.FolderOf(checkpoint.Id), "set-aside")).Length);
+        Assert.Empty(machine.Diff(checkpoint).Changes);
+    }
+
+    /// <summary>GroupPolicy is a hidden folder: hidden files in it are saved, compared and put back, still hidden.</summary>
+    [Fact]
+    public void HiddenFilesInAHiddenFolderArePutBack()
+    {
+        var root = Path.Combine(scratch, "GroupPolicy");
+        var user = Directory.CreateDirectory(Path.Combine(root, "User"));
+        var pol = Path.Combine(user.FullName, "Registry.pol");
+        File.WriteAllText(pol, "before");
+        File.SetAttributes(pol, FileAttributes.Hidden);
+        user.Attributes |= FileAttributes.Hidden;
+        new DirectoryInfo(root).Attributes |= FileAttributes.Hidden;
+        var checkpoint = CaptureFiles(root);
+        Assert.Empty(machine.Diff(checkpoint).Changes);
+
+        File.SetAttributes(pol, FileAttributes.Normal);
+        File.WriteAllText(pol, "the tool's policies");
+        File.SetAttributes(pol, FileAttributes.Hidden);
+
+        Assert.Contains(machine.Diff(checkpoint).Changes, c => c.What == "changed" && c.Item == pol);
+        Assert.True(machine.Rollback(checkpoint).Complete);
+        Assert.Equal("before", File.ReadAllText(pol));
+        Assert.True(File.GetAttributes(pol).HasFlag(FileAttributes.Hidden));
+        Assert.Empty(machine.Diff(checkpoint).Changes);
+    }
+
+    [Fact]
+    public void DefaultFilesIncludeLocalGroupPolicy() =>
+        Assert.Contains(Path.Combine(Environment.SystemDirectory, "GroupPolicy"), FilesArea.DefaultFiles);
+
     [Fact]
     public void AnInterruptedChangeBlocksRollback()
     {

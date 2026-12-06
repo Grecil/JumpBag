@@ -16,8 +16,11 @@ internal sealed record SavedRoot(string Path, bool Exists, bool IsFolder);
 internal sealed record FileChange(string Path, SavedFile? Old, SavedFile? New);
 
 /// <summary>
-/// Files tinkering edits: the hosts file, .wslconfig and the Startup folders by default, and any file or folder
-/// passed to capture. Each file's content is copied, so rollback can write it back or delete one added since.
+/// Files tinkering edits: the hosts file, .wslconfig, the Startup folders and local Group Policy
+/// (System32\GroupPolicy) by default, and any file or folder passed to capture. Group Policy's Registry.pol files
+/// are there because tools that write them (LGPO.exe) would otherwise get their policies re-applied by Windows at
+/// the next policy refresh, after rollback put the registry back. Each file's content is copied, so rollback can
+/// write it back or set aside one added since.
 /// </summary>
 internal sealed class FilesArea : ICheckpointArea
 {
@@ -34,6 +37,7 @@ internal sealed class FilesArea : ICheckpointArea
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".wslconfig"),
         Environment.GetFolderPath(Environment.SpecialFolder.Startup),
         Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+        Path.Combine(Environment.SystemDirectory, "GroupPolicy"),
     ];
 
     /// <summary>
@@ -169,9 +173,13 @@ internal sealed class FilesArea : ICheckpointArea
                 else
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(file.Path)!);
-                    if (File.Exists(file.Path))
+                    // Cleared so a read-only or hidden file can be overwritten, then set again (Group Policy's are hidden).
+                    var attributes = File.Exists(file.Path) ? File.GetAttributes(file.Path) : (FileAttributes?)null;
+                    if (attributes is not null)
                         File.SetAttributes(file.Path, FileAttributes.Normal);
                     File.Copy(Path.Combine(folder, BlobFolder, file.Old.Blob!), file.Path, overwrite: true);
+                    if (attributes is { } kept)
+                        File.SetAttributes(file.Path, kept);
                     log.Record(change, true, "content put back");
                 }
             }

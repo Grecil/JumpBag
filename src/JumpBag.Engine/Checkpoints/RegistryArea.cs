@@ -124,9 +124,10 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\(?!LocalDumps)[^\\]+",
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Security and Maintenance\\Checks",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\VSS\\Diag",
-        // Windows' own bookkeeping, seen changing with no tool running: Explorer's per-extension Open With lists,
-        // the network broker's cache, performance counter indexes, the storage management service's session
-        // (which can't be written back even elevated), and System Restore's volatile state.
+        // Windows' own bookkeeping. Seen changing with no tool running: Explorer's per-extension Open With lists,
+        // the network broker's cache, performance counter indexes. Seen in the WinUtil run, written by Windows
+        // rather than the tool: the storage management service's session (which can't be written back even
+        // elevated) and System Restore's volatile state.
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\[^\\]+\\(OpenWithList|OpenWithProgids)",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(NcbService\\NCBKapiNlmCache|WmiApRpl\\Performance|DsmSvc\\State)",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore\\Volatile",
@@ -143,7 +144,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
     /// <summary>
     /// Values that change by themselves in one key whose other values are settings: (key, value names). Windows
-    /// writes them on its own, and some (TrustedInstaller's Events) can't be written back even elevated.
+    /// writes them on its own, and some (TrustedInstaller's Events) can't be written back even elevated. Seen with no
+    /// tool running, except TrustedInstaller's Events and System Restore's, seen in the WinUtil run.
     /// </summary>
     private static readonly (string Key, string Values)[] KeyNoiseValues =
     [
