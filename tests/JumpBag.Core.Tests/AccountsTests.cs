@@ -72,6 +72,55 @@ public sealed class AccountsTests : IDisposable
         Assert.Contains(report.Accounts, a => a.Name.Equals(Environment.UserName, StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void ExplainsEmptyAccountListFromStderrOrTimeout()
+    {
+        var timeoutNotes = new List<string>();
+        Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(-1, "", "", TimedOut: true), timeoutNotes));
+        Assert.Contains(timeoutNotes, n => n.Contains("timed out after 15 s", StringComparison.Ordinal));
+
+        var stderrNotes = new List<string>();
+        var err = "Import-Module : No valid module file was found.\r\nAt line:1 char:1";
+        Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(1, "", err, TimedOut: false), stderrNotes));
+        Assert.Single(stderrNotes);
+        Assert.Contains("Import-Module : No valid module file was found.", stderrNotes[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("At line:1", stderrNotes[0], StringComparison.Ordinal);
+
+        var emptyNotes = new List<string>();
+        Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(0, "", "", TimedOut: false), emptyNotes));
+        Assert.Contains(emptyNotes, n => n.Contains("returned no output", StringComparison.Ordinal));
+
+        var nullNotes = new List<string>();
+        Assert.Empty(AccountsCollector.ParseAccounts(null, nullNotes));
+        Assert.Contains(nullNotes, n => n.Contains("didn't start", StringComparison.Ordinal));
+
+        var emptyJsonNotes = new List<string>();
+        Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(0, "[]", "", TimedOut: false), emptyJsonNotes));
+        Assert.Contains(emptyJsonNotes, n => n.Contains("returned no accounts", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ParsesSingleObjectAndArrayAccountJson()
+    {
+        var single = """{"Name":"Sam","Sid":"S-1-5-21-1-1001","Enabled":true,"Source":"MicrosoftAccount","PasswordRequired":true,"LastLogon":null,"Admin":true}""";
+        var singleNotes = new List<string>();
+        var singleParsed = AccountsCollector.ParseAccounts(new ProcessResult(0, single, "", TimedOut: false), singleNotes);
+        Assert.Empty(singleNotes);
+        var sam = Assert.Single(singleParsed);
+        Assert.Equal(("S-1-5-21-1-1001", "Sam", "Microsoft account", true, false),
+            (sam.Sid, sam.Account.Name, sam.Account.Source, sam.Account.Administrator, sam.Account.BuiltIn));
+
+        var array = """[{"Name":"AdminLocal","Sid":"S-1-5-21-1-500","Enabled":false,"Source":"Local","PasswordRequired":true,"LastLogon":"2026-12-01T10:00:00.0000000Z","Admin":true},{"Name":"WorkUser","Sid":"S-1-12-1-2","Enabled":true,"Source":"AzureAD","PasswordRequired":true,"LastLogon":null,"Admin":false}]""";
+        var arrayNotes = new List<string>();
+        var arrayParsed = AccountsCollector.ParseAccounts(new ProcessResult(0, array, "", TimedOut: false), arrayNotes);
+        Assert.Empty(arrayNotes);
+        Assert.Equal(2, arrayParsed.Count);
+        Assert.True(arrayParsed[0].Account.BuiltIn);
+        Assert.Equal("local", arrayParsed[0].Account.Source);
+        Assert.NotNull(arrayParsed[0].Account.LastSignIn);
+        Assert.Equal("work or school account", arrayParsed[1].Account.Source);
+    }
+
     private static string Packs()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

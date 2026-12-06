@@ -89,23 +89,51 @@ public static class AccountsCollector
         return report with { Findings = Findings(report) };
     }
 
-    private sealed record RawAccount(string Sid, LocalAccount Account);
+    internal sealed record RawAccount(string Sid, LocalAccount Account);
+
+    private static readonly TimeSpan AccountsTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>Local accounts with their source (local or Microsoft account) through Windows PowerShell's LocalAccounts module, which reads them from Windows' account database.</summary>
     private static List<RawAccount> Accounts(List<string> notes)
     {
-        const string Script = "$admins = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.SID)\" }); " +
+        // Import both modules explicitly by path so a fresh profile doesn't trigger full-PSModulePath command discovery.
+        const string Script = "Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.Utility\", \"$PSHOME\\Modules\\Microsoft.PowerShell.LocalAccounts\" -ErrorAction Stop; " +
+            "$admins = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.SID)\" }); " +
             "@(Get-LocalUser | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Sid = \"$($_.SID)\"; Enabled = $_.Enabled; Source = \"$($_.PrincipalSource)\"; " +
             "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null }; Admin = $admins -contains \"$($_.SID)\" } }) | ConvertTo-Json -Compress";
+        var result = ProcessRunner.Run(
+            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+            ["-NoProfile", "-NonInteractive", "-Command", Script],
+            AccountsTimeout,
+            notes);
+        return ParseAccounts(result, notes);
+    }
+
+    internal static List<RawAccount> ParseAccounts(ProcessResult? result, List<string> notes)
+    {
+        if (result is null)
+        {
+            notes.Add("Couldn't list local accounts (powershell.exe didn't start).");
+            return [];
+        }
+
+        if (result.TimedOut)
+        {
+            notes.Add(FailureNote($"timed out after {AccountsTimeout.TotalSeconds:0} s", result.Error));
+            return [];
+        }
+
+        var json = result.Output.Trim();
+        if (json.Length == 0)
+        {
+            notes.Add(FailureNote(result.ExitCode != 0 ? $"powershell.exe exited with code {result.ExitCode}" : "powershell.exe returned no output", result.Error));
+            return [];
+        }
+
         try
         {
-            var result = ProcessRunner.Run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", Script], TimeSpan.FromSeconds(15), notes);
-            var output = result is { TimedOut: false } ? result.Output : "";
-            var json = output.Trim();
-            if (json.Length == 0)
-                throw new InvalidOperationException("no output");
             using var doc = JsonDocument.Parse(json.StartsWith('[') ? json : $"[{json}]");
-            return doc.RootElement.EnumerateArray().Select(e =>
+            var accounts = doc.RootElement.EnumerateArray().Select(e =>
             {
                 var name = e.GetProperty("Name").GetString() ?? "";
                 DateTime? last = e.TryGetProperty("LastLogon", out var l) && l.ValueKind == JsonValueKind.String && DateTime.TryParse(l.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : null;
@@ -117,12 +145,34 @@ public static class AccountsCollector
                         BuiltIn = BuiltInNames.Contains(name, StringComparer.OrdinalIgnoreCase) || (e.GetProperty("Sid").GetString() ?? "").EndsWith("-500", StringComparison.Ordinal),
                     });
             }).ToList();
+
+            if (accounts.Count == 0)
+                notes.Add(FailureNote("powershell.exe returned no accounts", result.Error));
+            return accounts;
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or JsonException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            notes.Add("Couldn't list local accounts (Windows PowerShell's LocalAccounts module didn't answer).");
+            notes.Add(FailureNote(ex.Message, result.Error));
             return [];
         }
+    }
+
+    private static string FailureNote(string fallback, string? error)
+    {
+        var line = FirstLine(error);
+        if (line is null)
+            return $"Couldn't list local accounts ({fallback}).";
+        return fallback.StartsWith("timed out", StringComparison.Ordinal)
+            ? $"Couldn't list local accounts ({fallback}: {line})."
+            : $"Couldn't list local accounts ({line}).";
+    }
+
+    internal static string? FirstLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var line = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        return line is null ? null : line.Length <= 240 ? line : line[..237] + "...";
     }
 
     private static string? Resolve(string sid)

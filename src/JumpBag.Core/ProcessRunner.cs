@@ -76,9 +76,10 @@ public static class ProcessRunner
         using (process)
         {
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(timeout))
+            var readOutput = StartReader(process.StandardOutput);
+            var readError = StartReader(process.StandardError);
+            var timedOut = !process.WaitForExit(timeout);
+            if (timedOut)
             {
                 try
                 {
@@ -91,11 +92,11 @@ public static class ProcessRunner
 
                 process.WaitForExit(5000);
                 notes?.Add($"{name} didn't finish within {Describe(timeout)} and was stopped.");
-                return new ProcessResult(-1, Finished(output), Finished(error), TimedOut: true);
             }
 
             // shortcut: output is cut off if a background child keeps the pipe open past 2 s; read line by line if a collector needs it
-            return new ProcessResult(process.ExitCode, Finished(output), Finished(error), TimedOut: false);
+            var (output, error) = Drain(readOutput, readError, 2000);
+            return new ProcessResult(timedOut ? -1 : process.ExitCode, output, error, timedOut);
         }
     }
 
@@ -121,8 +122,36 @@ public static class ProcessRunner
         }
     }
 
-    private static string Finished(Task<string> read) =>
-        read.Wait(2000) ? read.Result : "";
+    /// <summary>
+    /// Drains a redirected stream on its own thread instead of ReadToEndAsync: on Windows, redirected pipes
+    /// wrap synchronous streams, so async reads queue onto the ThreadPool and miss the 2 s cutoff when the pool is busy.
+    /// </summary>
+    private static Func<int, string> StartReader(StreamReader reader)
+    {
+        var text = "";
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                text = reader.ReadToEnd();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        thread.Start();
+        return ms => thread.Join(ms) ? text : "";
+    }
+
+    private static (string Output, string Error) Drain(Func<int, string> readOutput, Func<int, string> readError, int graceMs)
+    {
+        var deadline = Environment.TickCount64 + graceMs;
+        int Remaining() => (int)Math.Max(0, deadline - Environment.TickCount64);
+        return (readOutput(Remaining()), readError(Remaining()));
+    }
 
     private static string Describe(TimeSpan timeout) =>
         timeout.TotalMinutes >= 1 ? $"{timeout.TotalMinutes:0} minutes" : $"{timeout.TotalSeconds:0} seconds";
