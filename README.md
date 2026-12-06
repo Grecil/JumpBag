@@ -32,7 +32,7 @@ Prebuilt self-contained zips (`win-x64` / `win-arm64`) are on [Releases](https:/
 .\jumpbag.exe setup
 ```
 
-> The programs aren't code-signed yet: Smart App Control blocks them, and SmartScreen may warn. Setup says so when Windows stops the MCP server from starting.
+> The programs aren't code-signed yet. With Smart App Control on (Windows Security, App & browser control), Windows won't start any of them, so setup can't run: `jumpbag.exe` fails with "An Application Control policy has blocked this file". Turn Smart App Control off to try JumpBag; on some Windows versions it can't be turned back on without reinstalling Windows. SmartScreen may also warn about the download.
 
 JumpBag goes to `%LOCALAPPDATA%\JumpBag\current`, which is put on your PATH, and the MCP server is registered with every AI client it finds: Claude Code (in a terminal or the Claude app's Code tab, with the skill), the Claude app's chat, Cursor, VS Code and Codex. The app's chat gets the diagnosis tools and the admin session but has no shell, so plan, run and undo need the Code tab or another coding client. Setup checks the server answers before it finishes. Restart your client and try `"why is my PC slow?"` or `"what changed since last week?"`. Run it again to update.
 
