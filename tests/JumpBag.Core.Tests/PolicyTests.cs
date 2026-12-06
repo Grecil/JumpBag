@@ -47,9 +47,12 @@ public sealed class PolicyTests
             P(@"Microsoft\Windows\EnhancedStorageDevices", "TCGSecurityActivationDisabled", "1"),
             P(@"Microsoft\Windows\safer\codeidentifiers", "authenticodeenabled", "1"),
             P(@"Microsoft\Windows NT\Terminal Services\Client", "fEnableUsbNoAckIsochWriteToDevice", "0"),
-            P(@"Microsoft\Windows\WorkplaceJoin", "BlockAADWorkplaceJoin", "1"));
+            P(@"Microsoft\Windows\WorkplaceJoin", "BlockAADWorkplaceJoin", "1"),
+            // Only an empty unnamed value isn't a policy: an empty named one, or a key's unnamed value with data, is.
+            P(@"Microsoft\Windows\Example", "Setting", ""),
+            P(@"Microsoft\Windows\WorkplaceJoin", "(default)", "1"));
 
-        Assert.Equal(4, report.PolicyCount);
+        Assert.Equal(6, report.PolicyCount);
     }
 
     [Fact]

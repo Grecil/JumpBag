@@ -236,6 +236,10 @@ public static partial class NetworkDiagnoser
             return this;
         }
 
+        /// <summary>
+        /// A fix for the problem added last: call it right after the Warn or Fail it fixes (Notes in between are
+        /// fine), or checkup shows it beside the wrong problem.
+        /// </summary>
         public Layer Fix(string action, string why, params (string Key, string Value)[] parameters)
         {
             fixes.Add(new SuggestedFix(action, parameters.ToDictionary(p => p.Key, p => p.Value), why));
