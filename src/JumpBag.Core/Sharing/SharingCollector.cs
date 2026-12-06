@@ -126,6 +126,7 @@ public static class SharingCollector
             RemoteDesktop = rdp,
             Notes = notes,
         };
+        notes.AddRange(NetworkNotes(report));
         return report with { Findings = Findings(report) };
     }
 
@@ -156,6 +157,15 @@ public static class SharingCollector
         return names;
     }
 
+    /// <summary>
+    /// A Public network on a PC that shares nothing: Windows' default for a new network, so said, not counted.
+    /// </summary>
+    internal static List<string> NetworkNotes(SharingReport r) => r.Shares.Count > 0
+        ? []
+        : r.Networks.Where(n => n.Category == "Public")
+            .Select(n => $"{n.Adapter} is on a Public network, so other PCs don't see this one. That's Windows' default for a new network, and fine while this PC shares nothing. To share on your own home or office network: sharing.network-profile.set adapter=\"{n.Adapter}\" category=Private.")
+            .ToList();
+
     internal static List<string> Findings(SharingReport r)
     {
         var findings = new List<string>();
@@ -163,7 +173,7 @@ public static class SharingCollector
         FirewallGroup? Find(string name) => r.Firewall.FirstOrDefault(g => g.Name == name);
         bool OnFor(FirewallGroup? g, string profile) => g is not null && g.EnabledFor.Contains(profile);
 
-        foreach (var network in r.Networks.Where(n => n.Category == "Public"))
+        foreach (var network in r.Networks.Where(n => n.Category == "Public" && r.Shares.Count > 0))
             findings.Add($"{network.Adapter} is on a Public network, so this PC hides from other PCs and they can't reach its shares. On your own home or office network, sharing.network-profile.set adapter=\"{network.Adapter}\" category=Private; leave it Public on networks you don't trust.");
 
         var onPrivate = current.Contains("Private");
@@ -171,7 +181,8 @@ public static class SharingCollector
             findings.Add("Network Discovery is off for Private networks, so this PC doesn't appear in other PCs' Network folder and doesn't see theirs: sharing.discovery.enable.");
         if (onPrivate && r.Shares.Count > 0 && !OnFor(Find("File and Printer Sharing"), "Private"))
             findings.Add($"This PC shares {string.Join(", ", r.Shares.Select(s => s.Name))}, but File and Printer Sharing is blocked by the firewall on Private networks, so other PCs can't open them: sharing.file-sharing.enable.");
-        if (r.Services.Any(s => s.StartsWith("FDResPub", StringComparison.OrdinalIgnoreCase) && !s.Contains("running", StringComparison.Ordinal)))
+        // Stopped is Windows' default; it only matters where this PC should be listed: a Private network with discovery on.
+        if (onPrivate && OnFor(Find("Network Discovery"), "Private") && r.Services.Any(s => s.StartsWith("FDResPub", StringComparison.OrdinalIgnoreCase) && !s.Contains("running", StringComparison.Ordinal)))
             findings.Add("Function Discovery Resource Publication isn't running, so other PCs don't list this one in Network even though sharing works by \\\\name: sharing.discovery.enable starts it.");
         if (r.Services.Any(s => s.StartsWith("LanmanServer", StringComparison.OrdinalIgnoreCase) && s.Contains("disabled", StringComparison.Ordinal)))
             findings.Add("The Server service (LanmanServer) is disabled, so nothing on this PC can be shared, often after a tuning tool: services.start-type.set name=LanmanServer start_type=Automatic.");

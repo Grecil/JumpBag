@@ -35,9 +35,34 @@ public sealed class SharingTests : IDisposable
     public void AHealthySetupHasNoFindings() => Assert.Empty(SharingCollector.Findings(Healthy()));
 
     [Fact]
+    public void AFreshPcThatSharesNothingHasNoSharingFindings()
+    {
+        // Windows' defaults: a new network is Public, nothing is shared, and FDResPub isn't running.
+        var report = Healthy(r => r with
+        {
+            Networks = [new("Ethernet", "Public", "internet")],
+            Services = ["FDResPub: stopped, start manual", "LanmanServer: running, start auto"],
+        });
+
+        Assert.Empty(SharingCollector.Findings(report));
+        Assert.Contains(SharingCollector.NetworkNotes(report), n => n.StartsWith("Ethernet is on a Public network", StringComparison.Ordinal)); // get_sharing_status still says it
+    }
+
+    [Fact]
+    public void AStoppedFdResPubIsReportedOnAPrivateNetworkWithDiscoveryOn()
+    {
+        var report = Healthy(r => r with { Services = ["FDResPub: stopped, start manual", "LanmanServer: running, start auto"] });
+
+        Assert.Contains(SharingCollector.Findings(report), f => f.StartsWith("Function Discovery Resource Publication isn't running", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void APublicNetworkExplainsWhySharingIsInvisible()
     {
-        var finding = Assert.Single(SharingCollector.Findings(Healthy(r => r with { Networks = [new("Ethernet", "Public", "internet")] })));
+        var report = Healthy(r => r with { Networks = [new("Ethernet", "Public", "internet")], Shares = [new("Projects", @"D:\Projects", null)] });
+
+        var finding = Assert.Single(SharingCollector.Findings(report));
+        Assert.Empty(SharingCollector.NetworkNotes(report));
 
         Assert.Contains("sharing.network-profile.set adapter=\"Ethernet\" category=Private", finding, StringComparison.Ordinal);
         Assert.Contains("networks you don't trust", finding, StringComparison.Ordinal);
