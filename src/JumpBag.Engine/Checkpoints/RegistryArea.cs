@@ -98,6 +98,12 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore",
         @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CPSS\Store",
         @"HKLM\SYSTEM\Maps",
+
+        // Measured in a clean Windows 11 VM (Sophia): recommended troubleshooting, and context-menu items it adds
+        // to keys that exist only machine-wide, so they land in HKLM\SOFTWARE\Classes.
+        @"HKLM\SOFTWARE\Microsoft\WindowsMitigation",
+        @"HKLM\SOFTWARE\Classes\CABFolder\Shell",
+        @"HKLM\SOFTWARE\Classes\Msi.Package\shell",
     ];
 
     /// <summary>Keys (and their subtrees) that change by themselves: usage history, caches, device and network state, update and antivirus bookkeeping.</summary>
@@ -131,6 +137,12 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\[^\\]+\\(OpenWithList|OpenWithProgids)",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(NcbService\\NCBKapiNlmCache|WmiApRpl\\Performance|DsmSvc\\State)",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore\\Volatile",
+        // Seen changing by themselves in a clean Windows 11 VM: feature usage reporting (the Overrides next to it
+        // are real feature toggles and stay), an isolation session's data, and Secure Boot servicing's record of
+        // the device and its revocation list.
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\UsageSubscriptions",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\IsolationSession",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\(SBAT|SBInstalledInCurrentBootCycle|Servicing\\DeviceAttributes)",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows Search\\(CatalogNames|Gather|Gathering Manager|CrawlScopeManager|Databases|UsnNotifier|Applications|ProjectModel|FileChangeClientConfigs|Preferences\\Collector|SetupCompletedSuccessfully|VolumeInfoCache|Tri)",
     ];
 
@@ -150,7 +162,19 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static readonly (string Key, string Values)[] KeyNoiseValues =
     [
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Winlogon\\Notifications\\Components\\TrustedInstaller", "Events"),
-        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing", "SecureBootTelemetryState"),
+        // Secure Boot servicing's progress and status reports; AvailableUpdates, one key up, is a setting and stays.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing",
+            "SecureBootTelemetryState|BucketHash|ConfidenceLevel|ConfidenceUpdateType|LastParsedBucketDataVersion|TaskState|UEFICA2023Status|WindowsUEFICA2023Capable"),
+        // Seen in a clean Windows 11 VM. Explorer bumps its association counter whenever file types change, so
+        // writing it back only makes it move again.
+        (@"HK(CU|LM)\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer", "GlobalAssocChangedCounter"),
+        // A logger Windows Performance Recorder starts gets a new session GUID each time; its other values stay.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\WPR_initiated_[^\\]+", "GUID"),
+        // ReadyBoot's boot plan, retrained by Windows after boots.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\rdyboost\\Parameters", "BootPlan|ReadyBootPlanAge|EffectivePends"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\rdyboost\\Diagnostics", "ReadyBootTrainingCountSinceLastServicing"),
+        // When a feature toggle was last seen in use; the toggle itself stays.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\Overrides\\[^\\]+\\[^\\]+", "ImpressionTime"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Srp\\Gp", "LastSmartlockerEnabled|RuleCount"),
         (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "KGLToGCSUpdatedRevision"),
         // SystemRestorePointCreationFrequency is a setting and stays.

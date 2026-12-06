@@ -485,6 +485,9 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore")]
     [InlineData(@"HKLM\SYSTEM\Maps")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CPSS\Store\AllowTelemetry")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\WindowsMitigation")]
+    [InlineData(@"HKLM\SOFTWARE\Classes\CABFolder\Shell\runas")]
+    [InlineData(@"HKLM\SOFTWARE\Classes\Msi.Package\shell\Extract")]
     public void DefaultRootsCoverWhereTweaksLive(string key)
     {
         Assert.Contains(RegistryArea.DefaultRoots, r => RegistryArea.Under(key, r));
@@ -507,6 +510,27 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore\Volatile", "Any")]
     [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.7z\OpenWithList", "a")]
     [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.zst\OpenWithProgids", "7-Zip.zst")]
+    // From the clean Windows 11 VM.
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "GlobalAssocChangedCounter")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer", "GlobalAssocChangedCounter")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "GUID")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Parameters", "BootPlan")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Parameters", "ReadyBootPlanAge")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Parameters", "EffectivePends")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Diagnostics", "ReadyBootTrainingCountSinceLastServicing")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\IsolationSession\Data2", "Any")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\FeatureManagement\UsageSubscriptions\1914535564", "Any")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\FeatureManagement\Overrides\4\1914535564", "ImpressionTime")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "BucketHash")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "ConfidenceLevel")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "ConfidenceUpdateType")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "LastParsedBucketDataVersion")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "TaskState")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "UEFICA2023Status")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing", "WindowsUEFICA2023Capable")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing\DeviceAttributes", "Any")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBAT", "Any")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBInstalledInCurrentBootCycle", "Any")]
     public void WindowsOwnBookkeepingIsNoise(string key, string value) =>
         Assert.True(RegistryArea.IsNoise(key) || RegistryArea.IsNoiseValue(key, value));
 
@@ -521,6 +545,11 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\BITS", "Start")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\BITS", "DelayedAutostart")]
     [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "FirstRun")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot", "AvailableUpdates")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\FeatureManagement\Overrides\4\1914535564", "EnabledState")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\DiagTrack-Listener", "Start")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "Start")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost", "Start")]
     public void SettingsNextToBookkeepingStay(string key, string value)
     {
         Assert.False(RegistryArea.IsNoise(key));
