@@ -13,7 +13,11 @@
        jumpbag setup (timed), jumpbag on PATH as a new terminal would find it, checkup, plan / run / undo of
        explorer.file-extensions.show, and the journal. -ClaudeCode first installs Claude Code with Anthropic's
        installer, so setup registers it and a person can sign in for the human step. -VsCode then installs
-       VS Code with winget and runs 'jumpbag setup vscode' before and after opening VS Code once.
+       VS Code with winget and runs 'jumpbag setup vscode' before and after opening VS Code once. -Cursor does
+       the same for Cursor, then opens it again to see whether it starts JumpBag's MCP server (in a small VM,
+       Cursor's own MCP host can time out before it starts any server). -Codex installs the VC++ runtime as
+       administrator and the Codex CLI from its GitHub release, runs it once, registers it and asks Codex to
+       list its MCP servers.
     4. Saves each step's output, and pictures of the VM's screen, to -Results.
     5. Turns the VM off, unless -LeaveRunning (for the human step: open it in Hyper-V Manager).
 
@@ -22,6 +26,7 @@
 .EXAMPLE
     .\Invoke-CleanPcRun.ps1 -Zip ..\..\artifacts\release\jumpbag-0.1.0-win-x64.zip -SmartAppControl
     .\Invoke-CleanPcRun.ps1 -Zip ..\..\artifacts\release\jumpbag-0.1.0-win-x64.zip -ClaudeCode -VsCode -LeaveRunning
+    .\Invoke-CleanPcRun.ps1 -Zip ..\..\artifacts\release\jumpbag-0.1.0-win-x64.zip -Cursor -Codex
 #>
 param(
     [Parameter(Mandatory)] [string] $Zip,
@@ -32,6 +37,8 @@ param(
     [switch] $SmartAppControl,
     [switch] $ClaudeCode,
     [switch] $VsCode,
+    [switch] $Cursor,
+    [switch] $Codex,
     [switch] $LeaveRunning,
     [int] $TimeoutMinutes = 40
 )
@@ -126,12 +133,20 @@ try {
         $acl.SetOwner((New-Object Security.Principal.NTAccount $User))
         Set-Acl -LiteralPath $File -AclObject $acl
     } -ArgumentList (Join-Path $downloads (Split-Path $Zip -Leaf)), $user
+    # Codex needs the VC++ runtime, which a clean Windows lacks and winget can't install for one user (its Codex
+    # package fails on that dependency without administrator rights). Install it the way a developer PC has it.
+    if ($Codex) {
+        Invoke-Command -Session $session -ScriptBlock {
+            Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\CleanPc\vc_redist.x64.exe -UseBasicParsing
+            Start-Process C:\CleanPc\vc_redist.x64.exe -ArgumentList '/install', '/quiet', '/norestart' -Wait
+        }
+    }
 }
 finally { Remove-PSSession $session }
 
 # What runs as the signed-in user. Each step's output, exit code and time go to C:\CleanPc\out\<step>.txt.
 $guestScript = @'
-param([string] $Zip, [switch] $Sac, [switch] $ClaudeCode, [switch] $VsCode)
+param([string] $Zip, [switch] $Sac, [switch] $ClaudeCode, [switch] $VsCode, [switch] $Cursor, [switch] $Codex)
 $out = 'C:\CleanPc\out'
 function Step([string] $Name, [scriptblock] $Body) {
     $global:LASTEXITCODE = $null
@@ -238,6 +253,68 @@ if ($VsCode) {
         }
     }
 }
+
+if ($Cursor) {
+    Step '19-cursor-install' { winget install -e --id Anysphere.Cursor --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity }
+    Refresh-Path
+    $cursorExe = "$env:LOCALAPPDATA\Programs\cursor\Cursor.exe"
+    # Like VS Code, Cursor makes its settings folder (~\.cursor) the first time it opens.
+    Step '19b-setup-cursor-before-open' { jumpbag setup cursor }
+    Step '19c-open-cursor-once' {
+        "Cursor.exe: $(Test-Path $cursorExe)"
+        Start-Process $cursorExe
+        $deadline = (Get-Date).AddSeconds(90)
+        while (-not (Test-Path "$env:USERPROFILE\.cursor") -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+        ".cursor after opening: $(Test-Path "$env:USERPROFILE\.cursor")"
+        Start-Sleep 5
+        Get-Process Cursor -ErrorAction SilentlyContinue | Stop-Process -Force
+    }
+    Step '19d-setup-cursor' { jumpbag setup cursor }
+    # Cursor starts the servers in ~\.cursor\mcp.json when it opens: does jumpbag-mcp run under it?
+    Step '19e-cursor-starts-server' {
+        Start-Process $cursorExe
+        $deadline = (Get-Date).AddSeconds(90)
+        $mcp = $null
+        while (-not $mcp -and (Get-Date) -lt $deadline) { Start-Sleep 3; $mcp = @(Get-CimInstance Win32_Process -Filter "Name = 'jumpbag-mcp.exe'") }
+        if ($mcp) {
+            foreach ($p in $mcp) {
+                $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($p.ParentProcessId)"
+                "jumpbag-mcp.exe is running ($($p.ExecutablePath)), started by $($parent.Name): $($parent.CommandLine)"
+            }
+        }
+        else { 'jumpbag-mcp.exe did not start within 90 s' }
+        Get-ChildItem "$env:APPDATA\Cursor\logs" -Recurse -File -ErrorAction SilentlyContinue |
+            Select-String -Pattern 'jumpbag' -SimpleMatch | Select-Object -First 15 | ForEach-Object { "$($_.Filename): $($_.Line.Trim())" }
+        Get-Process Cursor -ErrorAction SilentlyContinue | Stop-Process -Force
+    }
+    Step '19f-cursor-config' { $f = "$env:USERPROFILE\.cursor\mcp.json"; if (Test-Path $f) { Get-Content $f -Raw } else { "$f (none)" } }
+}
+
+if ($Codex) {
+    # From its GitHub release: winget's OpenAI.Codex fails for a standard user (see the VC++ runtime above).
+    $codexDir = "$env:LOCALAPPDATA\Programs\codex"
+    Step '20-codex-install' {
+        $zip = "$env:USERPROFILE\Downloads\codex-x86_64-pc-windows-msvc.exe.zip"
+        Invoke-WebRequest https://github.com/openai/codex/releases/latest/download/codex-x86_64-pc-windows-msvc.exe.zip -OutFile $zip -UseBasicParsing
+        Expand-Archive $zip $codexDir -Force
+        # The zip holds helper programs too; the CLI is the one named for the platform.
+        Move-Item "$codexDir\codex-x86_64-pc-windows-msvc.exe" "$codexDir\codex.exe" -Force
+        Get-ChildItem $codexDir -File | ForEach-Object Name
+    }
+    Refresh-Path
+    $env:Path += ";$codexDir"
+    Step '20b-setup-codex-before-first-run' { jumpbag setup codex }
+    # Codex makes ~\.codex the first time it runs; a person runs it once to sign in.
+    Step '20c-codex-first-run' {
+        "codex: $((Get-Command codex -ErrorAction SilentlyContinue).Source)"
+        codex --version
+        codex login status
+        ".codex after running it: $(Test-Path "$env:USERPROFILE\.codex")"
+    }
+    Step '20d-setup-codex' { jumpbag setup codex }
+    Step '20e-codex-mcp-list' { codex mcp list; codex mcp get jumpbag }
+    Step '20f-codex-config' { $f = "$env:USERPROFILE\.codex\config.toml"; if (Test-Path $f) { Get-Content $f -Raw } else { "$f (none)" } }
+}
 'done' | Set-Content (Join-Path $out 'done.txt')
 '@
 
@@ -252,18 +329,20 @@ Save-Screen '00-desktop'
 Write-Host '== running as the signed-in user, without administrator rights'
 $guestZip = "C:\Users\$user\Downloads\$(Split-Path $Zip -Leaf)"
 Invoke-Command -VMName $VMName -Credential $credential -ScriptBlock {
-    param($Script, $User, $GuestZip, $Sac, $ClaudeCode, $VsCode)
+    param($Script, $User, $GuestZip, $Sac, $ClaudeCode, $VsCode, $Cursor, $Codex)
     Set-Content -LiteralPath C:\CleanPc\run.ps1 -Value $Script -Encoding UTF8
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File C:\CleanPc\run.ps1 -Zip `"$GuestZip`""
     if ($Sac) { $arguments += ' -Sac' }
     if ($ClaudeCode) { $arguments += ' -ClaudeCode' }
     if ($VsCode) { $arguments += ' -VsCode' }
+    if ($Cursor) { $arguments += ' -Cursor' }
+    if ($Codex) { $arguments += ' -Codex' }
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory "C:\Users\$User"
     $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
     Register-ScheduledTask -TaskName 'JumpBagCleanPc' -Action $action -Principal $principal -Settings $settings -Force | Out-Null
     Start-ScheduledTask -TaskName 'JumpBagCleanPc'
-} -ArgumentList $guestScript, $user, $guestZip, $SmartAppControl.IsPresent, $ClaudeCode.IsPresent, $VsCode.IsPresent
+} -ArgumentList $guestScript, $user, $guestZip, $SmartAppControl.IsPresent, $ClaudeCode.IsPresent, $VsCode.IsPresent, $Cursor.IsPresent, $Codex.IsPresent
 
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 $done = $false
