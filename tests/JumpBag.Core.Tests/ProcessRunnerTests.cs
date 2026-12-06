@@ -51,28 +51,16 @@ public sealed class ProcessRunnerTests
     [Fact]
     public void ReturnsSoonWhenABackgroundChildKeepsTheOutputOpen()
     {
+        using var _ = ProcessRunner.TrackLiveReaders(out var readers);
         var clock = Stopwatch.StartNew();
 
-        // cmd exits at once; the ping it started keeps the output pipe open for about 15 seconds.
-        var result = ProcessRunner.Run("cmd.exe", ["/c", "start /b ping -n 15 127.0.0.1"], TimeSpan.FromSeconds(60));
+        // cmd exits at once; the ping it started keeps the output pipe open for about 15 seconds. Run cuts off
+        // after 2 s and cancels its reads, so no reader thread waits on the pipe until ping ends.
+        var result = ProcessRunner.Run(Cmd, ["/c", "start /b ping -n 15 127.0.0.1"], TimeSpan.FromSeconds(60));
 
         Assert.NotNull(result);
         Assert.False(result.TimedOut);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
-    }
-
-    [Fact]
-    public void CancelsBlockedReadersWhenABackgroundChildKeepsPipesOpen()
-    {
-        using var _ = ProcessRunner.TrackLiveReaders(out var readers);
-        var clock = Stopwatch.StartNew();
-
-        // ping -n 10 lives ~9 seconds while holding stdout/stderr open; Drain must cut off at ~2 s and cancel both readers.
-        var result = ProcessRunner.Run(Cmd, ["/c", "start /b ping -n 10 127.0.0.1"], TimeSpan.FromSeconds(60));
-
-        Assert.NotNull(result);
-        Assert.False(result.TimedOut);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"took {clock.Elapsed}");
         Assert.True(SpinWait.SpinUntil(() => readers() == 0, TimeSpan.FromSeconds(1)), $"still {readers()} reader(s) alive");
     }
 

@@ -125,11 +125,9 @@ public static class ProcessRunner
         }
     }
 
-    private static int liveReaders;
     private static readonly AsyncLocal<StrongBox<int>?> scopedLiveReaders = new();
 
-    internal static int LiveReaders => Volatile.Read(ref liveReaders);
-
+    /// <summary>For tests: counts the reader threads started inside the returned scope that are still running.</summary>
     internal static IDisposable TrackLiveReaders(out Func<int> count)
     {
         var box = new StrongBox<int>();
@@ -167,7 +165,6 @@ public static class ProcessRunner
             handle = (reader.BaseStream as FileStream)?.SafeFileHandle;
             scope = scopedLiveReaders.Value;
             thread = new Thread(ReadAll) { IsBackground = true };
-            Interlocked.Increment(ref liveReaders);
             if (scope is not null)
                 Interlocked.Increment(ref scope.Value);
             try
@@ -247,7 +244,6 @@ public static class ProcessRunner
         {
             if (scope is not null)
                 Interlocked.Decrement(ref scope.Value);
-            Interlocked.Decrement(ref liveReaders);
         }
     }
 
