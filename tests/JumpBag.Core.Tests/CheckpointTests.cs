@@ -531,6 +531,11 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing\DeviceAttributes", "Any")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBAT", "Any")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\SBInstalledInCurrentBootCycle", "Any")]
+    // Left after rollback in every VM run: Windows writes them again straight away.
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "LastMAPSFailureTimeString")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\ClientCache\{8B24B027-1DEE-BABB-9A95-3517DFB9C552}", "CWSCookie")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\LastOnlineScanTimeForAppCategory\855E8A7C-ECB4-4CA3-B045-1DFA50104289", "23F6AC41-7701-46EF-81FE-D3BC61D011BF")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR\Debug", "ErrorHistoryEntry_0")]
     public void WindowsOwnBookkeepingIsNoise(string key, string value) =>
         Assert.True(RegistryArea.IsNoise(key) || RegistryArea.IsNoiseValue(key, value));
 
@@ -550,6 +555,9 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\DiagTrack-Listener", "Start")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "Start")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost", "Start")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "SpynetReporting")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "SubmitSamplesConsent")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update", "AUOptions")]
     public void SettingsNextToBookkeepingStay(string key, string value)
     {
         Assert.False(RegistryArea.IsNoise(key));
@@ -596,6 +604,137 @@ public class CheckpointAreaTests
         Assert.Equal("firewall", change.Area);
         Assert.Equal("firewall rule 'JumpBag test block' ({1234})", change.Item);
         Assert.Equal("Action=Block Active=TRUE Dir=Out RA4=203.0.113.9", change.After);
+    }
+
+    /// <summary>
+    /// What Windows writes when it registers a Store app for the user (a new account's first minutes, a Store update):
+    /// left out, so rollback doesn't strip a working app of its file types, protocols and background tasks.
+    /// </summary>
+    [Theory]
+    [InlineData(@"HKCU\Software\Classes\Extensions\ContractId\Windows.BackgroundTasks\PackageId\Clipchamp.Clipchamp_4.5.10920.0_x64__yxz26nhyzhsrt", "Any")]
+    [InlineData(@"HKCU\Software\Classes\PackagedCom\Package\MSTeams_26304.1207.5384.858_x64__8wekyb3d8bbwe", "Any")]
+    [InlineData(@"HKCU\Software\Classes\PackagedCom\Package", "MaxInstallOrder")]
+    [InlineData(@"HKLM\SOFTWARE\Classes\PackagedCom\Package\MSTeams_26304.1207.5384.858_x64__8wekyb3d8bbwe", "Any")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\Notifications\BackgroundCapability\S-1-15-2-1288279408-4010470124-2163985056-447644096-1946037256-752919663-3751275627", "Any")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Package Installation\Microsoft.Todos_8wekyb3d8bbwe", "Any")]
+    [InlineData(@"HKCU\Software\Classes\.3fr\OpenWithProgids", "AppXk0g4vb8gvt7b93tg50ybcy892pge6jmt")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "InstalledPackagedAppsRevision")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "InstalledWin32AppsRevision")]
+    public void StoreAppRegistrationIsNoise(string key, string value) =>
+        Assert.True(RegistryArea.IsNoise(key) || RegistryArea.IsNoiseValue(key, value));
+
+    /// <summary>A tool's file-type choices next to app registration stay: the default program, other Open With entries, an AppX ProgID's own values.</summary>
+    [Theory]
+    [InlineData(@"HKCU\Software\Classes\.mp4", "")]
+    [InlineData(@"HKCU\Software\Classes\.mp4\OpenWithProgids", "VLC.mp4")]
+    [InlineData(@"HKCU\Software\Classes\AppX43hnxtbyyps62jhe9sqpdzxn1790zetc", "ProgrammaticAccessOnly")]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled")]
+    public void FileTypeChoicesNextToAppRegistrationStay(string key, string value)
+    {
+        Assert.False(RegistryArea.IsNoise(key));
+        Assert.False(RegistryArea.IsNoiseValue(key, value));
+    }
+
+    [Fact]
+    public void LeavesOutWhatRegisteringAStoreAppAddsButNotWhatAToolChanges()
+    {
+        const string rules = @"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+        const string appRule = "Clipchamp.Clipchamp_yxz26nhyzhsrtS-1-5-21-2159273791-2031369154-3061520889-1000-In-Block";
+        const string goneRule = "MSTeams_8wekyb3d8bbweS-1-5-21-2159273791-2031369154-3061520889-1000-Out-Allow-InternetClient";
+        const string keptRule = "Microsoft.WindowsCamera_8wekyb3d8bbweS-1-5-21-2159273791-2031369154-3061520889-1000-Out-Allow-Intranet-Authenticated";
+        const string progId = @"HKCU\Software\Classes\AppX43hnxtbyyps62jhe9sqpdzxn1790zetc";
+        const string newProgId = @"HKCU\Software\Classes\AppX07yddh4hf7wp93dp1gs5tkf13n28v1c9";
+        RegValue Rule(string action) => new("String", $"v2.33|Action={action}|Active=TRUE|Dir=Out|Name=App|");
+        RegValue Text(string text) => new("String", text);
+        var old = new RegistrySnapshot
+        {
+            Roots = [rules, @"HKCU\Software\Classes"],
+            Keys = new(StringComparer.OrdinalIgnoreCase)
+            {
+                [rules] = new(StringComparer.OrdinalIgnoreCase) { [goneRule] = Rule("Allow"), [keptRule] = Rule("Allow") },
+                [progId] = new(StringComparer.OrdinalIgnoreCase) { ["AppUserModelID"] = Text("Microsoft.Windows.Photos_8wekyb3d8bbwe!App") },
+            },
+        };
+        var now = new RegistrySnapshot
+        {
+            Roots = old.Roots,
+            Keys = new(StringComparer.OrdinalIgnoreCase)
+            {
+                [rules] = new(StringComparer.OrdinalIgnoreCase) { [appRule] = Rule("Block"), [keptRule] = Rule("Block"), ["{1234}"] = Rule("Block") },
+                [progId] = new(StringComparer.OrdinalIgnoreCase) { ["AppUserModelID"] = Text("Microsoft.Windows.Photos_8wekyb3d8bbwe!App"), ["ProgrammaticAccessOnly"] = Text("") },
+                [newProgId] = new(StringComparer.OrdinalIgnoreCase) { ["AppUserModelID"] = Text("Clipchamp.Clipchamp_yxz26nhyzhsrt!App") },
+                [@"HKCU\Software\Classes\ms-photos"] = new(StringComparer.OrdinalIgnoreCase) { [""] = Text("URL:ms-photos"), ["URL Protocol"] = Text("") },
+                [@"HKCU\Software\Classes\toolproto"] = new(StringComparer.OrdinalIgnoreCase) { [""] = Text("URL:toolproto"), ["URL Protocol"] = Text("") },
+                [@"HKCU\Software\Classes\toolproto\shell\open\command"] = new(StringComparer.OrdinalIgnoreCase) { [""] = Text("tool.exe %1") },
+            },
+        };
+
+        var changes = RegistryArea.Compare(old, now, new CheckpointInfo());
+
+        // Windows' own rules for a Store app come and go with the app; one changed since is still shown.
+        Assert.DoesNotContain(changes, c => c.Item.Contains(appRule, StringComparison.Ordinal));
+        Assert.DoesNotContain(changes, c => c.Item.Contains(goneRule, StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.What == "changed" && c.Item.Contains(keptRule, StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.What == "added" && c.Item.Contains("{1234}", StringComparison.Ordinal));
+        // A new app's ProgID and bare protocol key are registration; a tool's value in an existing ProgID, and a
+        // protocol with a handler of its own, are changes.
+        Assert.DoesNotContain(changes, c => c.Item.StartsWith(newProgId, StringComparison.Ordinal));
+        Assert.DoesNotContain(changes, c => c.Item.EndsWith(@"\ms-photos", StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.What == "added" && c.Item == $@"{progId}\ProgrammaticAccessOnly");
+        Assert.Contains(changes, c => c.What == "added" && c.Item == @"HKCU\Software\Classes\toolproto");
+    }
+
+    /// <summary>
+    /// A new account's first minutes: Windows registers the Store apps installed for all users. Those aren't the
+    /// user's changes; a provisioned app a tool removed for everyone is.
+    /// </summary>
+    [Fact]
+    public void StoreAppsWindowsSetsUpForTheUserAreNotChanges()
+    {
+        SavedApp Store(string name, string version) => new(name, version, "store", null);
+        var old = new List<SavedApp> { Store("Microsoft.WindowsCalculator", "11.2502.2.0"), Store("Microsoft.Todos", "0.176.7601.0") };
+        var now = new List<SavedApp>
+        {
+            Store("Microsoft.WindowsCalculator", "11.2502.2.0"),
+            Store("Clipchamp.Clipchamp", "4.5.10920.0"),     // provisioned then: Windows finishing setup
+            Store("Microsoft.BingNews", "1.0.2.0"),          // provisioned then: Windows finishing setup
+            Store("Vendor.Sideloaded", "1.0.0.0"),           // not provisioned: the user's
+        };
+        string[] then =
+        [
+            "Clipchamp.Clipchamp_4.5.10920.0_x64__yxz26nhyzhsrt",
+            "Microsoft.BingNews_1.0.2.0_x64__8wekyb3d8bbwe",
+            "Microsoft.Todos_0.176.7601.0_x64__8wekyb3d8bbwe",
+            "Microsoft.PowerAutomateDesktop_1.0.2046.0_neutral_~_8wekyb3d8bbwe",
+            "Microsoft.WindowsCalculator_11.2502.2.0_x64__8wekyb3d8bbwe",
+        ];
+        string[] after = ["Clipchamp.Clipchamp_4.5.10920.0_x64__yxz26nhyzhsrt", "Microsoft.BingNews_1.0.2.0_x64__8wekyb3d8bbwe", "Microsoft.WindowsCalculator_11.2502.2.0_x64__8wekyb3d8bbwe"];
+        var notes = new List<string>();
+
+        var changes = AppsArea.Compare(old, now, then, after, notes);
+
+        Assert.DoesNotContain(changes, c => c.Item.Contains("Clipchamp", StringComparison.Ordinal) || c.Item.Contains("BingNews", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Contains("2 Store app(s)", StringComparison.Ordinal));
+        Assert.Contains(changes, c => c.What == "added" && c.Item == "Store app Vendor.Sideloaded");
+        // Removed for the user (listed once, as before) and for all users without ever being the user's.
+        Assert.Single(changes, c => c.Item.Contains("Microsoft.Todos", StringComparison.Ordinal));
+        var gone = Assert.Single(changes, c => c.Item.Contains("PowerAutomateDesktop", StringComparison.Ordinal));
+        Assert.Equal("removed", gone.What);
+        Assert.Equal("1.0.2046.0", gone.Before);
+        Assert.Contains("reinstall", gone.CantPutBack, StringComparison.Ordinal);
+
+        // A checkpoint saved before JumpBag read provisioned apps behaves as it did.
+        var legacy = AppsArea.Compare(old, now, null, after, []);
+        Assert.Contains(legacy, c => c.Item == "Store app Clipchamp.Clipchamp" && c.What == "added");
+        Assert.DoesNotContain(legacy, c => c.Item.Contains("PowerAutomateDesktop", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ImportingTheFirewallPolicyWaitsWhenStoreAppsGotRulesSince()
+    {
+        string[] saved = ["{1234}", "MSTeams_8wekyb3d8bbweS-1-5-21-1-2-3-1000-In-Block"];
+        Assert.False(RegistryArea.StoreAppRulesAddedSince(saved, [.. saved, "{5678}"]));
+        Assert.True(RegistryArea.StoreAppRulesAddedSince(saved, [.. saved, "Clipchamp.Clipchamp_yxz26nhyzhsrtS-1-5-21-1-2-3-1000-Out-Block"]));
     }
 
     [Fact]

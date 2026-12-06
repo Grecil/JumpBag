@@ -22,7 +22,7 @@ jumpbag rollback --yes                 # put it back
 | `files` | The hosts file, `.wslconfig`, both Startup folders, and local Group Policy (`System32\GroupPolicy`: tools that write its `Registry.pol` files would otherwise have Windows re-apply their policies at the next refresh, after rollback); more with `--file <path>` | The saved copy is written back; a file added since is moved to the checkpoint's `set-aside` folder, never deleted |
 | `boot` | The boot configuration (BCD), elevated only | `bcdedit /import`: a boot hazard. Unlike the boot actions' changes, it isn't tried once and BitLocker isn't suspended for it, so have the BitLocker recovery key at hand first |
 | `features` | Optional Windows features, on or off, elevated only | DISM; applies after a restart |
-| `apps` | Installed programs and your Store apps | A Store app is registered again while its files are still on disk. Nothing else is reinstalled, and nothing installed since is uninstalled. |
+| `apps` | Installed programs, your Store apps, and the Store apps installed for all users | A Store app is registered again while its files are still on disk. Nothing else is reinstalled, and nothing installed since is uninstalled. |
 | `defender` | Microsoft Defender's exclusions, elevated only | `Add-MpPreference` and `Remove-MpPreference` |
 
 A checkpoint is about 5 MB. The newest 20 full checkpoints are kept, and separately the newest 20 captures and before-rollback ones. They live in `%LOCALAPPDATA%\JumpBag\checkpoints`, or wherever `JUMPBAG_CHECKPOINTS` points. Run elevated to save the areas that need administrator rights.
@@ -32,6 +32,8 @@ A checkpoint is about 5 MB. The newest 20 full checkpoints are kept, and separat
 `jumpbag diff [checkpoint] [--area a,b] [--json]` compares the saved state with now, read fresh. Registry changes are grouped as `services`, `firewall`, `power`, `environment`, `startup`, `policies`, `network`, `drivers` and `registry`. Service start types and firewall rules are shown by name. When a JumpBag action since the checkpoint changed a registry value or a service, diff names it (`[by <entry> <action>]`). Other changes aren't attributed yet, whoever made them.
 
 Windows changes some things by itself: recent files, usage counters, DHCP leases, device lists, Windows Update, Defender and System Restore bookkeeping, search indexing, a few of Windows' own scheduled tasks it turns on and off. Those are left out, so a diff shows what someone changed. If you see noise that isn't yours, it's a bug: report the key.
+
+Windows also sets up Store apps by itself: in a new account's first minutes, and after Store updates, it registers the apps installed for all users for you, with their file types, protocols, background tasks and firewall rules. Those aren't listed (diff says how many apps it set up), and rollback leaves them alone rather than strip a working app. A Store app removed for all users is listed, though rollback can't reinstall it. If Windows made firewall rules for Store apps since the checkpoint, rollback writes the saved firewall rules to the registry instead of importing the saved policy, which would drop the new ones, so they apply after a restart.
 
 ## Rollback
 

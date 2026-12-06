@@ -257,17 +257,60 @@ internal sealed class AppsArea : ICheckpointArea
     private const string FileName = "apps.json";
     private const string Repository = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
-    public void Capture(CheckpointInfo info, string folder, List<string> notes) => AreaFile.Write(folder, FileName, Read());
+    /// <summary>Store apps installed for all users (provisioned), by full package name. Readable without administrator rights.</summary>
+    private const string ProvisionedFile = "provisioned.json";
+    private const string Provisioned = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications";
+
+    public void Capture(CheckpointInfo info, string folder, List<string> notes)
+    {
+        AreaFile.Write(folder, FileName, Read());
+        if (ReadProvisioned() is { } provisioned)
+            AreaFile.Write(folder, ProvisionedFile, provisioned);
+    }
 
     public List<Change> Diff(CheckpointInfo info, string folder, List<string> notes)
     {
         if (AreaFile.Read<List<SavedApp>>(folder, FileName) is not { } old)
             return [];
-        var now = Read();
+        return Compare(old, Read(), AreaFile.Read<List<string>>(folder, ProvisionedFile), ReadProvisioned(), notes);
+    }
+
+    /// <summary>
+    /// Store apps installed for all users are registered for each account by Windows itself, in a new account's
+    /// first minutes and after Store updates: one registered since whose package was already installed for all
+    /// users isn't listed. A package removed for all users that the user never had is. A checkpoint saved before
+    /// JumpBag read the provisioned packages has none, and is compared as before.
+    /// </summary>
+    internal static List<Change> Compare(List<SavedApp> old, List<SavedApp> now, IReadOnlyList<string>? provisionedThen, IReadOnlyList<string>? provisionedNow, List<string> notes)
+    {
         static string Id(SavedApp app) => app.Kind + "|" + app.Name;
+        static string PackageName(string fullName) => fullName.Split('_')[0];
         var before = old.Select(Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var after = now.Select(Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var provisioned = (provisionedThen ?? []).Select(PackageName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var changes = new List<Change>();
+
+        if (provisionedThen is not null && provisionedNow is not null)
+        {
+            var stillProvisioned = provisionedNow.Select(PackageName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var fullName in provisionedThen.Where(p => !stillProvisioned.Contains(PackageName(p))).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                var name = PackageName(fullName);
+                if (before.Contains("store|" + name))
+                    continue; // removed for the user too: listed below, once
+                var parts = fullName.Split('_');
+                changes.Add(new Change
+                {
+                    Area = "apps",
+                    Item = $"Store app {name} (installed for all users)",
+                    What = "removed",
+                    Before = parts.Length > 1 ? parts[1] : null,
+                    CantPutBack = "its files are gone; reinstall it from the Microsoft Store or with winget",
+                    Key = new SavedApp(name, parts.Length > 1 ? parts[1] : null, "provisioned", null),
+                });
+            }
+        }
+
         foreach (var app in old.Where(a => !after.Contains(Id(a))))
         {
             var store = app.Kind == "store";
@@ -285,8 +328,15 @@ internal sealed class AppsArea : ICheckpointArea
             });
         }
 
+        var setUp = 0;
         foreach (var app in now.Where(a => !before.Contains(Id(a))))
         {
+            if (app.Kind == "store" && provisioned.Contains(app.Name))
+            {
+                setUp++;
+                continue;
+            }
+
             changes.Add(new Change
             {
                 Area = "apps",
@@ -298,7 +348,23 @@ internal sealed class AppsArea : ICheckpointArea
             });
         }
 
+        if (setUp > 0)
+            notes.Add($"apps: Windows finished setting up {setUp} Store app(s) for this user since the checkpoint (they were already installed for all users); they aren't listed, and rollback leaves them alone.");
         return changes;
+    }
+
+    /// <summary>The provisioned packages' full names, or null when they couldn't be read.</summary>
+    private static List<string>? ReadProvisioned()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(Provisioned);
+            return key?.GetSubKeyNames().Order(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return null;
+        }
     }
 
     public void Restore(CheckpointInfo info, string folder, IReadOnlyList<Change> changes, RestoreLog log)

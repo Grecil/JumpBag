@@ -140,6 +140,16 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // Seen changing by themselves in a clean Windows 11 VM: feature usage reporting (the Overrides next to it
         // are real feature toggles and stay), an isolation session's data, and Secure Boot servicing's record of
         // the device and its revocation list.
+        // What Windows writes as it registers a Store app for the user (a new account's first minutes, a Store
+        // update): the app's contracts, packaged COM, background-task capabilities and Explorer's install list.
+        @"HKCU\\Software\\Classes\\Extensions\\ContractId",
+        @"HK(CU|LM)\\Software\\Classes\\PackagedCom",
+        @"HK(CU|LM)\\Software\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\Notifications\\BackgroundCapability",
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Package Installation",
+        // Left after rollback in every clean-VM run, because Windows writes them again straight away: Windows
+        // Update's service cookies and per-category scan times, and Game Bar's error history.
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\(ClientCache|Auto Update\\LastOnlineScanTimeForAppCategory)",
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR\\Debug",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\UsageSubscriptions",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\IsolationSession",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\(SBAT|SBInstalledInCurrentBootCycle|Servicing\\DeviceAttributes)",
@@ -173,6 +183,13 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // ReadyBoot's boot plan, retrained by Windows after boots.
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\rdyboost\\Parameters", "BootPlan|ReadyBootPlanAge|EffectivePends"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\rdyboost\\Diagnostics", "ReadyBootTrainingCountSinceLastServicing"),
+        // A Store app's entry in a file type's Open With list, added as Windows registers the app; the type's
+        // default program and other entries stay.
+        (@"HKCU\\Software\\Classes\\\.[^\\]+\\OpenWithProgids", "AppX[0-9a-z]{32}"),
+        // When Defender last failed to reach its cloud service; left after rollback in every clean-VM run.
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Spynet", "LastMAPSFailureTimeString"),
+        // Search's revision stamps for the installed-app list.
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "InstalledPackagedAppsRevision|InstalledWin32AppsRevision"),
         // When a feature toggle was last seen in use; the toggle itself stays.
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\Overrides\\[^\\]+\\[^\\]+", "ImpressionTime"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Srp\\Gp", "LastSmartlockerEnabled|RuleCount"),
@@ -257,14 +274,14 @@ internal sealed partial class RegistryArea : ICheckpointArea
         foreach (var key in removed.Where(k => !removed.Contains(Parent(k))).Order(StringComparer.OrdinalIgnoreCase))
         {
             var values = old.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
-            if (values > 0)
+            if (values > 0 && !IsAppRegistration(key, old))
                 changes.Add(Make(new RegChange(RegChangeKind.RemovedKey, key, null, null, null), $"key with {values} value(s)", null));
         }
 
         foreach (var key in added.Where(k => !added.Contains(Parent(k))).Order(StringComparer.OrdinalIgnoreCase))
         {
             var values = now.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
-            if (values == 0)
+            if (values == 0 || IsAppRegistration(key, now))
                 continue;
             var leftAlone = InstalledSince(key);
             changes.Add(Make(new RegChange(RegChangeKind.AddedKey, key, null, null, null), null, $"key with {values} value(s)", leftAlone));
@@ -277,12 +294,18 @@ internal sealed partial class RegistryArea : ICheckpointArea
             foreach (var (name, value) in oldValues.OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
             {
                 if (!newValues.TryGetValue(name, out var current))
-                    changes.Add(Make(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null));
+                {
+                    // Windows' rules for a Store app come and go with the app; one changed since still shows.
+                    if (!IsStoreAppRuleValue(key, name))
+                        changes.Add(Make(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null));
+                }
                 else if (current != value && !SameText(key, value, current))
+                {
                     changes.Add(Make(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value)));
+                }
             }
 
-            foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
                 changes.Add(Make(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value)));
         }
 
@@ -298,6 +321,50 @@ internal sealed partial class RegistryArea : ICheckpointArea
             return "a device installed since; rollback doesn't remove it";
         return null;
     }
+
+    /// <summary>
+    /// A firewall rule Windows makes for a Store app as it registers it for a user: named by the package family,
+    /// the user's SID and the direction, e.g. Clipchamp.Clipchamp_yxz26nhyzhsrtS-1-5-21-...-1000-In-Block.
+    /// </summary>
+    internal static bool IsStoreAppRule(string name) => StoreAppRule().IsMatch(name);
+
+    /// <summary>Whether the live policy holds Store app rules the saved one doesn't: importing the saved policy would drop them.</summary>
+    internal static bool StoreAppRulesAddedSince(IEnumerable<string> saved, IEnumerable<string> live)
+    {
+        var before = saved.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return live.Any(name => IsStoreAppRule(name) && !before.Contains(name));
+    }
+
+    /// <summary>
+    /// What Windows adds as it registers a Store app for the user, and drops as it unregisters one: the app's ProgID
+    /// (AppX and a 32-character hash) and a bare protocol key (only "URL:name" and URL Protocol, no handler of its
+    /// own: the app's package says what opens it). Values a tool writes into a ProgID that was already there still
+    /// show, as does a protocol with a command of its own.
+    /// </summary>
+    private static bool IsAppRegistration(string key, RegistrySnapshot snapshot)
+    {
+        if (AppXProgId().IsMatch(key))
+            return true;
+        if (!ClassesChild().IsMatch(key))
+            return false;
+        var under = snapshot.Keys.Where(k => Under(k.Key, key) && k.Value.Count > 0).ToList();
+        return under.Count == 1 && under[0].Key.Equals(key, StringComparison.OrdinalIgnoreCase)
+            && under[0].Value.Count == 2
+            && under[0].Value.TryGetValue("", out var name) && name.Data.StartsWith("URL:", StringComparison.OrdinalIgnoreCase)
+            && under[0].Value.ContainsKey("URL Protocol");
+    }
+
+    private static bool IsStoreAppRuleValue(string key, string name) =>
+        key.EndsWith(@"\FirewallRules", StringComparison.OrdinalIgnoreCase) && Under(key, Firewall) && IsStoreAppRule(name);
+
+    [GeneratedRegex(@"^[^_\\]+_[0-9a-z]{13}S-1-5-21-[0-9-]+-(In|Out)-", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StoreAppRule();
+
+    [GeneratedRegex(@"^HKCU\\Software\\Classes\\AppX[0-9a-z]{32}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AppXProgId();
+
+    [GeneratedRegex(@"^HKCU\\Software\\Classes\\[^\\]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ClassesChild();
 
     private static Change Make(RegChange change, string? before, string? after, string? cantPutBack = null)
     {
@@ -417,7 +484,29 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // saved values are then written too, since the import stores some of them differently (a log path's type).
         var firewall = todo.Where(c => c.Area == "firewall").ToList();
         var policy = Path.Combine(folder, FirewallFile);
-        if (firewall.Count > 0 && File.Exists(policy))
+        // Unless Windows made rules for Store apps since (registering them for a new account, a Store update): the
+        // import would drop those and cut the apps off. The saved values are written instead, below, and apply after
+        // a restart.
+        var rules = Firewall + @"\FirewallRules";
+        var appRulesSince = firewall.Count > 0 && StoreAppRulesAddedSince(old.Keys.GetValueOrDefault(rules)?.Keys.ToList() ?? [], LiveValueNames(rules));
+        if (appRulesSince)
+        {
+            foreach (var change in firewall)
+            {
+                var reg = (RegChange)change.Key!;
+                try
+                {
+                    log.Record(change, true, $"{Write(reg, old)}; applies after a restart (importing the saved policy would drop the rules Windows made for Store apps since)");
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or ArgumentException)
+                {
+                    log.Record(change, false, ex.Message);
+                }
+            }
+
+            todo = todo.Except(firewall).ToList();
+        }
+        else if (firewall.Count > 0 && File.Exists(policy))
         {
             var result = ProcessRunner.Run(System32("netsh.exe"), ["advfirewall", "import", policy], TimeSpan.FromSeconds(120));
             if (result is { Succeeded: true })
@@ -685,6 +774,19 @@ internal sealed partial class RegistryArea : ICheckpointArea
             default:
                 key.SetValue(name, Convert.FromBase64String(value.Data), RegistryValueKind.None);
                 break;
+        }
+    }
+
+    private static string[] LiveValueNames(string path)
+    {
+        try
+        {
+            using var key = Open(path, create: false);
+            return key?.GetValueNames() ?? [];
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return [];
         }
     }
 
