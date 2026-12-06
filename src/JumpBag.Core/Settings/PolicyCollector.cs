@@ -61,7 +61,7 @@ public static class PolicyCollector
 
     internal static PolicyReport Build(List<PolicyEntry> raw, ManagementState management, string? find, List<string> notes)
     {
-        var entries = raw.Where(e => !IsWindowsDefault(e.Area, e.Name))
+        var entries = raw.Where(e => !IsWindowsDefault(e.Area, e.Name, e.Value))
             .Select(e => e with { Meaning = Meaning(e.Area, e.Name, e.Value) })
             .ToList();
         var listed = string.IsNullOrWhiteSpace(find)
@@ -207,13 +207,34 @@ public static class PolicyCollector
 
     // ----- what's normal -----
 
-    /// <summary>Values Windows writes under Policies on every PC; they don't mean anyone manages it.</summary>
-    internal static bool IsWindowsDefault(string area, string name) =>
+    /// <summary>
+    /// Values Windows writes under Policies on every PC; they don't mean anyone manages it. An empty unnamed
+    /// value is only an empty key.
+    /// </summary>
+    internal static bool IsWindowsDefault(string area, string name, string value) =>
         area.StartsWith(@"Microsoft\SystemCertificates", StringComparison.OrdinalIgnoreCase)
         || area.StartsWith(@"Microsoft\Cryptography", StringComparison.OrdinalIgnoreCase)
         || area.Equals(@"Microsoft\Windows NT\Printers\DriverRanking", StringComparison.OrdinalIgnoreCase)
         || (area.Equals(@"Microsoft\TPM", StringComparison.OrdinalIgnoreCase) && name.Equals("OSManagedAuthLevel", StringComparison.OrdinalIgnoreCase))
-        || (area.Equals(@"Microsoft\Windows\Appx", StringComparison.OrdinalIgnoreCase) && name.Equals("MdmHosts", StringComparison.OrdinalIgnoreCase));
+        || (area.Equals(@"Microsoft\Windows\Appx", StringComparison.OrdinalIgnoreCase) && name.Equals("MdmHosts", StringComparison.OrdinalIgnoreCase))
+        || (name == "(default)" && value.Length == 0)
+        || (DefaultValues.TryGetValue($@"{area}\{name}", out var normal) && value.Equals(normal, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Policies a clean Windows 11 sets, at the value it sets: changed by a tool, they count again.</summary>
+    private static readonly Dictionary<string, string> DefaultValues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [@"Microsoft\Windows\CurrentVersion\Internet Settings\CallLegacyWCMPolicies"] = "0",
+        [@"Microsoft\Windows\EnhancedStorageDevices\TCGSecurityActivationDisabled"] = "0",
+        [@"Microsoft\Windows\Network Connections\NC_PersonalFirewallConfig"] = "0",
+        [@"Microsoft\Windows\safer\codeidentifiers\authenticodeenabled"] = "0",
+        [@"Microsoft\Windows\WcmSvc\Local\WCMPresent"] = "1",
+        [@"Microsoft\Windows NT\Terminal Services\Client\fEnableUsbBlockDeviceBySetupClass"] = "1",
+        [@"Microsoft\Windows NT\Terminal Services\Client\fEnableUsbNoAckIsochWriteToDevice"] = "80",
+        [@"Microsoft\Windows NT\Terminal Services\Client\fEnableUsbSelectDeviceByInterface"] = "1",
+        [@"Microsoft\Windows NT\Terminal Services\Client\UsbBlockDeviceBySetupClasses\1000"] = "{3376f4ce-ff8d-40a2-a80f-bb4359d1415c}",
+        [@"Microsoft\Windows NT\Terminal Services\Client\UsbSelectDeviceByInterfaces\1000"] = "{6bdd1fc6-810f-11d0-bec7-08002be2092f}",
+        [@"Microsoft\Windows NT\Windows File Protection\KnownDllList"] = "nlhtml.dll",
+    };
 
     /// <summary>The restrictions counted under CurrentVersion\Policies (the rest there are ordinary settings).</summary>
     private static readonly HashSet<string> RestrictionNames = new(StringComparer.OrdinalIgnoreCase)

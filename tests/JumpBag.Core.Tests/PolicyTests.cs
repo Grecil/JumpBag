@@ -20,10 +20,36 @@ public sealed class PolicyTests
             P(@"Microsoft\TPM", "OSManagedAuthLevel", "5"),
             P(@"Microsoft\Windows\Appx", "MdmHosts", "^(?:...)$"),
             P(@"Microsoft\Windows NT\Printers\DriverRanking", "UseWindowsReadyPrintDriverRanking", "1"),
-            P(@"Microsoft\SystemCertificates\Root\Certificates\ABC", "Blob", "(512 bytes)"));
+            P(@"Microsoft\SystemCertificates\Root\Certificates\ABC", "Blob", "(512 bytes)"),
+            // The rest of what a clean Windows 11 writes there (from the clean-PC run).
+            P(@"Microsoft\Windows\CurrentVersion\Internet Settings", "CallLegacyWCMPolicies", "0"),
+            P(@"Microsoft\Windows\EnhancedStorageDevices", "TCGSecurityActivationDisabled", "0"),
+            P(@"Microsoft\Windows\Network Connections", "NC_PersonalFirewallConfig", "0"),
+            P(@"Microsoft\Windows\NetworkConnectivityStatusIndicator", "(default)", ""),
+            P(@"Microsoft\Windows\safer\codeidentifiers", "authenticodeenabled", "0"),
+            P(@"Microsoft\Windows\WcmSvc\Local", "WCMPresent", "1"),
+            P(@"Microsoft\Windows\WorkplaceJoin", "(default)", ""),
+            P(@"Microsoft\Windows NT\Terminal Services\Client", "fEnableUsbBlockDeviceBySetupClass", "1"),
+            P(@"Microsoft\Windows NT\Terminal Services\Client", "fEnableUsbNoAckIsochWriteToDevice", "80"),
+            P(@"Microsoft\Windows NT\Terminal Services\Client", "fEnableUsbSelectDeviceByInterface", "1"),
+            P(@"Microsoft\Windows NT\Terminal Services\Client\UsbBlockDeviceBySetupClasses", "1000", "{3376f4ce-ff8d-40a2-a80f-bb4359d1415c}"),
+            P(@"Microsoft\Windows NT\Terminal Services\Client\UsbSelectDeviceByInterfaces", "1000", "{6bdd1fc6-810f-11d0-bec7-08002be2092f}"),
+            P(@"Microsoft\Windows NT\Windows File Protection", "KnownDllList", "nlhtml.dll"));
 
         Assert.Equal(0, report.PolicyCount);
         Assert.Empty(report.Findings); // no "managed by your organization" on a PC with only defaults
+    }
+
+    [Fact]
+    public void AWindowsDefaultChangedByAToolStillCounts()
+    {
+        var report = Build(Home, null,
+            P(@"Microsoft\Windows\EnhancedStorageDevices", "TCGSecurityActivationDisabled", "1"),
+            P(@"Microsoft\Windows\safer\codeidentifiers", "authenticodeenabled", "1"),
+            P(@"Microsoft\Windows NT\Terminal Services\Client", "fEnableUsbNoAckIsochWriteToDevice", "0"),
+            P(@"Microsoft\Windows\WorkplaceJoin", "BlockAADWorkplaceJoin", "1"));
+
+        Assert.Equal(4, report.PolicyCount);
     }
 
     [Fact]
