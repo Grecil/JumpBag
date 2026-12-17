@@ -150,6 +150,11 @@ public sealed class PackActionTests : IDisposable
     {
         if (!JumpBag.Core.Insight.Elevation.IsElevated())
             return; // the provisioned-apps store is only readable with administrator rights
+        using (var store = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications"))
+        {
+            if (store?.GetSubKeyNames().Any(n => n.StartsWith("Microsoft.WindowsCalculator_", StringComparison.OrdinalIgnoreCase)) != true)
+                return; // Windows Server comes without the Store apps, and a person may have removed this one
+        }
 
         var script = Path.Combine(RepositoryRoot(), @"packs\debloat\actions\debloat.ps1");
         string[] commands = ["Get-ChildItem", "Get-ItemProperty", "Where-Object", "Test-Path"];

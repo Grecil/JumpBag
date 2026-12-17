@@ -68,20 +68,22 @@ public sealed class DriverInventoryTests
     [Fact]
     public void TheDriversPackFindsADeviceThroughTheEngine()
     {
-        // The pack's own script, in the constrained session, reading devices through Get-DriverInventory.
+        // The pack's own script, reading devices through Get-DriverInventory. A sound device where there is one
+        // (a server has none), and one whose name no other device has: the pack finds devices by name.
         var notes = new List<string>();
-        var media = DevicesCollector.Parse(DriverInventory.Xml(notes)!).First(d => d.Installed is not null && d.Class.Equals("Media", StringComparison.OrdinalIgnoreCase));
+        var device = DevicesCollector.Parse(DriverInventory.Xml(notes)!).GroupBy(d => d.Name).Where(g => g.Count() == 1).Select(g => g.First())
+            .Where(d => d.Installed is not null).OrderBy(d => d.Class.Equals("Media", StringComparison.OrdinalIgnoreCase) ? 0 : 1).First();
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
             dir = dir.Parent;
         var script = Path.Combine(dir!.FullName, "packs", "drivers", "actions", "drivers.ps1");
 
         using var session = new JumpBag.Engine.ScriptSession();
-        var result = (System.Collections.IDictionary)Assert.Single(session.Invoke(script, "GetDeviceDriver", new Dictionary<string, object?> { ["Device"] = media.Name },
+        var result = (System.Collections.IDictionary)Assert.Single(session.Invoke(script, "GetDeviceDriver", new Dictionary<string, object?> { ["Device"] = device.Name },
             ["Get-DriverInventory", "Where-Object", "ForEach-Object", "Join-Path"]))!;
 
         Assert.Equal(true, result["present"]);
-        Assert.Equal(media.Installed!.Version, result["version"]);
+        Assert.Equal(device.Installed!.Version, result["version"]);
     }
 
     [Fact]
