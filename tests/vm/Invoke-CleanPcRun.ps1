@@ -96,6 +96,8 @@ function Save-Screen([string] $Name) {
 Write-Host "== clean-PC run in ${VMName}: restoring 'clean'"
 Stop-VM -Name $VMName -TurnOff -Force -ErrorAction SilentlyContinue
 Restore-VMSnapshot -VMName $VMName -Name 'clean' -Confirm:$false
+# With -LeaveRunning the VM must not come back when this PC restarts: once its update pause ends it fills the drive.
+Set-VM -Name $VMName -AutomaticStartAction Nothing
 if ((Get-FreeGB) -lt 15) { throw "$vmDrive has $(Get-FreeGB) GB free; a run can write 15 GB or more. Free some space first." }
 Start-VM -Name $VMName
 Wait-Guest { $true }

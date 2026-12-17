@@ -80,7 +80,8 @@ New-VM -Name $Name -Generation 2 -Path $Path -MemoryStartupBytes 2GB -NewVHDPath
 Set-VMMemory -VMName $Name -DynamicMemoryEnabled $true -MinimumBytes 2GB -StartupBytes 2GB -MaximumBytes 4GB
 Set-VMProcessor -VMName $Name -Count 4
 # ShutDown rather than the default Save: Save reserves a file the size of the VM's memory next to it.
-Set-VM -Name $Name -AutomaticCheckpointsEnabled $false -AutomaticStopAction ShutDown
+# Nothing: a VM left on must not come back with this PC and fill the drive with Windows updates.
+Set-VM -Name $Name -AutomaticCheckpointsEnabled $false -AutomaticStopAction ShutDown -AutomaticStartAction Nothing
 Set-VMFirmware -VMName $Name -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows
 Set-VMKeyProtector -VMName $Name -NewLocalKeyProtector
 Enable-VMTPM -VMName $Name
