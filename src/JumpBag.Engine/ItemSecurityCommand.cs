@@ -41,7 +41,7 @@ public sealed class ItemSecurityCommand : PSCmdlet
 
 /// <summary>
 /// Get-ItemSecurity: an item's owner and permissions as SDDL, in the same form Set-ItemSecurity writes back
-/// (owners from other PCs included). With -CurrentUser, the signed-in user's SID.
+/// (owners from other PCs included). With -Owner, the owner's SID; with -CurrentUser, the signed-in user's.
 /// </summary>
 [Cmdlet(VerbsCommon.Get, "ItemSecurity")]
 [OutputType(typeof(string))]
@@ -50,8 +50,19 @@ public sealed class GetItemSecurityCommand : PSCmdlet
     [Parameter(Mandatory = true, ParameterSetName = "Item")]
     public string Path { get; set; } = "";
 
+    /// <summary>Only the owner, as a SID. SDDL writes well-known accounts as aliases (the built-in Administrator is "LA"), so don't compare a SID with it.</summary>
+    [Parameter(ParameterSetName = "Item")]
+    public SwitchParameter Owner { get; set; }
+
     [Parameter(Mandatory = true, ParameterSetName = "User")]
     public SwitchParameter CurrentUser { get; set; }
+
+    internal static string OwnerOf(string path)
+    {
+        const AccessControlSections Section = AccessControlSections.Owner;
+        FileSystemSecurity security = Directory.Exists(path) ? new DirectoryInfo(path).GetAccessControl(Section) : new FileInfo(path).GetAccessControl(Section);
+        return security.GetOwner(typeof(System.Security.Principal.SecurityIdentifier))!.Value;
+    }
 
     internal static string Read(string path)
     {
@@ -62,7 +73,7 @@ public sealed class GetItemSecurityCommand : PSCmdlet
     }
 
     protected override void ProcessRecord() =>
-        WriteObject(CurrentUser ? System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value : Read(Path));
+        WriteObject(CurrentUser ? System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value : Owner ? OwnerOf(Path) : Read(Path));
 }
 
 /// <summary>Turns token privileges on for a block and back off afterwards.</summary>

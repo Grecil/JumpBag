@@ -66,7 +66,7 @@ function TestTaken {
     param([string] $Path)
     $full = Assert-Target -Path $Path
     $me = Get-MySid
-    if ("$(Get-ItemSecurity -Path $full)" -notmatch "^O:$me") { throw "$full isn't owned by your account yet." }
+    if ("$(Get-ItemSecurity -Path $full -Owner)" -ne $me) { throw "$full isn't owned by your account yet." }
     $null = Get-Items -Full $full
     return $true
 }

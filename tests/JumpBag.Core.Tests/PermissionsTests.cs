@@ -52,6 +52,23 @@ public sealed class PermissionsTests : IDisposable
         Assert.Null(JumpBag.Core.Safety.Hazards.Path(Path.GetTempPath()));
     }
 
+    /// <summary>As a SID: SDDL writes well-known accounts as aliases (the built-in Administrator is "LA"), so it can't be compared with one.</summary>
+    [Fact]
+    public void AnOwnerIsReadAsASid()
+    {
+        Directory.CreateDirectory(scratch);
+        var script = Path.Combine(scratch, "probe.ps1");
+        File.WriteAllText(script, "function Probe { param([string] $Path) Get-ItemSecurity -Path $Path -Owner }");
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+        using var session = new ScriptSession();
+
+        Assert.Equal("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", // TrustedInstaller
+            Assert.Single(session.Invoke(script, "Probe", new Dictionary<string, object?> { ["Path"] = windows }, [])));
+        Assert.Equal("S-1-5-18", // "SY" in SDDL
+            Assert.Single(session.Invoke(script, "Probe", new Dictionary<string, object?> { ["Path"] = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) }, [])));
+    }
+
     [Fact]
     public void TakesOwnershipFromAnotherPcAndUndoesItExactly()
     {
@@ -74,7 +91,7 @@ public sealed class PermissionsTests : IDisposable
 
         Assert.True(run.Outcome == Outcomes.Committed, string.Join("\n", run.Steps.Select(s => $"{s.Phase} {s.Name} {s.Ok}: {s.Detail}")));
         var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
-        Assert.All(Sddls(root), s => Assert.StartsWith($"O:{me}", s, StringComparison.Ordinal));
+        Assert.All(Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Prepend(root), p => Assert.Equal(me, GetItemSecurityCommand.OwnerOf(p)));
 
         var undo = engine.Undo(run.Id, new RunRequest { Approved = true });
 
