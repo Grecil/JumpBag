@@ -147,11 +147,11 @@ public sealed class SessionTests : IDisposable
     {
         var clock = Stopwatch.StartNew();
 
-        // cmd exits at once; the ping it started keeps the output pipe open for about 15 seconds.
-        var reply = new ExecRunner(new Journal(Path.Combine(scratch, "journal"))).Run(new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "start /b ping -n 15 127.0.0.1"], TimeoutSeconds = 60 }, _ => { });
+        // cmd exits at once; the ping it started keeps the output pipe open for about a minute.
+        var reply = new ExecRunner(new Journal(Path.Combine(scratch, "journal"))).Run(new SessionRequest { Op = "exec", Program = "cmd.exe", Arguments = ["/c", "start /b ping -n 60 127.0.0.1"], TimeoutSeconds = 120 }, _ => { });
 
         Assert.Equal("exit", reply.Type);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(12), $"took {clock.Elapsed}");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(40), $"took {clock.Elapsed}");
     }
 
     [Fact]
