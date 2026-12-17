@@ -53,6 +53,19 @@ public sealed class ScriptSessionTests : IDisposable
         }
     }
 
+    /// <summary>The PowerShell engine reports usage to Microsoft, hosted too, unless told not to before it starts.</summary>
+    [Fact]
+    public void PowerShellsOwnTelemetryIsOff()
+    {
+        var script = Path.Combine(folder, "probe.ps1");
+        File.WriteAllText(script, "function Probe { $env:POWERSHELL_TELEMETRY_OPTOUT }");
+
+        using var session = new ScriptSession();
+
+        Assert.Equal("1", Assert.Single(session.Invoke(script, "Probe", new Dictionary<string, object?>(), [])));
+        Assert.False(Microsoft.PowerShell.Telemetry.ApplicationInsightsTelemetry.CanSendTelemetry);
+    }
+
     [Fact]
     public void ScriptsCanCallDotNet()
     {

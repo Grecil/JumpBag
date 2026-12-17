@@ -20,6 +20,12 @@ public sealed class ScriptSession : IDisposable
     private readonly HashSet<string> loaded = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> importedModules = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// PowerShell reports usage to Microsoft (runspaces opened, Microsoft modules loaded), hosted in another program
+    /// too, where Windows' diagnostics setting allows it. It reads this once, before the first runspace.
+    /// </summary>
+    static ScriptSession() => Environment.SetEnvironmentVariable("POWERSHELL_TELEMETRY_OPTOUT", "1");
+
     public ScriptSession()
     {
         runspace = RunspaceFactory.CreateRunspace(CreateState());

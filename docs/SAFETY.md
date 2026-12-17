@@ -9,7 +9,7 @@ JumpBag is for people who run their own PC and would rather be warned than refus
 3. **Hazards are warned about and confirmed, never refused.** A change that can stop Windows starting, take away a protection, lock out sign-in, break Windows' own files or wipe a disk is a hazard. The plan names it, with what can go wrong and the way back, and it needs the person's yes (`--yes`) before it runs. The agent treats the same changes made with its own shell the same way.
 4. **Nets that work without the agent.** A change that can cut the network or the display has a dead-man's switch: if the PC stops answering, it's reverted on its own, even if the agent dies.
 5. **Verify, then commit.** Every action checks its result. A failed check rolls the change back, and the rollback is checked too. A failed rollback sets a safety stop: no further changes until `jumpbag safety-stop clear`.
-6. **No telemetry.** JumpBag sends nothing anywhere. What the tools read goes only to the model client you run. `jumpbag snapshot --redact` masks names and addresses when you want to post output in public; what the agent reads is never masked.
+6. **No telemetry.** JumpBag reports nothing to anyone, and turns off the usage reports the PowerShell engine inside it would send Microsoft. Only the network tools send anything, and that's [test traffic](network.md). What the tools read goes only to the model client you run. `jumpbag snapshot --redact` masks names and addresses when you want to post output in public; what the agent reads is never masked.
 
 ## Hazards
 
