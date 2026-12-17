@@ -5,6 +5,8 @@
   <ItemGroup>
     <PackageVersion Include="YamlDotNet" Version="16.3.0" />
     <PackageVersion Include="System.Management" Version="10.0.16" />
+    <PackageVersion Include="runtime.win-x64.runtime.native.System.Data.SqlClient.sni" Version="4.4.0" />
+    <PackageVersion Include="runtime.win-arm64.runtime.native.System.Data.SqlClient.sni" Version="4.4.0" />
     <PackageVersion Include="System.Diagnostics.EventLog" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />

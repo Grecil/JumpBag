@@ -6,6 +6,12 @@
     <RootNamespace>JumpBag.Cli</RootNamespace>
   </PropertyGroup>
 
+  <!-- PowerShell's SDK brings a SQL Server client nothing here uses. Its native part isn't open source: leave it out. -->
+  <ItemGroup>
+    <PackageReference Include="runtime.win-x64.runtime.native.System.Data.SqlClient.sni" ExcludeAssets="all" />
+    <PackageReference Include="runtime.win-arm64.runtime.native.System.Data.SqlClient.sni" ExcludeAssets="all" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\JumpBag.Core\JumpBag.Core.csproj" />
     <ProjectReference Include="..\JumpBag.Engine\JumpBag.Engine.csproj" />

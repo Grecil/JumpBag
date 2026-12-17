@@ -5,8 +5,9 @@
 .DESCRIPTION
     For each runtime (win-x64 and win-arm64 by default) it publishes the CLI (jumpbag.exe), the MCP server
     (jumpbag-mcp.exe), the service (jumpbag-service.exe) and the tray (jumpbag-tray.exe) as single files (or
-    sharing one .NET runtime in the same folder with -SharedRuntime), adds the packs, the skill, the licence
-    and the README, and zips the folder as jumpbag-<version>-<runtime>.zip. SHA256SUMS.txt lists every zip's SHA-256.
+    sharing one .NET runtime in the same folder with -SharedRuntime), adds the packs, the skill, the licence, the
+    notices of the libraries inside (New-ThirdPartyNotices.ps1) and the README, and zips the folder as
+    jumpbag-<version>-<runtime>.zip. SHA256SUMS.txt lists every zip's SHA-256.
 
     PowerShell's module manifests can't go inside a single file; they ship beside jumpbag.exe in
     runtimes\win\lib\<tfm>\Modules, which is where the hosted PowerShell looks for them.
@@ -79,6 +80,7 @@ foreach ($rid in $Runtime) {
         New-Item -ItemType Directory -Path (Join-Path $stage 'skill') | Out-Null
         Copy-Item -Path (Join-Path $repo 'skill\jumpbag') -Destination (Join-Path $stage 'skill\jumpbag') -Recurse
         Copy-Item -Path (Join-Path $repo 'LICENSE'), (Join-Path $repo 'README.md') -Destination $stage
+        & (Join-Path $PSScriptRoot 'New-ThirdPartyNotices.ps1') -Runtime $rid -Out (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
     }
     elseif (-not (Test-Path (Join-Path $stage 'jumpbag.exe'))) {
         throw "$stage isn't built; run with -Build first."
