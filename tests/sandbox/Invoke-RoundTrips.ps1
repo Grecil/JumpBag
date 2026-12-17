@@ -177,6 +177,8 @@ $run = @"
 "started" | Out-File "`$results\started.txt" -Encoding ascii
 $appControl
 Start-Sleep -Seconds 10  # let networking settle after sign-in
+# This script was started with scripts allowed, which programs inherit. A person's PC has Windows' default, which blocks them.
+Remove-Item Env:PSExecutionPolicyPreference -ErrorAction SilentlyContinue
 `$code = 99
 try {
     `$exe = '$exeInside'

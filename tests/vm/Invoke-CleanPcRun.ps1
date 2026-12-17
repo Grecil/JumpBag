@@ -150,6 +150,8 @@ finally { Remove-PSSession $session }
 $guestScript = @'
 param([string] $Zip, [switch] $Sac, [switch] $ClaudeCode, [switch] $VsCode, [switch] $Cursor, [switch] $Codex)
 $out = 'C:\CleanPc\out'
+# This script was started with scripts allowed, which programs inherit. A person's PC has Windows' default, which blocks them.
+Remove-Item Env:PSExecutionPolicyPreference -ErrorAction SilentlyContinue
 function Step([string] $Name, [scriptblock] $Body) {
     $global:LASTEXITCODE = $null
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -233,6 +235,10 @@ Step '11-after-run' { "HideFileExt = $((Get-ItemProperty 'HKCU:\Software\Microso
 Step '12-undo' { jumpbag undo $entry }
 Step '13-undo-again' { jumpbag undo $entry }
 Step '14-after-undo' { "HideFileExt = $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced').HideFileExt)" }
+# An action that needs one of Windows' own PowerShell modules, which the default script policy blocks when JumpBag doesn't allow them.
+Step '14b-run-with-module' { jumpbag run printers.default.set "printer=Microsoft Print to PDF" --yes }
+$moduleEntry = [regex]::Match((Get-Content (Join-Path $out '14b-run-with-module.txt') -Raw), '\d{8}-\d{6}-[0-9a-f]{6}').Value
+Step '14c-undo-with-module' { "script policy: $(Get-ExecutionPolicy)"; jumpbag undo $moduleEntry --yes }
 Step '15-journal' { jumpbag journal --last 5 }
 
 if ($VsCode) {

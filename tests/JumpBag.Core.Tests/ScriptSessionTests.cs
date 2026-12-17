@@ -53,6 +53,21 @@ public sealed class ScriptSessionTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Windows blocks script files unless someone allowed them, and that would block Windows' own modules here too
+    /// (firewall, network, printers, Store apps).
+    /// </summary>
+    [Fact]
+    public void ModulesLoadWhateverTheScriptPolicyOfThePcIs()
+    {
+        var script = Path.Combine(folder, "probe.ps1");
+        File.WriteAllText(script, "function Probe { \"$(Get-ExecutionPolicy -Scope Process)\" }");
+
+        using var session = new ScriptSession();
+
+        Assert.Equal("Bypass", Assert.Single(session.Invoke(script, "Probe", new Dictionary<string, object?>(), [])));
+    }
+
     /// <summary>The PowerShell engine reports usage to Microsoft, hosted too, unless told not to before it starts.</summary>
     [Fact]
     public void PowerShellsOwnTelemetryIsOff()

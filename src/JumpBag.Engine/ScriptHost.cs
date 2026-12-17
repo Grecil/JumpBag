@@ -36,6 +36,9 @@ public sealed class ScriptSession : IDisposable
     public static InitialSessionState CreateState()
     {
         var state = InitialSessionState.CreateDefault();
+        // For this process only; a policy set by the PC's administrator (Group Policy) still wins. Without it, Windows'
+        // default (Restricted) also blocks Windows' own modules here: firewall, network, printers, Store apps.
+        state.ExecutionPolicy = Microsoft.PowerShell.ExecutionPolicy.Bypass;
         state.Variables.Add(new SessionStateVariableEntry("ErrorActionPreference", ActionPreference.Stop, "Stop on the first error so the engine can roll back."));
 
         // Engine-provided cmdlets.
