@@ -39,10 +39,12 @@ jobs:
         shell: pwsh
         run: ./build/Get-ReleaseNotes.ps1 -Version ${{ steps.version.outputs.version }} -Out "$env:RUNNER_TEMP/notes.md"
 
+      # One command a step: in a step with two, only the last one's exit code stops the release.
       - name: Test
-        run: |
-          dotnet test JumpBag.slnx --configuration Release
-          dotnet run --project src/JumpBag.Cli --configuration Release -- pack validate packs
+        run: dotnet test JumpBag.slnx --configuration Release
+
+      - name: Validate packs against the safety checklist
+        run: dotnet run --project src/JumpBag.Cli --configuration Release -- pack validate packs
 
       - name: Build (x64 and ARM64, self-contained single files)
         shell: pwsh
