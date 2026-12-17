@@ -250,4 +250,33 @@ public sealed class DeleteHazardTests
         else
             Assert.Contains(found, h => h.Kind == kind);
     }
+
+    /// <summary>A variable in a path is expanded before the path counts as relative, wherever the command runs.</summary>
+    [Fact]
+    public void AVariableInACmdPathIsNotARelativePath()
+    {
+        var pictures = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
+
+        var found = Assert.Single(JumpBag.Engine.Session.ExecRunner.FindHazards("cmd.exe", ["/c", @"rd /s /q %USERPROFILE%\Pictures"], AppContext.BaseDirectory));
+
+        Assert.EndsWith(": " + pictures, found.What, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// C:\PROGRA~1 is C:\Program Files, and %TEMP% is C:\Users\LONGNA~1\... for an account with a long name. Windows
+    /// always makes the first on the system drive; where short names are off, there's nothing to check.
+    /// </summary>
+    [Fact]
+    public void ShortNamesAreTheFoldersTheyStandFor()
+    {
+        var drive = Path.GetPathRoot(Environment.SystemDirectory)!;
+        if (!Directory.Exists(Path.Combine(drive, "PROGRA~1")))
+            return;
+
+        foreach (var rest in new[] { "", @"\not-there\x", @"\*", @"\*.txt", @"\a?b\c" })
+        {
+            Assert.Equal("system-files", Hazards.Path(Path.Combine(drive, "PROGRA~1" + rest))?.Kind);
+            Assert.EndsWith(@"\Program Files" + rest, Hazards.Delete(Path.Combine(drive, "PROGRA~1" + rest))?.What, StringComparison.Ordinal);
+        }
+    }
 }

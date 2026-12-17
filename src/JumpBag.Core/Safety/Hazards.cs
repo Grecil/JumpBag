@@ -252,7 +252,7 @@ public static partial class Hazards
         string full;
         try
         {
-            full = System.IO.Path.GetFullPath(path.Trim().Trim('"')).TrimEnd('\\');
+            full = JumpBag.Core.Insight.FolderKinds.Normalize(path);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

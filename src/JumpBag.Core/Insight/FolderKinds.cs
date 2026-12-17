@@ -317,9 +317,15 @@ public sealed class FolderKinds
         }
     }
 
+    /// <summary>
+    /// The full path, with variables and short names expanded (C:\PROGRA~1 is C:\Program Files). GetFullPath expands
+    /// short names too, but not in a path with a wildcard, so the part before the wildcard is expanded by itself.
+    /// </summary>
     internal static string Normalize(string path)
     {
         var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
+        if (full.Contains('~') && full.AsSpan().IndexOfAny('*', '?') is > 0 and var wildcard && full.LastIndexOf('\\', wildcard) is > 2 and var end)
+            full = Path.GetFullPath(full[..end]) + full[end..];
         return full.Length > (Path.GetPathRoot(full)?.Length ?? 0) ? full.TrimEnd('\\') : full;
     }
 

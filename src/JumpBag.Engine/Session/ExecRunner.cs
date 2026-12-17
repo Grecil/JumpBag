@@ -170,8 +170,8 @@ public sealed class ExecRunner(Journal journal)
 
     /// <summary>
     /// What deleting each path would lose: your files, an app's data, Windows' own or another account's (caches and
-    /// rebuildable folders are none). Relative paths are read from the command's folder; $env: variables are expanded,
-    /// and a path computed any other way at run time can't be told, so it isn't checked.
+    /// rebuildable folders are none). Relative paths are read from the command's folder; $env: and %NAME% variables
+    /// are expanded, and a path computed any other way at run time can't be told, so it isn't checked.
     /// </summary>
     private static IEnumerable<Hazard> Deletions(IEnumerable<string> paths, string? directory)
     {
@@ -179,6 +179,7 @@ public sealed class ExecRunner(Journal journal)
         foreach (var raw in paths.SelectMany(p => p.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
         {
             var path = System.Text.RegularExpressions.Regex.Replace(raw.Trim('"', '\''), @"\$env:(\w+)", m => Environment.GetEnvironmentVariable(m.Groups[1].Value) ?? m.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            path = Environment.ExpandEnvironmentVariables(path); // cmd's %NAME%, before it's taken for a relative path
             if (path.Length == 0 || path.Contains('$'))
                 continue;
             if (Hazards.Delete(Path.IsPathFullyQualified(path) ? path : Path.Combine(directory ?? Environment.CurrentDirectory, path), kinds) is { } hazard)
