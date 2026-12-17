@@ -31,6 +31,15 @@ function Get-PrivateRules {
     return , @(Get-NetFirewallRule -Group $Group | Where-Object { "$($_.Profile)" -match 'Private' })
 }
 
+# Without such rules there is nothing to turn on, and the action must say so instead of doing nothing.
+function Assert-PrivateRules {
+    param([string] $Group, [string] $Name)
+    if ((Get-PrivateRules -Group $Group).Count -eq 0) {
+        throw "This Windows has no $Name firewall rules for Private networks, so there is nothing to turn on here. Its rules may cover every network at once: Get-NetFirewallRule -Group '$Group' lists them."
+    }
+    return $true
+}
+
 function Enable-ForPrivateOnly {
     param([object[]] $Rules)
     foreach ($rule in $Rules) { Set-NetFirewallRule -Name $rule.Name -Enabled True -Profile Private }
@@ -74,6 +83,14 @@ function RestoreCategory {
 }
 
 # ----- network discovery and file sharing (Private networks only) -----
+
+function HasDiscoveryRules {
+    return (Assert-PrivateRules -Group $DiscoveryGroup -Name 'network discovery')
+}
+
+function HasFileSharingRules {
+    return (Assert-PrivateRules -Group $FileSharingGroup -Name 'file and printer sharing')
+}
 
 function GetDiscovery {
     $service = Get-CimInstance -ClassName Win32_Service -Filter "Name = 'FDResPub'"

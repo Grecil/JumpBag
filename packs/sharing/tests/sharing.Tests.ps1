@@ -18,6 +18,16 @@ Describe 'Remote Desktop guards' {
 }
 
 Describe 'Firewall rule states' {
+    It 'says so when Windows has no rules for Private networks' {
+        Mock Get-NetFirewallRule { [pscustomobject]@{ Name = 'a'; Enabled = 'False'; Profile = 'Any' } }
+        { HasDiscoveryRules } | Should -Throw '*no network discovery firewall rules for Private networks*'
+        { HasFileSharingRules } | Should -Throw '*no file and printer sharing firewall rules for Private networks*'
+
+        Mock Get-NetFirewallRule { [pscustomobject]@{ Name = 'a'; Enabled = 'False'; Profile = 'Private, Public' } }
+        HasDiscoveryRules | Should -BeTrue
+        HasFileSharingRules | Should -BeTrue
+    }
+
     It 'saves rules sorted by name so captures compare equal' {
         $rules = @([pscustomobject]@{ Name = 'b'; Enabled = 'True'; Profile = 'Private' }, [pscustomobject]@{ Name = 'a'; Enabled = 'False'; Profile = 'Domain, Private' })
         $states = Get-RuleStates -Rules $rules
