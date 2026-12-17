@@ -24,9 +24,15 @@ Agent: Runs: jumpbag undo 20261205-141022-a3b4c5 --yes
 
 ## Install
 
+### Before you install: where your data goes
+
+What JumpBag's tools read goes into your conversation, so it goes to your AI provider (Anthropic, OpenAI or whoever runs your model). Nothing is masked: that can include user names, email addresses, Wi-Fi names (yours and your neighbours'), hardware addresses, and secrets stored in environment variables or the registry. Don't install it on a PC where that isn't acceptable.
+
+JumpBag itself has no telemetry and sends nothing anywhere else; only the network tools contact test servers. See the [accepted risks](docs/SAFETY.md#accepted-risks).
+
 ### Release zip
 
-Prebuilt self-contained zips (`win-x64` / `win-arm64`) are on [Releases](https://github.com/Grecil/jumpbag/releases) with no .NET SDK required. Download the zip, unzip it, and from a normal terminal (not inside the Claude app):
+Prebuilt self-contained zips are on [Releases](https://github.com/Grecil/jumpbag/releases) with no .NET SDK required: `win-x64` for most PCs, and `win-arm64`, which **has not been tested on an ARM PC yet**. Download the zip, unzip it, and from a normal terminal (not inside the Claude app):
 
 ```powershell
 .\jumpbag.exe setup
@@ -120,4 +126,4 @@ Used JumpBag on a real problem? At the end of the session, paste the prompt in [
 
 ## License
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](LICENSE). Each release zip lists the libraries inside it, with their licences, in `THIRD-PARTY-NOTICES.txt`.

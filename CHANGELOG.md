@@ -1,8 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.1
 
-First public version.
+The first version, for testers. Give your AI agent admin on Windows, and keep the undo: 43 MCP tools that find the cause of a problem, and 116 actions that save what they change, check the result and undo with one command.
+
+**To install:** download the zip for your PC, unzip it, and run `.\jumpbag.exe setup` from a normal terminal. `jumpbag setup --remove` takes it off again. The [README](https://github.com/Grecil/JumpBag#install) has the details.
+
+### Before you install
+
+- **What the tools read goes to your AI provider, unmasked.** That can include user names, email addresses, Wi-Fi names, hardware addresses, and secrets stored in environment variables or the registry. JumpBag itself has no telemetry.
+- **The programs aren't code-signed yet.** With Smart App Control on, Windows won't start them. On some Windows versions, turning it off can't be reversed without reinstalling Windows. SmartScreen or your antivirus may warn too.
+- **Back up anything you can't lose**, and don't start with a PC you depend on. Undo can't bring back deleted data without a copy, or a wiped disk ([accepted risks](https://github.com/Grecil/JumpBag/blob/main/docs/SAFETY.md#accepted-risks)).
+- **Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback` in your AI client.** Its permission prompt is the check that actually holds.
+
+### Known issues
+
+- **ARM64 is untested.** The `win-arm64` zip is built the same way as the x64 one, but it has not been run on an ARM PC yet. Reports are welcome.
+- **You may see more than one UAC prompt.** An administrator session belongs to the agent process that opened it, and some apps restart that process between messages (seen in T3 Code), which ends the session early.
+- **Rollback can't put back every Defender setting.** Windows refuses some, such as automatic sample submission. Rollback names what it couldn't restore; `Set-MpPreference` in an administrator terminal sets it.
+- **JumpBag doesn't tell you about new versions.** To update, download the new zip and run its `setup`.
+
+### Tell us how it went
+
+Paste the [tester prompt](https://github.com/Grecil/JumpBag/blob/main/docs/tester-report.md) into your agent at the end of a session. Criticism helps most.
+
+### What's in it
 
 - MCP server with 39 read-only tools: checkup, system overview, disk usage and a folder drill-down, startup, boot, memory and kernel memory, activity, crashes, repair status, devices and drivers, network diagnosis, Wi-Fi, benchmark and connections, displays, audio, camera, Bluetooth, printers, power, WSL, developer environment, sharing, accounts, permissions, policies, everyday settings, watcher findings, and `query_event_log`, `query_registry` and `query_cim` for any log, key or WMI class. Nothing is masked. Plus `start_session`, `end_session`, `session_status` and `exec` for administrator work.
 - `jumpbag` CLI with 116 reversible and one-off actions in 28 packs (full PowerShell): capture, apply, verify, and rollback on failure, with a journal, `jumpbag undo` and `jumpbag undo --since`.
