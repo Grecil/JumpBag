@@ -11,7 +11,7 @@
   - `wsl.default.set name=<distro>`: Auto + undo.
   - `wsl.distro.move name=<distro> location=<empty folder>`: Confirm + undo. Moves the distro's disk (for example to D:). Not for Docker's distros.
   - `wsl.distro.forget name=<distro>`: Confirm, irreversible. Only for a distro whose disk is **already gone**. It refuses while the disk exists, because unregistering deletes it.
-  - `wsl.update`: Confirm, irreversible (no supported downgrade).
+  - `wsl.update`: Confirm, irreversible (no supported downgrade). Updates a WSL that's there; a PC with none needs `wsl --install --no-distribution` (exec), and it refuses.
   - `wsl.feature.set feature=<name> state=on|off`: Confirm + undo, restart needed. Features: `VirtualMachinePlatform`, `Microsoft-Windows-Subsystem-Linux`, `HypervisorPlatform`, `Microsoft-Hyper-V-All`, `Containers-DisposableClientVM` (Sandbox).
 - **Never unregister a distro that still has its disk**, never run `wsl --unregister` for the user, and never suggest it as a fix for a startup error. It deletes everything in the distro. If someone really wants a distro gone, have them back it up first (`wsl --export <distro> <file>.tar`) and run it themselves.
 - **The agent can't change firmware.** Turning on virtualization in the BIOS or UEFI settings is a step for the user; give it exactly. The hypervisor itself is the agent's: `boot.hypervisor.set state=auto` turns it back on (tried once first: the old boot entry stays the default until Windows starts with the change), and `state=off` turns it off for VMware, VirtualBox or anti-cheat, which also stops WSL 2.

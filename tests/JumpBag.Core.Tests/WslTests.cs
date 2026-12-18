@@ -203,6 +203,7 @@ public class WslTests
     [InlineData("SetDefault", "Ubuntu-24.04", null, "--set-default Ubuntu-24.04")]
     [InlineData("Move", "Ubuntu", @"D:\WSL\Ubuntu folder", @"--manage Ubuntu --move D:\WSL\Ubuntu folder")]
     [InlineData("Shutdown", null, null, "--shutdown")]
+    [InlineData("Running", null, null, "--list --running --quiet")]
     public void BuildsOnlyManagementArguments(string operation, string? distro, string? location, string expected) =>
         Assert.Equal(expected, string.Join(' ', WslManagementCommand.Arguments(operation, distro, location)));
 

@@ -42,6 +42,16 @@ function TestStopped {
     return $vm.Count -eq 0
 }
 
+# wsl --update replaces the WSL built into Windows or an older one; with no WSL at all it only says to run
+# wsl --install, so that's said before anything starts.
+function CanUpdate {
+    if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'WSL\wsl.exe')) { return $true }
+    $info = (& dism.exe /Online /English /Get-FeatureInfo /FeatureName:Microsoft-Windows-Subsystem-Linux 2>&1 | Out-String)
+    if ($info -match '(?m)^State : Enabled') { return $true }
+    if ($info -match '(?m)^State : Enable Pending') { throw 'WSL was just turned on and needs a restart before it can be updated.' }
+    throw "WSL isn't installed on this PC, so there's nothing to update. 'wsl --install' installs it (add --no-distribution to install no Linux), and may need a restart."
+}
+
 function UpdateWsl {
     $output = Invoke-WslManagement -Operation Update
     return @{ output = $output }
@@ -113,11 +123,32 @@ function CanMove {
     return $true
 }
 
+# Names of the running distros. With none, wsl prints a sentence instead, which isn't a name.
+function Get-RunningDistros {
+    $out = Invoke-WslManagement -Operation Running -AllowFailure
+    return , @("$out" -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' })
+}
+
 function Move-DistroTo {
-    param([string] $Name, [string] $Location)
+    param([string] $Name, [string] $Location, [int] $WaitSeconds = 90)
     # Moving needs the distro stopped; terminating one that isn't running is harmless.
     $null = Invoke-WslManagement -Operation Terminate -Distro $Name -AllowFailure
-    $null = Invoke-WslManagement -Operation Move -Distro $Name -Location $Location
+    # WSL keeps a stopped distro's disk open until its VM goes idle, about a minute later. With no other
+    # distro running, shutting WSL down lets go of it at once and stops nothing more.
+    if ((Get-RunningDistros).Count -eq 0) { $null = Invoke-WslManagement -Operation Shutdown -AllowFailure }
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    while ($true) {
+        try {
+            $null = Invoke-WslManagement -Operation Move -Distro $Name -Location $Location
+            return
+        } catch {
+            if ("$_" -notmatch 'SHARING_VIOLATION') { throw }
+            if ((Get-Date) -ge $deadline) {
+                throw "WSL still has $Name's disk open, usually because another distro keeps WSL running (Docker Desktop's, for example). Stop WSL with wsl.shutdown, then move $Name again."
+            }
+            Start-Sleep -Seconds 3
+        }
+    }
 }
 
 function MoveDistro {

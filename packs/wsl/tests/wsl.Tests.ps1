@@ -43,6 +43,71 @@ Describe 'Refusals' {
     }
 }
 
+Describe 'Moving a distro' {
+    BeforeAll {
+        # Invoke-WslManagement is the engine's cmdlet; a function stands in for it here.
+        function Invoke-WslManagement { param($Operation, $Distro, $Location, [switch] $AllowFailure)
+            $script:calls += $Operation
+            switch ($Operation) {
+                'Running' { $script:running }
+                'Move' { if ($script:busy -gt 0) { $script:busy--; throw 'wsl --manage one --move failed: Error code: Wsl/Service/MoveDistro/ERROR_SHARING_VIOLATION' } }
+            } }
+        Mock Start-Sleep { }
+    }
+    BeforeEach { $script:calls = @() }
+
+    It 'shuts WSL down when no other distro runs, so the disk is free at once' {
+        $script:running = 'There are no running distributions.'; $script:busy = 0
+        Move-DistroTo -Name 'one' -Location 'D:\WSL\one'
+        $script:calls | Should -Be @('Terminate', 'Running', 'Shutdown', 'Move')
+    }
+
+    It 'leaves other running distros alone and waits for WSL to let go of the disk' {
+        $script:running = "docker-desktop`r`nUbuntu`r`n"; $script:busy = 2
+        Move-DistroTo -Name 'one' -Location 'D:\WSL\one'
+        $script:calls | Should -Not -Contain 'Shutdown'
+        @($script:calls | Where-Object { $_ -eq 'Move' }).Count | Should -Be 3
+    }
+
+    It 'says what holds the disk when waiting does not help' {
+        $script:running = 'Ubuntu'; $script:busy = 1000
+        { Move-DistroTo -Name 'one' -Location 'D:\WSL\one' -WaitSeconds 0 } | Should -Throw '*another distro keeps WSL running*wsl.shutdown*'
+    }
+
+    It 'passes other failures straight on' {
+        $script:running = ''; $script:busy = 0
+        function Invoke-WslManagement { param($Operation, $Distro, $Location, [switch] $AllowFailure) if ($Operation -eq 'Move') { throw 'wsl --manage failed: disk full' } }
+        { Move-DistroTo -Name 'one' -Location 'D:\WSL\one' } | Should -Throw '*disk full*'
+    }
+}
+
+Describe 'Updating WSL' {
+    BeforeAll {
+        function dism.exe { "Feature Name : Microsoft-Windows-Subsystem-Linux`r`nState : $script:state`r`n"; $global:LASTEXITCODE = 0 }
+        Mock Test-Path { $script:installed } -ParameterFilter { $LiteralPath -like '*\WSL\wsl.exe' }
+    }
+
+    It 'says to install WSL when there is none to update' {
+        $script:installed = $false; $script:state = 'Disabled'
+        { CanUpdate } | Should -Throw "*isn't installed*wsl --install*"
+    }
+
+    It 'updates the WSL built into Windows' {
+        $script:installed = $false; $script:state = 'Enabled'
+        CanUpdate | Should -BeTrue
+    }
+
+    It 'updates an installed WSL' {
+        $script:installed = $true; $script:state = 'Disabled'
+        CanUpdate | Should -BeTrue
+    }
+
+    It 'asks for a restart when WSL was just turned on' {
+        $script:installed = $false; $script:state = 'Enable Pending'
+        { CanUpdate } | Should -Throw '*restart*'
+    }
+}
+
 Describe 'Features waiting for a restart' {
     BeforeAll {
         # A function named like the program runs instead of it.

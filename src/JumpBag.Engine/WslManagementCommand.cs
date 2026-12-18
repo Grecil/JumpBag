@@ -14,7 +14,7 @@ namespace JumpBag.Engine;
 public sealed partial class WslManagementCommand : PSCmdlet
 {
     [Parameter(Mandatory = true, Position = 0)]
-    [ValidateSet("Shutdown", "Terminate", "SetDefault", "Move", "Unregister", "Update")]
+    [ValidateSet("Shutdown", "Terminate", "SetDefault", "Move", "Unregister", "Update", "Running")]
     public string Operation { get; set; } = "";
 
     [Parameter]
@@ -50,6 +50,7 @@ public sealed partial class WslManagementCommand : PSCmdlet
             "Move" => ["--manage", Name(), "--move", Folder()],
             "Unregister" => ["--unregister", Name()],
             "Update" => ["--update"],
+            "Running" => ["--list", "--running", "--quiet"],
             _ => throw new ArgumentException($"Unknown operation {operation}."),
         };
     }

@@ -10,6 +10,8 @@
 - **`jumpbag journal` crashed after a boot trial was kept**, until the next restart: the trial's own file in the journal folder was read as a change. It's skipped now.
 - **Taking ownership missed files** that don't inherit their folder's permissions, or that administrators can't open, and still reported success. It now takes every item and checks every item.
 - **Changing a Windows feature again before restarting** (turning it on, undoing that, then turning it on again) showed DISM's "Error: 50". It now says to restart first.
+- **Moving a WSL distro that had just been running failed** with "ERROR_SHARING_VIOLATION": WSL keeps the disk open for about a minute after the distro stops. With no other distro running, WSL is now shut down first, which frees it at once; otherwise the move waits for it, and says what holds the disk if it stays open.
+- **`wsl.update` on a PC with no WSL** ran, failed and was recorded as a change that couldn't be rolled back. It now says to install WSL with `wsl --install`, and changes nothing.
 - **A copy of JumpBag started inside a folder that looked like its source code** used that folder's action scripts. A release now always uses its own.
 - `jumpbag boot status` said a trial change "was kept" even after it was undone. It now says only that nothing is waiting and the trial's copy of the boot entry goes at the next start.
 - Answering No to "Keep these display settings?" was reported as a check that "still failed 15 s after the change". It now says the change wasn't kept.

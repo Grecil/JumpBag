@@ -3,8 +3,9 @@ version: 1.0.0
 title: Move a WSL distro to another folder or drive
 description: >-
   Moves a WSL 2 distro's virtual disk to an empty folder, for example on a drive with more space
-  (wsl --manage <distro> --move). The distro is stopped first. Docker Desktop's distros are moved in
-  Docker Desktop instead. Undo moves it back.
+  (wsl --manage <distro> --move). The distro is stopped first, and WSL too when no other distro is
+  running, since WSL keeps the disk open for about a minute otherwise. Docker Desktop's distros are
+  moved in Docker Desktop instead. Undo moves it back.
 
 tier: confirm
 elevation: none
