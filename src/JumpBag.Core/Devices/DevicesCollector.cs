@@ -174,6 +174,9 @@ public static class DevicesCollector
         return (null, text ?? "");
     }
 
+    /// <summary>Whether a package is an earlier driver than another: the same maker's by version, otherwise by date.</summary>
+    public static bool IsOlder(DriverPackage package, DriverPackage than) => Compare(package, than) < 0;
+
     private static int Compare(DriverPackage a, DriverPackage b) =>
         Version.TryParse(a.Version, out var va) && Version.TryParse(b.Version, out var vb) && string.Equals(a.Provider, b.Provider, StringComparison.OrdinalIgnoreCase)
             ? va.CompareTo(vb)

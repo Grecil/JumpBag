@@ -63,7 +63,7 @@ public sealed class DriversPackTests : IDisposable
     [Fact]
     public void EveryRealDeviceGetsAClearAnswerInsideTheLockedDownSession()
     {
-        string[] expected = ["Windows' own driver", "nothing to roll back to", "basic driver", "use different drivers"];
+        string[] expected = ["Windows' own driver", "nothing to roll back to", "basic driver", "use different drivers", "which is newer, not older"];
         string[] general = ["MEDIA", "BLUETOOTH", "CAMERA", "IMAGE", "BIOMETRIC", "PRINTER"];
         var devices = DevicesCollector.Collect().Devices.Where(d => d.Installed is not null).Take(25).ToList();
         if (devices.Count == 0)

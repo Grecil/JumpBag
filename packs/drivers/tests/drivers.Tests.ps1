@@ -12,6 +12,26 @@ Describe 'backup folder names' {
     }
 }
 
+Describe 'Test-Rollback' {
+    BeforeAll {
+        function Get-DeviceDrivers { return , @([pscustomobject] @{ DriverName = 'oem46.inf'; ClassName = 'MEDIA' }) }
+        function Package([string] $Inf, [string] $Version, [string] $Date, [bool] $Installed = $false) {
+            @{ Inf = $Inf; Provider = 'NVIDIA'; Version = $Version; Date = [datetime] $Date; Rank = 0xFF0000; Installed = $Installed }
+        }
+    }
+
+    It 'allows going back to an older driver' {
+        function Get-Packages { @((Package 'oem203.inf' '4.39.0.0' '2021-09-13'), (Package 'oem46.inf' '4.65.0.3' '2024-02-28' $true)) }
+        Test-Rollback -Device 'Dev' -Classes @('Media') | Should -BeTrue
+    }
+
+    It 'refuses when Windows would switch to a newer driver that is already on the PC' {
+        # Equal ranks: Windows takes the newest, 4.65.0.12, even though the older 4.39 is listed first.
+        function Get-Packages { @((Package 'oem203.inf' '4.39.0.0' '2021-09-13'), (Package 'oem46.inf' '4.65.0.3' '2024-02-28' $true), (Package 'oem142.inf' '4.65.0.12' '2025-05-13')) }
+        { Test-Rollback -Device 'Dev' -Classes @('Media') } | Should -Throw '*4.65.0.12*newer*'
+    }
+}
+
 Describe 'RollBack' {
     BeforeAll {
         # Stubs over the real helpers and pnputil, so nothing touches the PC's drivers.

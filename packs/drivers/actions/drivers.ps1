@@ -28,10 +28,14 @@ function Get-Packages {
     # Extension packages (add-ons such as audio effects) aren't the device's driver.
     return @($Node.MatchingDrivers.DriverName | Where-Object { "$($_.Status)" -notlike '*Extension*' } | ForEach-Object {
             $parts = "$($_.DriverVersion)".Split(' ')
+            # pnputil writes "02/28/2024 4.65.0.3": month first, whatever the display language.
+            $date = [datetime]::MinValue
+            $null = [datetime]::TryParseExact($parts[0], 'MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref] $date)
             @{
                 Inf = "$($_.DriverName)"
                 Provider = "$($_.ProviderName)"
                 Version = $parts[$parts.Length - 1]
+                Date = $date
                 # A cast, not [Convert]: it reads the same either way.
                 Rank = [long] ("0x" + "$($_.Rank)")
                 Installed = "$($_.Status)" -like '*Installed*'
@@ -54,13 +58,27 @@ function Test-Rollback {
     if ($inf -notmatch '^oem\d+\.inf$') { throw "'$Device' uses Windows' own driver ($inf); there is nothing to roll back." }
     if (@($nodes | Where-Object { "$($_.DriverName)" -ne $inf }).Count -gt 0) { throw "Devices named '$Device' use different drivers; roll them back in Device Manager." }
 
-    $others = @(Get-Packages -Node $node | Where-Object { $_.Inf -ne $inf } | Sort-Object { $_.Rank })
+    $packages = @(Get-Packages -Node $node)
+    # Windows installs the best-ranked package that remains, the newest of equal ranks.
+    $others = @($packages | Where-Object { $_.Inf -ne $inf } | Sort-Object { $_.Rank }, @{ Expression = { $_.Date }; Descending = $true })
     if ($others.Count -eq 0) { throw "No other driver for '$Device' is on this PC, so there is nothing to roll back to." }
     $fallback = $others[0]
+    $current = @($packages | Where-Object { $_.Inf -eq $inf })[0]
+    if ($current -and (Test-Newer -Package $fallback -Than $current)) {
+        throw "Removing the driver '$Device' uses ($($current.Version)) would make Windows install $($fallback.Version), which is newer, not older: a newer driver is already on this PC. Restarting usually switches to it; to go back to an older one, use Device Manager (Update driver, Browse my computer, Let me pick)."
+    }
     if ($NoGenericFallback -and $fallback.Inf -notmatch '^oem\d+\.inf$') {
         throw "Rolling back '$Device' would leave Windows' basic driver ($($fallback.Inf)), with low resolution and no acceleration. Install the previous version from the maker instead."
     }
     return $true
+}
+
+# The same maker's versions are compared as versions; otherwise the dates decide.
+function Test-Newer {
+    param([hashtable] $Package, [hashtable] $Than)
+    $a = $Package.Version -as [version]; $b = $Than.Version -as [version]
+    if ($a -and $b -and $Package.Provider -eq $Than.Provider) { return $a -gt $b }
+    return $Package.Date -gt $Than.Date
 }
 
 function CanRollBack { param([string] $Device) Test-Rollback -Device $Device -Classes @('Media', 'Bluetooth', 'Camera', 'Image', 'Biometric', 'Printer') }

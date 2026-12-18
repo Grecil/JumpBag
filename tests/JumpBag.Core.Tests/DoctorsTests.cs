@@ -106,6 +106,18 @@ public sealed class DoctorsTests
         Assert.Contains("to 1.0 from Contoso", fix.Why, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DoesNotOfferARollbackThatWouldInstallANewerDriver()
+    {
+        // The device uses an older driver than one already on the PC: removing it would move forward, not back.
+        var device = Device("Contoso Device", "Media", 43, fallback: true) with { FallbackIfRemoved = Package("oem7.inf", "3.0") };
+
+        var report = Doctors.Drivers(new DevicesReport { DevicesChecked = 100, ProblemDevices = [device] });
+
+        Assert.Empty(report.Fixes);
+        Assert.Contains("newer driver (3.0 from Contoso", report.Advice, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(22, false, "Enable device")]
     [InlineData(28, false, "no driver")]
