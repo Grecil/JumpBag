@@ -10,6 +10,7 @@
 - **Taking ownership missed files** that don't inherit their folder's permissions, or that administrators can't open, and still reported success. It now takes every item and checks every item.
 - **Changing a Windows feature again before restarting** (turning it on, undoing that, then turning it on again) showed DISM's "Error: 50". It now says to restart first.
 - **A copy of JumpBag started inside a folder that looked like its source code** used that folder's action scripts. A release now always uses its own.
+- Answering No to "Keep these display settings?" was reported as a check that "still failed 15 s after the change". It now says the change wasn't kept.
 - `SHA256SUMS.txt` has Unix line endings, so `sha256sum -c` can check the downloads.
 
 ## 0.1.0-beta.1

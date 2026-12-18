@@ -103,7 +103,7 @@ public sealed class DisplayChangeTests : IDisposable
                 value: '1'
             deadman:
               window_s: 15
-              check: display_active
+              check: display_confirmed
             """);
         var engine = new TransactionEngine(ActionCatalog.Load(scratch), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(options));
 
@@ -113,6 +113,8 @@ public sealed class DisplayChangeTests : IDisposable
 
             Assert.Equal(Outcomes.RolledBack, run.Outcome);
             Assert.Equal(1, calls);
+            // It says what the person did, not that a check "still failed" after a wait.
+            Assert.Equal("Dead-man's switch: the change wasn't kept (the person chose No), so it was reverted.", run.Error);
         }
         finally
         {

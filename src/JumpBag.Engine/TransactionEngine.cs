@@ -400,8 +400,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             entry.Record("deadman", deadman.Check, result.Ok, result.Detail);
             if (!result.Ok)
             {
-                return Rollback(entry, action, runner,
-                    string.Create(CultureInfo.InvariantCulture, $"Dead-man's switch: {deadman.Check} still failed {window.TotalSeconds:0} s after the change ({result.Detail}), so the change was reverted."));
+                // A person answers at once; an automatic check fails only after the wait.
+                return Rollback(entry, action, runner, asksPerson
+                    ? $"Dead-man's switch: the change wasn't kept ({result.Detail}), so it was reverted."
+                    : string.Create(CultureInfo.InvariantCulture, $"Dead-man's switch: {deadman.Check} still failed {window.TotalSeconds:0} s after the change ({result.Detail}), so the change was reverted."));
             }
         }
 
