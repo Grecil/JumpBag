@@ -52,6 +52,25 @@ public sealed class JournalOrderTests : IDisposable
     }
 
     [Fact]
+    public void SkipsTheBootTrialStateThatSharesTheFolder()
+    {
+        // A boot trial keeps BOOT-TRIAL.json beside the entries. Read as an entry it had no start time, so
+        // listing the journal threw once the list was full (seen in a VM after "hypervisor off" was kept),
+        // and it looked like a change still being applied.
+        var journal = new Journal(folder);
+        journal.Save(Entry("e02", minutesAgo: 20));
+        journal.Save(Entry("e01", minutesAgo: 10));
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "e02.json"), DateTime.UtcNow.AddMinutes(-20));
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "e01.json"), DateTime.UtcNow.AddMinutes(-10));
+        File.WriteAllText(BootTrial.StatePath(folder), """{"original":"{1}","trial":"{2}","description":"hypervisor off","kept":true}""");
+
+        Assert.Equal(["e01", "e02"], journal.List(max: 2).Select(e => e.Id));
+        Assert.Equal(["e01", "e02"], journal.List(int.MaxValue).Select(e => e.Id));
+        Assert.Equal(["e02", "e01"], journal.Since(DateTimeOffset.UtcNow.AddHours(-1)).Select(e => e.Id));
+        Assert.Empty(journal.MarkInterrupted());
+    }
+
+    [Fact]
     public void ListsEveryEntryNewestFirstWithoutALimit()
     {
         var journal = new Journal(folder);

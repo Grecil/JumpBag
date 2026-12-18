@@ -170,7 +170,9 @@ public sealed class Journal(string directory)
     {
         try
         {
-            return JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options);
+            // Other files share the folder, such as BOOT-TRIAL.json; an entry is always saved under its own id.
+            return JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options) is { } entry
+                && entry.Id == Path.GetFileNameWithoutExtension(path) ? entry : null;
         }
         catch (JsonException)
         {
