@@ -16,6 +16,31 @@ public sealed class InstallLayoutTests : IDisposable
     }
 
     [Fact]
+    public void AReleaseUsesItsOwnPacksEvenInsideACheckout()
+    {
+        // A folder that looks like this project's checkout (a cloned repository, say) mustn't swap in its own
+        // scripts under the names of actions the person trusts.
+        var release = Directory.CreateDirectory(Path.Combine(root, "release", "packs")).Parent!.FullName;
+        var checkout = Directory.CreateDirectory(Path.Combine(root, "checkout", "packs")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(checkout, "JumpBag.slnx"), "");
+
+        Assert.Equal(Path.Combine(release, "packs"), InstallLayout.PacksRoot(release, checkout, Path.Combine(root, "installed")));
+    }
+
+    [Fact]
+    public void ADevelopmentBuildUsesTheCheckoutItRunsInOrElseTheInstalledPacks()
+    {
+        var build = Directory.CreateDirectory(Path.Combine(root, "bin")).FullName; // no packs beside it
+        var checkout = Directory.CreateDirectory(Path.Combine(root, "checkout", "packs")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(checkout, "JumpBag.slnx"), "");
+        var elsewhere = Directory.CreateDirectory(Path.Combine(root, "elsewhere", "packs")).Parent!.FullName; // no JumpBag.slnx
+        var installed = Path.Combine(root, "installed");
+
+        Assert.Equal(Path.Combine(checkout, "packs"), InstallLayout.PacksRoot(build, checkout, installed));
+        Assert.Equal(Path.Combine(installed, "packs"), InstallLayout.PacksRoot(build, elsewhere, installed));
+    }
+
+    [Fact]
     public void TheJunctionMovesToTheNewVersionWhileTheOldServerIsInUse()
     {
         var v1 = Directory.CreateDirectory(Path.Combine(root, "0.1.0")).FullName;

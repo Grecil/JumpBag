@@ -32,6 +32,21 @@ public static class InstallLayout
     }
 
     /// <summary>
+    /// The packs a command uses. A release always uses its own, beside the program, so it never runs another
+    /// version's scripts, or those of a folder it was started in that looks like this project's checkout. A
+    /// development build (no packs beside it) uses the checkout it runs in, or else the installed copy's.
+    /// </summary>
+    public static string PacksRoot(string programFolder, string currentFolder, string installedFolder)
+    {
+        var beside = Path.Combine(programFolder, "packs");
+        if (Directory.Exists(beside))
+            return beside;
+        if (File.Exists(Path.Combine(currentFolder, "JumpBag.slnx")) && Directory.Exists(Path.Combine(currentFolder, "packs")))
+            return Path.Combine(currentFolder, "packs");
+        return Path.Combine(installedFolder, "packs");
+    }
+
+    /// <summary>
     /// True when a program in the folder is running. Windows won't open a running program's file exclusively, which
     /// tells whatever started it, through current or not. Junctions inside the folder aren't followed.
     /// </summary>

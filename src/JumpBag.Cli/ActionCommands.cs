@@ -103,13 +103,7 @@ internal static class ActionCommands
         if (Environment.GetEnvironmentVariable("JUMPBAG_PACKS") is { Length: > 0 } custom)
             return custom;
 
-        // A "packs" folder in the current directory is used inside this project's own checkout.
-        var cwd = Environment.CurrentDirectory;
-        if (File.Exists(Path.Combine(cwd, "JumpBag.slnx")) && Directory.Exists(Path.Combine(cwd, "packs")))
-            return Path.Combine(cwd, "packs");
-
-        // A release's own packs, so a copy never runs another version's scripts.
-        return JumpBag.Core.Setup.InstallLayout.BesideOrInstalled("packs");
+        return JumpBag.Core.Setup.InstallLayout.PacksRoot(AppContext.BaseDirectory, Environment.CurrentDirectory, JumpBag.Core.Setup.InstallLayout.Current);
     }
 
     private static int ListActions(ActionCatalog catalog, TextWriter stdout)
