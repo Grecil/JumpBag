@@ -42,3 +42,27 @@ Describe 'Refusals' {
         CanForget -Name 'Ubuntu' | Should -BeTrue
     }
 }
+
+Describe 'Features waiting for a restart' {
+    BeforeAll {
+        # A function named like the program runs instead of it.
+        function dism.exe { "Feature Name : VirtualMachinePlatform`nState : $script:state`n"; $global:LASTEXITCODE = 0 }
+    }
+
+    It 'refuses to turn a feature on while turning it off waits for a restart' {
+        $script:state = 'Disable Pending'
+        { CanSetFeature -Feature 'VirtualMachinePlatform' -State 'on' } | Should -Throw '*restart*'
+    }
+
+    It 'refuses to turn a feature off while turning it on waits for a restart' {
+        $script:state = 'Enable Pending'
+        { CanSetFeature -Feature 'VirtualMachinePlatform' -State 'off' } | Should -Throw '*restart*'
+    }
+
+    It 'allows the change otherwise' {
+        $script:state = 'Disabled'
+        CanSetFeature -Feature 'VirtualMachinePlatform' -State 'on' | Should -BeTrue
+        $script:state = 'Enable Pending'
+        CanSetFeature -Feature 'VirtualMachinePlatform' -State 'on' | Should -BeTrue
+    }
+}

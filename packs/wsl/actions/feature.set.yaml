@@ -24,6 +24,9 @@ params:
     values: ['on', 'off']
 setting_key: [feature]
 
+preconditions:
+  - script: wsl.ps1#CanSetFeature
+
 capture:
   - windows_feature:
       name: $feature

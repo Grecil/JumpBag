@@ -187,6 +187,18 @@ function Set-Feature {
     }
 }
 
+# DISM can't reverse a change that's waiting for a restart (it fails with "The request is not supported").
+function CanSetFeature {
+    param([string] $Feature, [string] $State)
+    $info = (& dism.exe /Online /English /Get-FeatureInfo "/FeatureName:$Feature" 2>&1 | Out-String)
+    $pending = [regex]::Match($info, '(?m)^State : (Enable|Disable) Pending')
+    if ($pending.Success -and (($pending.Groups[1].Value -eq 'Enable') -ne ($State -eq 'on'))) {
+        $was = if ($pending.Groups[1].Value -eq 'Enable') { 'on' } else { 'off' }
+        throw "$Feature is still being turned $was, which finishes when Windows restarts. Restart, then turn it $State."
+    }
+    return $true
+}
+
 function SetFeature {
     param([string] $Feature, [string] $State)
     Set-Feature -Name $Feature -On ($State -eq 'on')
