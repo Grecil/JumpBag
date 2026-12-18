@@ -21,7 +21,11 @@ function Set-Hibernation {
 
 function EnableHibernation { Set-Hibernation -On $true }
 function DisableHibernation { Set-Hibernation -On $false }
-function RestoreHibernation { param([hashtable] $Captured) Set-Hibernation -On ([bool]$Captured.enabled) }
+function RestoreHibernation {
+    param([hashtable] $Captured)
+    # Nothing to put back when turning it on or off failed: powercfg would fail again, and stop every later change.
+    if ((Get-HibernationEnabled) -ne [bool]$Captured.enabled) { Set-Hibernation -On ([bool]$Captured.enabled) }
+}
 
 # ----- power plans -----
 

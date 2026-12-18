@@ -4,6 +4,22 @@ BeforeAll {
     . "$PSScriptRoot/../actions/power.ps1"
 }
 
+Describe 'hibernation' {
+    It 'leaves powercfg alone when hibernation is already as it was saved' {
+        # A PC that can't hibernate fails every powercfg call, and a failed rollback stops all further changes.
+        Mock powercfg { throw 'not called' }
+        Mock Get-HibernationEnabled { $true }
+        { RestoreHibernation -Captured @{ enabled = $true } } | Should -Not -Throw
+    }
+
+    It 'puts hibernation back when it changed' {
+        Mock Get-HibernationEnabled { $true }
+        Mock Set-Hibernation { }
+        RestoreHibernation -Captured @{ enabled = $false }
+        Should -Invoke Set-Hibernation -Times 1 -ParameterFilter { $On -eq $false }
+    }
+}
+
 Describe 'power plans' {
     It 'knows the built-in plan GUIDs' {
         Get-PlanGuid -Plan 'balanced' | Should -Be '381b4222-f694-41f0-9685-ff5bb260df2e'

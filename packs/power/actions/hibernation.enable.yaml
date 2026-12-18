@@ -11,6 +11,9 @@ applies: immediately
 touches: [power]
 commands: [powercfg.exe, Get-ItemProperty]
 
+preconditions:
+  - hibernation_supported:
+
 capture:
   - script: power.ps1#HibernationState
 
