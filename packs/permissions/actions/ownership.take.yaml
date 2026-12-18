@@ -14,7 +14,7 @@ reboot: none
 applies: immediately
 recipe: one-off
 touches: [files]
-commands: [icacls.exe, Out-String, Test-Path, Get-Item, Get-ChildItem, Sort-Object, Where-Object, Split-Path, Get-ItemSecurity, Set-ItemSecurity]
+commands: [Test-Path, Get-Item, Get-ChildItem, Sort-Object, Where-Object, Get-ItemSecurity, Set-ItemSecurity, Grant-ItemOwnership, Test-ItemOwnership]
 
 params:
   path:

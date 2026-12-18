@@ -36,9 +36,10 @@ public sealed class PermissionsTests : IDisposable
         return Path.Combine(dir!.FullName, "packs");
     }
 
+    // Get-ItemSecurity's reading, which also works where administrators aren't allowed to read the permissions.
     private static List<string> Sddls(string root) =>
         Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Prepend(root).Order(StringComparer.OrdinalIgnoreCase)
-            .Select(p => Directory.Exists(p) ? new DirectoryInfo(p).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access) : new FileInfo(p).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access))
+            .Select(GetItemSecurityCommand.Read)
             .ToList();
 
     [Fact]
@@ -92,6 +93,38 @@ public sealed class PermissionsTests : IDisposable
         Assert.True(run.Outcome == Outcomes.Committed, string.Join("\n", run.Steps.Select(s => $"{s.Phase} {s.Name} {s.Ok}: {s.Detail}")));
         var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
         Assert.All(Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Prepend(root), p => Assert.Equal(me, GetItemSecurityCommand.OwnerOf(p)));
+
+        var undo = engine.Undo(run.Id, new RunRequest { Approved = true });
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.Equal(before, Sddls(root));
+    }
+
+    [Fact]
+    public void TakesFilesThatDontInheritOrThatAdministratorsCantOpen()
+    {
+        if (!JumpBag.Core.Insight.Elevation.IsElevated())
+            return;
+
+        // Files from another PC keep their own permissions: some name only the old account, some name no one.
+        var root = Path.Combine(scratch, "OldDrive");
+        Directory.CreateDirectory(Path.Combine(root, "Sub"));
+        foreach (var file in new[] { "only-old-account.txt", "no-one.txt", Path.Combine("Sub", "inherits.txt") })
+            File.WriteAllText(Path.Combine(root, file), "x");
+        ItemSecurityCommand.Apply(root, $"O:{ForeignOwner}D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;{ForeignOwner})");
+        ItemSecurityCommand.Apply(Path.Combine(root, "Sub"), $"O:{ForeignOwner}D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;{ForeignOwner})");
+        ItemSecurityCommand.Apply(Path.Combine(root, "Sub", "inherits.txt"), $"O:{ForeignOwner}D:");
+        ItemSecurityCommand.Apply(Path.Combine(root, "only-old-account.txt"), $"O:{ForeignOwner}D:P(A;;FA;;;{ForeignOwner})");
+        ItemSecurityCommand.Apply(Path.Combine(root, "no-one.txt"), "O:BAD:P");
+        var before = Sddls(root);
+
+        var engine = new TransactionEngine(ActionCatalog.Load(Packs()), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
+        var run = engine.Run("permissions.ownership.take", new Dictionary<string, string> { ["path"] = root }, new RunRequest { Approved = true });
+
+        Assert.True(run.Outcome == Outcomes.Committed, string.Join("\n", run.Steps.Select(s => $"{s.Phase} {s.Name} {s.Ok}: {s.Detail}")));
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
+        Assert.All(Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Prepend(root),
+            p => Assert.True(TestItemOwnershipCommand.Owns(p, me), $"{p}: {GetItemSecurityCommand.Read(p)}"));
 
         var undo = engine.Undo(run.Id, new RunRequest { Approved = true });
 

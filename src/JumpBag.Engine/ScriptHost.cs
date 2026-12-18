@@ -46,6 +46,8 @@ public sealed class ScriptSession : IDisposable
         state.Commands.Add(new SessionStateCmdletEntry("Edit-PathVariable", typeof(PathVariableCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Set-ItemSecurity", typeof(ItemSecurityCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-ItemSecurity", typeof(GetItemSecurityCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Grant-ItemOwnership", typeof(GrantItemOwnershipCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Test-ItemOwnership", typeof(TestItemOwnershipCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-DriverInventory", typeof(DriverInventoryCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Edit-KeyboardLayout", typeof(KeyboardLayoutCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-RegistryKeySecurity", typeof(GetRegistryKeySecurityCommand), null));

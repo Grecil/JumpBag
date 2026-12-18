@@ -1,6 +1,7 @@
 # Ownership: take a folder from another PC's accounts and give the signed-in user access, saving every
-# item's owner and permissions first. icacls does the taking; the engine's Set-ItemSecurity puts the exact
-# owners back on undo (icacls can't name another PC's accounts).
+# item's owner and permissions first. The engine's Grant-ItemOwnership does the taking, item by item, and
+# Set-ItemSecurity puts the exact owners back on undo. Both use the administrator's take-ownership and
+# restore privileges, which icacls doesn't, so they also work on files whose permissions leave administrators out.
 
 $MaxItems = 2000
 
@@ -55,10 +56,10 @@ function Take {
     param([string] $Path)
     $full = Assert-Target -Path $Path
     $me = Get-MySid
-    $owner = (& icacls.exe $full /setowner "*$me" /T /C /Q 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "Taking ownership failed: $owner" }
-    $grant = (& icacls.exe $full /grant "*$($me):(OI)(CI)F" /T /C /Q 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "Granting access failed: $grant" }
+    # Folders before their contents, so contents that inherit get the new access from their folder.
+    foreach ($item in (Get-Items -Full $full)) {
+        Grant-ItemOwnership -Path $item.FullName -Sid $me
+    }
     return @{ path = $full }
 }
 
@@ -66,8 +67,9 @@ function TestTaken {
     param([string] $Path)
     $full = Assert-Target -Path $Path
     $me = Get-MySid
-    if ("$(Get-ItemSecurity -Path $full -Owner)" -ne $me) { throw "$full isn't owned by your account yet." }
-    $null = Get-Items -Full $full
+    $items = Get-Items -Full $full
+    $left = @($items | Where-Object { -not (Test-ItemOwnership -Path $_.FullName -Sid $me) })
+    if ($left.Count -gt 0) { throw "$($left.Count) item(s) aren't yours with full control yet, such as $($left[0].FullName)." }
     return $true
 }
 
