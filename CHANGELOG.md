@@ -7,9 +7,11 @@
 - **Three boot actions could never run.** `boot.default.set`, `boot.hypervisor.set` and `boot.test-signing.set` stopped at their first check.
 - **Turning hibernation on, on a PC that can't hibernate, set off the safety stop** and blocked every later change. It now says the PC can't hibernate and changes nothing.
 - **A driver rollback could install a newer driver and set off the safety stop**, when a newer driver was already on the PC but not in use. It's refused now, and `jumpbag drivers fix` says to restart instead.
+- **`jumpbag journal` crashed after a boot trial was kept**, until the next restart: the trial's own file in the journal folder was read as a change. It's skipped now.
 - **Taking ownership missed files** that don't inherit their folder's permissions, or that administrators can't open, and still reported success. It now takes every item and checks every item.
 - **Changing a Windows feature again before restarting** (turning it on, undoing that, then turning it on again) showed DISM's "Error: 50". It now says to restart first.
 - **A copy of JumpBag started inside a folder that looked like its source code** used that folder's action scripts. A release now always uses its own.
+- `jumpbag boot status` said a trial change "was kept" even after it was undone. It now says only that nothing is waiting and the trial's copy of the boot entry goes at the next start.
 - Answering No to "Keep these display settings?" was reported as a check that "still failed 15 s after the change". It now says the change wasn't kept.
 - `SHA256SUMS.txt` has Unix line endings, so `sha256sum -c` can check the downloads.
 

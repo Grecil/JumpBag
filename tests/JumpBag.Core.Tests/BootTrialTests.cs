@@ -149,6 +149,10 @@ public sealed class BootTrialTests : IDisposable
         BootTrial.Undo(journal, state.Original, state.Previous);
 
         Assert.Equal("Auto", store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"]);
+        // Until the next start deletes the copy, the status mustn't say the undone change was kept.
+        var status = BootTrial.Describe(BootTrial.Pending(journal)!, "");
+        Assert.StartsWith("No boot change is waiting for a restart.", status, StringComparison.Ordinal);
+        Assert.DoesNotContain("was kept", status, StringComparison.Ordinal);
     }
 
     [Fact]

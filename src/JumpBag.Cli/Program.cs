@@ -76,11 +76,7 @@ internal static class Cli
                 {
                 }
 
-                stdout.WriteLine(trial.Kept
-                    ? $"{trial.Description} was kept; the trial entry {trial.Trial} is removed at the next start."
-                    : running.Equals(trial.Trial, StringComparison.OrdinalIgnoreCase)
-                    ? $"Windows started from the trial entry for {trial.Description}: within about 2 minutes of the start it's settled and kept ('jumpbag boot settle' does it now)."
-                    : $"{trial.Description} is waiting for its trial restart (armed {trial.Armed.LocalDateTime:yyyy-MM-dd HH:mm}{(trial.BitLockerSuspended ? ", BitLocker suspended for it" : "")}). Restart to try it; two minutes after Windows starts it's kept, and if Windows doesn't start, the next restart is the old entry, unchanged.");
+                stdout.WriteLine(JumpBag.Engine.BootTrial.Describe(trial, running));
                 return 0;
             }
 

@@ -187,6 +187,15 @@ public static partial class BootTrial
         return state;
     }
 
+    /// <summary>What <c>jumpbag boot status</c> says about a trial. <paramref name="running"/> is the entry Windows started from.</summary>
+    public static string Describe(BootTrialState trial, string running) =>
+        // A kept trial may have been undone since, so this doesn't say the change is still in place.
+        trial.Kept
+            ? $"No boot change is waiting for a restart. The copy of the boot entry that tried {trial.Description} ({trial.Trial}) is out of the boot menu, and the next start deletes it."
+            : running.Equals(trial.Trial, StringComparison.OrdinalIgnoreCase)
+            ? $"Windows started from the trial entry for {trial.Description}: within about 2 minutes of the start it's settled and kept ('jumpbag boot settle' does it now)."
+            : string.Create(CultureInfo.InvariantCulture, $"{trial.Description} is waiting for its trial restart (armed {trial.Armed.LocalDateTime:yyyy-MM-dd HH:mm}{(trial.BitLockerSuspended ? ", BitLocker suspended for it" : "")}). Restart to try it; two minutes after Windows starts it's kept, and if Windows doesn't start, the next restart is the old entry, unchanged.");
+
     /// <summary>After the trial restart: keeps the change if Windows came up from the copy, drops it otherwise. Null when nothing was pending.</summary>
     public static string? Settle(string journalDirectory)
     {
