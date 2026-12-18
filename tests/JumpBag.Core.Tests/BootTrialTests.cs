@@ -42,6 +42,23 @@ public sealed class BootTrialTests : IDisposable
 
     private BootTrialState Arm() => BootTrial.Arm(journal, new Dictionary<string, string?> { ["hypervisorlaunchtype"] = "Off" }, "hypervisor off");
 
+    /// <summary>
+    /// The check every boot action starts with, run as the engine runs it. The pack's own tests replace Get-BootSetting
+    /// with a stand-in, which hid that the real one refused the check's empty list of names.
+    /// </summary>
+    [Fact]
+    public void TheCheckBeforeEveryBootChangeRuns()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
+            dir = dir.Parent;
+        using var session = new ScriptSession();
+
+        var passed = session.Invoke(Path.Combine(dir!.FullName, "packs", "boot", "actions", "boot.ps1"), "NoTrialPending", new Dictionary<string, object?>(), []).Last();
+
+        Assert.Equal("true", ScriptHost.ToJson(passed)?.ToJsonString());
+    }
+
     [Fact]
     public void ArmingChangesOnlyACopyAndBootsItOnce()
     {

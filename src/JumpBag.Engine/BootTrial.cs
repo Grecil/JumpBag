@@ -405,11 +405,12 @@ public sealed class StartBootTrialCommand : PSCmdlet
     }
 }
 
-/// <summary>Get-BootSetting -Names a, b: the current entry's values (null when not set), and its identifier.</summary>
+/// <summary>Get-BootSetting -Names a, b: the current entry's values (null when not set), and its identifier. No names: just whether a trial is waiting.</summary>
 [Cmdlet(VerbsCommon.Get, "BootSetting")]
 public sealed class GetBootSettingCommand : PSCmdlet
 {
     [Parameter(Mandatory = true)]
+    [AllowEmptyCollection]
     public string[] Names { get; set; } = [];
 
     protected override void ProcessRecord()
