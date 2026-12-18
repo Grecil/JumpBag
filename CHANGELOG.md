@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Three boot actions could never run.** `boot.default.set`, `boot.hypervisor.set` and `boot.test-signing.set` stopped at their first check.
+- **Turning hibernation on, on a PC that can't hibernate, set off the safety stop** and blocked every later change. It now says the PC can't hibernate and changes nothing.
+- **A driver rollback could install a newer driver and set off the safety stop**, when a newer driver was already on the PC but not in use. It's refused now, and `jumpbag drivers fix` says to restart instead.
+- **Taking ownership missed files** that don't inherit their folder's permissions, or that administrators can't open, and still reported success. It now takes every item and checks every item.
+- **Turning a Windows feature back before restarting** showed DISM's "Error: 50". It now says to restart first.
+- **A copy of JumpBag started inside a folder that looked like its source code** used that folder's action scripts. A release now always uses its own.
+- `SHA256SUMS.txt` has Unix line endings, so `sha256sum -c` can check the downloads.
+
 ## 0.1.0-beta.1
 
 The first version, for testers. Give your AI agent admin on Windows, and keep the undo: 43 MCP tools that find the cause of a problem, and 116 actions that save what they change, check the result and undo with one command.
