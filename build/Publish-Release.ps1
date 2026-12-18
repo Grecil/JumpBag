@@ -97,6 +97,7 @@ foreach ($rid in $Runtime) {
 if ($Package) {
     $sums = Get-ChildItem -LiteralPath $Out -Filter '*.zip' | Sort-Object Name |
         ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
-    [IO.File]::WriteAllLines((Join-Path $Out 'SHA256SUMS.txt'), [string[]] $sums)
+    # Unix line endings, so sha256sum -c reads it as well as Get-FileHash does.
+    [IO.File]::WriteAllText((Join-Path $Out 'SHA256SUMS.txt'), (($sums | ForEach-Object { "$_`n" }) -join ''))
 }
 Write-Host "Done: $Out"
