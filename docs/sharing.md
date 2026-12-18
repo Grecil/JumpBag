@@ -28,6 +28,8 @@ SMB1 is never turned on. Guest logons and SMB signing are explained, not changed
 
 Some Windows builds ship their File and Printer Sharing rules as single "Private, Public" rules, so turning them on as they are would open file sharing on Public networks too. Enabling narrows each rule to Private (discovery too), the check after the change names any rule that is off or open on Public, and `get_sharing_status` flags groups open on Public.
 
+Windows Server has no discovery or file sharing rules for Private networks. There, both actions say so and change nothing.
+
 Unit tests cover the findings and run the real capture functions in the engine's script session against the machine's firewall (two reads must compare equal, which is what undo relies on).
 
 ## Accounts and sign-in
@@ -48,6 +50,7 @@ The **accounts** pack (Confirm tier, undo):
 | `accounts.hello-only.disable` | Sets `DevicePasswordLessBuildVersion` to 0 so the PIN can be removed and password sign-in returns |
 | `accounts.admin.grant name` | Adds an enabled, non-built-in local account to Administrators (found by SID, so any display language) |
 | `accounts.admin.revoke name` | Refused for the signed-in account and the last enabled administrator |
+| `accounts.uac.set level` | `always`, `default`, `no-dim` or `never`, the four levels of Control Panel's slider. UAC itself stays on; lowering the level is a `security` hazard |
 
 Account names are checked before they reach a WMI filter or `net localgroup`. Typical findings: the setting that greys out removing the PIN, and a `defaultuser100000` folder left by Windows Setup with no account behind it.
 
@@ -59,6 +62,6 @@ Account names are checked before they reach a WMI filter or `net localgroup`. Ty
 
 Hazards, named in the plan and run only with `--yes`: Windows, Program Files, ProgramData, System Volume Information and the Recycle Bin (`system-files`), and the folder that holds all profiles or another account's profile (`other-account`).
 
-Refused: drive roots, and trees over 2,000 items, where undo couldn't stay exact.
+Refused: drive roots, trees over 2,000 items, where undo couldn't stay exact, and folders even an administrator can't list, because their permissions can't be saved first.
 
 A test takes over a scratch tree owned by a made-up account from "another PC" and undoes it through the engine, and checks every item's owner and permissions come back byte for byte.

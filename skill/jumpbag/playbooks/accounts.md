@@ -24,7 +24,7 @@
 
 - A **Microsoft account** syncs settings, OneDrive and the BitLocker recovery key. Its password is the online one, and network sharing and Remote Desktop use the email and that password, not the PIN.
 - Switching to a **local account**: Settings, Accounts, Your info, "Sign in with a local account instead". Warn first: OneDrive and Store sign-in need a separate sign-in, and **BitLocker / Device Encryption recovery keys** stay saved in the Microsoft account (bitlocker playbook). Make sure the key is accessible before switching.
-- Setting up a new PC without a Microsoft account happens before the agent can run (see the demand notes). Explain the options but don't try to drive Setup.
+- Setting up a new PC without a Microsoft account happens before the agent can run. Explain the options but don't try to drive Setup.
 
 ## Administrators and UAC
 
@@ -37,7 +37,7 @@
 
 - **Look first:** `get_permissions path="<folder>"` shows the owner, each rule (account, rights, allow or deny, inherited), whether your account can open it, and whether the owner is an account this PC doesn't know.
 - **Data from another PC, an old drive or an earlier Windows install:** the owner and permissions name accounts that no longer exist. `permissions.ownership.take path="<folder>"` (Confirm, admin) makes your account the owner and gives you full control. It saves every item's previous owner and permissions first, and `jumpbag undo` puts them back exactly, including owners this PC can't name.
-- It refuses Windows, Program Files and ProgramData, drive roots, other people's profiles on this PC (ask them to share instead), and folders over 2,000 items (do subfolders one at a time).
+- It refuses drive roots, folders over 2,000 items (do subfolders one at a time), and folders even an administrator can't list. Windows, Program Files, ProgramData and other people's profiles on this PC are hazards: say what can go wrong, and run it with `--yes` only after the user agrees. For another person's files, suggest asking them to share instead.
 - Explorer's own "You don't currently have permission… Continue" button does a similar thing without undo. Prefer the action.
 - **Deny rules** win over Allow rules. If `get_permissions` shows one, removing it is the user's step in the folder's Properties, Security, Advanced.
 - Never change permissions under Windows, Program Files or ProgramData to "fix" an app. That's a repair problem (repair playbook), not a permissions one.

@@ -51,7 +51,7 @@ On 64-bit Windows, 32-bit programs reading `HKLM\SOFTWARE\...` are redirected to
 - HKLM needs administrator rights (the `machine` actions declare this).
 - Some keys belong to **TrustedInstaller**, and even administrators can't write them until they take ownership. That works (`jumpbag` doesn't stop it), but save the key's permissions first (`Get-Acl | Export-Clixml`) so they can be put back: servicing and updates expect them.
 - Windows 11 also blocks writes to a few keys with a protection driver (UCPD), for example default-app choices and some taskbar settings. A write fails with "access denied" even as admin. Use Settings for these.
-- The registry pack refuses the project's own **protected list** before anything is touched: security settings (UAC, Defender, firewall, LSA, Secure Boot, BCD, VBS) and malware persistence points (Winlogon shell, Image File Execution Options, AppInit_DLLs, BootExecute, per-user handlers used for UAC bypasses). See `src/JumpBag.Core/Safety/ProtectedRegistry.cs`.
+- **Hazard keys** run only after the user's yes (`--yes`): security settings (UAC, Defender, firewall, LSA, Secure Boot, BCD, VBS) and places malware hides (Winlogon shell, Image File Execution Options, AppInit_DLLs, BootExecute, per-user handlers used for UAC bypasses). The plan names the risk and the way back. The list is in `src/JumpBag.Core/Safety/Hazards.cs`.
 
 ## When a change takes effect
 

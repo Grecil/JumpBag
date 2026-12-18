@@ -1,4 +1,4 @@
-# Displays, audio and printers
+# Displays, audio, cameras, Bluetooth and printers
 
 ## Read-only tools
 
@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | `get_displays` | `jumpbag displays` | Active displays (QueryDisplayConfig and EnumDisplaySettings): name, connection, resolution and native resolution, refresh rate and the rates available at this resolution, scaling, HDR support and state |
 | `get_audio_devices` | `jumpbag audio` | Playback and recording endpoints (MMDevice API) with state, the default device for apps, and the default for calls |
+| `get_camera` | `jumpbag camera` | Each camera and its state, the camera privacy switches, a policy that turns cameras off, and which apps are using the camera now |
+| `get_bluetooth` | `jumpbag bluetooth` | The adapter and driver, whether Bluetooth is on or blocked, airplane mode, the support service, and paired devices with their connection and battery |
 | `get_printers` | `jumpbag printers` | Printers with status, the default and whether Windows manages it, queued and stuck jobs with each document and owner, the spooler |
 
 ## Changes

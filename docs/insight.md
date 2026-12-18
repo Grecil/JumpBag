@@ -101,7 +101,7 @@ To include them, the agent opens a session (`jumpbag session start`, or the `sta
 
 ## Install
 
-From a release, `jumpbag setup`; from source, `./skill/install.ps1` (needs the .NET 10 SDK), which builds a release and runs the same setup. For Claude Code, setup uses the `claude` CLI on PATH, or the copy the Claude desktop app bundles.
+From a release, `jumpbag setup` (on a standard, non-admin Windows account: `setup` from your own account, and `setup --service` from an elevated prompt if you want the watcher); from source, `./skill/install.ps1` (needs the .NET 10 SDK), which builds a release and runs the same setup. For Claude Code, setup uses the `claude` CLI on PATH, or the copy the Claude desktop app bundles.
 
 Setup copies the whole release (CLI, MCP server, tray, packs and skill) to its own folder, `%LOCALAPPDATA%\JumpBag\versions\<version>-<date-time>`, and points the junction `%LOCALAPPDATA%\JumpBag\current` to it. `current` goes on your PATH, and every client is registered with `current\jumpbag-mcp.exe` (Claude Code as the user-scoped MCP server `jumpbag`, with the skill in `~\.claude\skills`). Before registering, setup starts the server once and checks it answers, so a server Windows won't run shows up here rather than as a client with no tools. Running setup again updates the install without stopping a server a session is using: that session keeps its version until it ends, new sessions get the new one, and old folders are removed once nothing runs from them. It refuses to replace a different server that is already called `jumpbag`. The tray icon (`--tray`) and the watcher service (`--service`, elevated) are off unless you ask; once on, later setups keep them. See [watcher.md](watcher.md).
 
@@ -119,7 +119,7 @@ Options: `--only <sections>`, `--out <file>`, `--disk-budget <seconds>` (default
 
 ## Known limits
 
-- Microsoft Store (MSIX) apps aren't listed.
+- Microsoft Store apps are listed only when they're registered for you and have a Start menu entry. Frameworks and Windows' own components are left out.
 - WinSxS isn't measured: its hard links make simple sizes misleading. `DISM /Online /Cleanup-Image /AnalyzeComponentStore` (admin) reports it accurately.
 - The disk scan has a time budget. Results marked `partial` are lower bounds.
 - Temperatures other than disk temperature aren't reported. Windows exposes them inconsistently.
