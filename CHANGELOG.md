@@ -8,7 +8,7 @@
 - **Turning hibernation on, on a PC that can't hibernate, set off the safety stop** and blocked every later change. It now says the PC can't hibernate and changes nothing.
 - **A driver rollback could install a newer driver and set off the safety stop**, when a newer driver was already on the PC but not in use. It's refused now, and `jumpbag drivers fix` says to restart instead.
 - **Taking ownership missed files** that don't inherit their folder's permissions, or that administrators can't open, and still reported success. It now takes every item and checks every item.
-- **Turning a Windows feature back before restarting** showed DISM's "Error: 50". It now says to restart first.
+- **Changing a Windows feature again before restarting** (turning it on, undoing that, then turning it on again) showed DISM's "Error: 50". It now says to restart first.
 - **A copy of JumpBag started inside a folder that looked like its source code** used that folder's action scripts. A release now always uses its own.
 - `SHA256SUMS.txt` has Unix line endings, so `sha256sum -c` can check the downloads.
 

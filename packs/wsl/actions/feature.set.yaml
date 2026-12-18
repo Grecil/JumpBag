@@ -11,7 +11,7 @@ elevation: required
 reboot: required
 applies: reboot
 touches: [wsl, apps]
-commands: [dism.exe, Out-String]
+commands: [dism.exe, Out-String, Test-Path]
 
 params:
   feature:
@@ -23,9 +23,6 @@ params:
     required: true
     values: ['on', 'off']
 setting_key: [feature]
-
-preconditions:
-  - script: wsl.ps1#CanSetFeature
 
 capture:
   - windows_feature:

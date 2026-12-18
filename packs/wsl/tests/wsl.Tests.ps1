@@ -46,23 +46,24 @@ Describe 'Refusals' {
 Describe 'Features waiting for a restart' {
     BeforeAll {
         # A function named like the program runs instead of it.
-        function dism.exe { "Feature Name : VirtualMachinePlatform`nState : $script:state`n"; $global:LASTEXITCODE = 0 }
+        function dism.exe { "Error: $script:exit`nThe request is not supported."; $global:LASTEXITCODE = $script:exit }
     }
 
-    It 'refuses to turn a feature on while turning it off waits for a restart' {
-        $script:state = 'Disable Pending'
-        { CanSetFeature -Feature 'VirtualMachinePlatform' -State 'on' } | Should -Throw '*restart*'
+    It 'says to restart when DISM cannot add the change to ones waiting for a restart' {
+        # Turning a feature on and back off, then on again before restarting, fails like this.
+        $script:exit = 50
+        Mock Test-Path { $true } -ParameterFilter { $Path -like '*Component Based Servicing\RebootPending' }
+        { SetFeature -Feature 'VirtualMachinePlatform' -State 'on' } | Should -Throw "*can't change VirtualMachinePlatform again until it restarts*Restart, then turn VirtualMachinePlatform on."
     }
 
-    It 'refuses to turn a feature off while turning it on waits for a restart' {
-        $script:state = 'Enable Pending'
-        { CanSetFeature -Feature 'VirtualMachinePlatform' -State 'off' } | Should -Throw '*restart*'
+    It "shows DISM's own error when no restart is waiting" {
+        $script:exit = 50
+        Mock Test-Path { $false } -ParameterFilter { $Path -like '*Component Based Servicing\RebootPending' }
+        { SetFeature -Feature 'VirtualMachinePlatform' -State 'on' } | Should -Throw "*DISM couldn't turn VirtualMachinePlatform on (exit 50)*"
     }
 
-    It 'allows the change otherwise' {
-        $script:state = 'Disabled'
-        CanSetFeature -Feature 'VirtualMachinePlatform' -State 'on' | Should -BeTrue
-        $script:state = 'Enable Pending'
-        CanSetFeature -Feature 'VirtualMachinePlatform' -State 'on' | Should -BeTrue
+    It 'takes "done, restart needed" as success' {
+        $script:exit = 3010
+        (SetFeature -Feature 'VirtualMachinePlatform' -State 'off').restartNeeded | Should -BeTrue
     }
 }

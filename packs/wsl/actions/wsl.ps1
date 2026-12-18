@@ -183,20 +183,15 @@ function Set-Feature {
     $output = (& dism.exe @dismArgs 2>&1 | Out-String).Trim()
     # 3010: done, a restart is needed.
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-        throw "DISM couldn't turn $Name $(if ($On) { 'on' } else { 'off' }) (exit $LASTEXITCODE): $output"
+        $to = if ($On) { 'on' } else { 'off' }
+        # 50, "The request is not supported": Windows can't add this change to feature changes still
+        # waiting for a restart, such as turning the same feature on and back off. The feature then
+        # reads as plain on or off, so only the failure shows it.
+        if ($LASTEXITCODE -eq 50 -and (Test-Path -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) {
+            throw "Windows can't change $Name again until it restarts: an earlier change to its features is waiting for the restart. Restart, then turn $Name $to."
+        }
+        throw "DISM couldn't turn $Name $to (exit $LASTEXITCODE): $output"
     }
-}
-
-# DISM can't reverse a change that's waiting for a restart (it fails with "The request is not supported").
-function CanSetFeature {
-    param([string] $Feature, [string] $State)
-    $info = (& dism.exe /Online /English /Get-FeatureInfo "/FeatureName:$Feature" 2>&1 | Out-String)
-    $pending = [regex]::Match($info, '(?m)^State : (Enable|Disable) Pending')
-    if ($pending.Success -and (($pending.Groups[1].Value -eq 'Enable') -ne ($State -eq 'on'))) {
-        $was = if ($pending.Groups[1].Value -eq 'Enable') { 'on' } else { 'off' }
-        throw "$Feature is still being turned $was, which finishes when Windows restarts. Restart, then turn it $State."
-    }
-    return $true
 }
 
 function SetFeature {
