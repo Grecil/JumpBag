@@ -10,7 +10,7 @@ In a terminal, `jumpbag snapshot` gives the same data for the PC. Each area also
 
 ## Tools
 
-All 43 tools are listed here. 39 of them only read. The network tools among them send test traffic, and nothing else. The other four handle an administrator session: `start_session`, `session_status`, `end_session` and `exec`. They follow the same rules as the CLI. You get one UAC prompt, a hazard needs your yes, and the journal records every command.
+All 43 tools are listed here. 39 of them only read. `diagnose_network`, `benchmark_network` and `get_checkup` send [test traffic](network.md#tools-and-commands), and `get_devices` searches Windows Update if you ask it to. The other four handle an administrator session: `start_session`, `session_status`, `end_session` and `exec`. They follow the same rules as the CLI. You get one UAC prompt, a hazard needs your yes, and the journal records every command.
 
 Every result has a `notes` list. It says what the tool couldn't read, and why.
 

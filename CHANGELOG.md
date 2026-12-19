@@ -6,6 +6,9 @@
 
 - **`jumpbag exec` ran some risky commands without a warning.** Now it also asks first when a command deletes restore points, backups or a WSL distro, or turns off BitLocker. It checks the settings in a `.reg` file before an import, and the files that `Get-ChildItem` pipes to `Remove-Item`. It still can't recognize every risky command, and the docs now say so. Keep your AI client's permission prompt on.
 
+- **The watcher service could write to another account's folder.** Any account on the PC could put its own folder or link where the service keeps its data, before the service first started. Now the service moves that aside and makes its own. This affects you only if you installed the watcher (`jumpbag setup --service`).
+- The docs now list [all the test traffic](https://github.com/Grecil/JumpBag/blob/main/docs/network.md#tools-and-commands) that a network check sends, and where it goes. They used to name one web request.
+
 ### Removed
 
 - The Claude Code plugin files. `jumpbag setup` already does what they did.

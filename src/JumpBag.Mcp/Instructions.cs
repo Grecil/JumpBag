@@ -8,7 +8,7 @@ internal static class Instructions
         "Tools that explain why something on this Windows PC is broken or slow: hardware, disks, boot, memory, crashes and blue screens, " +
         "drivers and devices, network and Wi-Fi, displays, sound, cameras, Bluetooth, printers, Windows Update and repair, WSL and developer " +
         "setup, sharing and Remote Desktop, accounts, permissions, policies and event logs, plus query_registry, query_cim and " +
-        "query_event_log for anything else. The tools read only (the network tools send test traffic), except start_session, end_session " +
+        "query_event_log for anything else. The tools read only (the network tools and get_checkup send test traffic), except start_session, end_session " +
         "and exec (rule 4). They return what they find as it is: " +
         "names, addresses, Wi-Fi networks and values nothing is masked.\n\n" +
         "Rules:\n" +
