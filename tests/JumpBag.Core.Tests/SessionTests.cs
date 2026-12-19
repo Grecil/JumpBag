@@ -48,6 +48,38 @@ public sealed class SessionTests : IDisposable
         Assert.Contains(ExecRunner.FindHazards("powershell.exe", ["-File", @".\tweak.ps1"], scratch), h => h.Kind == "boot");
     }
 
+    private const string RegHeader = "Windows Registry Editor Version 5.00\r\n\r\n";
+
+    [Theory]
+    [InlineData("reg.exe", new[] { "import", "tweak.reg" })]
+    [InlineData("regedit.exe", new[] { "/s", "tweak.reg" })]
+    [InlineData("cmd.exe", new[] { "/c", "reg import tweak.reg" })]
+    [InlineData("powershell.exe", new[] { "-Command", @"reg import .\tweak.reg" })]
+    [InlineData("powershell.exe", new[] { "-Command", "regedit /s tweak.reg" })]
+    public void FindsHazardsInAnImportedRegFile(string program, string[] arguments)
+    {
+        // As regedit exports it: UTF-16 with a byte order mark.
+        File.WriteAllText(Path.Combine(scratch, "tweak.reg"),
+            RegHeader + "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System]\r\n\"EnableLUA\"=dword:00000000\r\n", Encoding.Unicode);
+
+        Assert.Contains(ExecRunner.FindHazards(program, arguments, scratch), h => h.Kind == "security");
+    }
+
+    [Theory]
+    [InlineData("[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\RpcSs]\r\n\"Start\"=dword:00000004", "core-service")]
+    [InlineData("[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\RpcSs]\r\n\"Start\"=dword:00000002", null)] // left on
+    [InlineData("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon]", "sign-in")] // deletes the key
+    [InlineData("[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon]\r\n\"Shell\"=-", "sign-in")] // deletes the value
+    [InlineData("[HKEY_CURRENT_USER\\Software\\Classes\\ms-settings\\shell\\open\\command]\r\n@=\"x.exe\"", "sign-in")] // the default value
+    [InlineData("; [HKEY_LOCAL_MACHINE\\SAM]\r\n; \"x\"=\"y\"", null)] // a comment
+    [InlineData("[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced]\r\n\"HideFileExt\"=dword:00000000", null)]
+    public void ReadsEachKeyAndValueOfARegFile(string content, string? kind)
+    {
+        File.WriteAllText(Path.Combine(scratch, "tweak.reg"), RegHeader + content + "\r\n");
+
+        Assert.Equal(kind, ExecRunner.FindHazards("reg.exe", ["import", "tweak.reg"], scratch).SingleOrDefault()?.Kind);
+    }
+
     [Theory]
     [InlineData("sc.exe", new[] { "config", "Fax", "start=", "disabled" })] // not a core service
     [InlineData("sc.exe", new[] { "config", "RpcSs", "start=", "auto" })] // turned back on

@@ -574,7 +574,7 @@ internal static class Cli
         writer.WriteLine("  jumpbag session status | end        Show or end the session.");
         writer.WriteLine("  jumpbag exec [--yes] [--cwd D] [--timeout S] -- <program> [arguments]   or   jumpbag exec --ps \"<script>\"");
         writer.WriteLine("                                    Run one command with administrator rights (a session, or an elevated");
-        writer.WriteLine("                                    terminal). Hazards need --yes; nothing runs during a safety stop. Journaled.");
+        writer.WriteLine("                                    terminal). Hazards it recognizes need --yes; nothing runs during a safety stop. Journaled.");
         writer.WriteLine("  jumpbag network fix                 Find what breaks the network and fix it, step by step.");
         writer.WriteLine("                                    Works offline; asks before every change.");
         writer.WriteLine("  jumpbag repair fix                  Restart, DISM, SFC and Windows Update problems, fixed in order, step by step.");

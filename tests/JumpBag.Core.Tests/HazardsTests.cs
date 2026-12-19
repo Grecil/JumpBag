@@ -125,6 +125,33 @@ public class HazardsTests
         Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
 
     [Theory]
+    [InlineData("vssadmin delete shadows /for=D: /oldest", "recovery")]
+    [InlineData("wbadmin.exe delete backup -keepVersions:3", "recovery")]
+    [InlineData("Disable-ComputerRestore -Drive D:", "recovery")]
+    [InlineData("wsl.exe --unregister Ubuntu", "personal-data")]
+    [InlineData("manage-bde -off D:", "security")]
+    [InlineData("manage-bde.exe /off D:", "security")]
+    [InlineData("Disable-BitLocker -MountPoint D:", "security")]
+    public void LosingBackupsADistroOrEncryptionIsAHazard(string command, string kind) =>
+        Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
+
+    [Theory]
+    [InlineData("vssadmin list shadows")]
+    [InlineData("wbadmin get versions")]
+    [InlineData("wsl --list --verbose")]
+    [InlineData("wsl --terminate Ubuntu")]
+    [InlineData("manage-bde -status D:")]
+    [InlineData("Enable-ComputerRestore -Drive D:")]
+    public void ReadingOrKeepingThemIsNot(string command) => Assert.Empty(Hazards.Script(command));
+
+    // Undo can't bring these back, so the way back must say what can.
+    [Theory]
+    [InlineData("wsl --unregister Ubuntu", "wsl --export")]
+    [InlineData("manage-bde -off D:", "manage-bde -on")]
+    public void TheirWayBackIsReal(string command, string wayBack) =>
+        Assert.Contains(wayBack, Assert.Single(Hazards.Script(command)).WayBack, StringComparison.Ordinal);
+
+    [Theory]
     [InlineData("Get-Volume -DriveLetter D")]
     [InlineData("pnputil.exe /enum-drivers")]
     public void ReadingDisksAndDriversIsNot(string command) => Assert.Empty(Hazards.Script(command));

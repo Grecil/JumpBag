@@ -240,6 +240,14 @@ public sealed class DeleteHazardTests
     [InlineData("powershell.exe", new[] { "-Command", @"Remove-Item $env:TEMP\* -Include *.log" }, null)]
     [InlineData("powershell.exe", new[] { "-Command", @"Remove-Item $env:TEMP\foo -Recurse -Force -ErrorAction SilentlyContinue -ev oops" }, null)]
     [InlineData("powershell.exe", new[] { "-Command", @"Remove-Item -ErrorAction:Stop $env:USERPROFILE\Documents\old" }, "personal-data")]
+    // Remove-Item gets its paths from the pipeline: what Get-ChildItem or Get-Item lists is what's deleted.
+    [InlineData("powershell.exe", new[] { "-Command", @"Get-ChildItem $env:USERPROFILE\Documents -Recurse | Remove-Item -Recurse -Force" }, "personal-data")]
+    [InlineData("powershell.exe", new[] { "-Command", @"gci -Path C:\Windows\Logs -Filter *.log | Where-Object Length -gt 1MB | ri -Force" }, "system-files")]
+    [InlineData("powershell.exe", new[] { "-Command", @"dir $env:USERPROFILE\Documents | ForEach-Object { Remove-Item $_.FullName }" }, "personal-data")]
+    [InlineData("powershell.exe", new[] { "-Command", @"Get-ChildItem -Depth 2 $env:USERPROFILE\Documents *.txt | Remove-Item" }, "personal-data")]
+    [InlineData("powershell.exe", new[] { "-Command", @"Get-ChildItem $env:TEMP -Recurse | Remove-Item -Recurse -Force" }, null)]
+    [InlineData("powershell.exe", new[] { "-Command", @"Get-ChildItem $env:USERPROFILE\Documents | ForEach-Object { Remove-Item $env:TEMP\x }" }, null)] // deletes something else
+    [InlineData("powershell.exe", new[] { "-Command", @"Get-ChildItem $env:USERPROFILE\Documents | Measure-Object" }, null)] // only lists
     [InlineData("cmd.exe", new[] { "/c", @"rd /s /q %USERPROFILE%\Pictures" }, "personal-data")]
     [InlineData("cmd.exe", new[] { "/c", @"del /f /q %TEMP%\*.tmp" }, null)]
     public void ExecDeletionsAreLabeledTheSameWay(string program, string[] arguments, string? kind)

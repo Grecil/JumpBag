@@ -42,6 +42,8 @@ public static partial class Hazards
             "sfc /scannow and DISM /RestoreHealth (the repair.sfc and repair.dism-restorehealth actions) put back Windows' own files."),
         ["protected-key"] = ("Windows protects this key: with Administrators as its owner, Windows Update or a repair may fail to update it, and software running as administrator can change it.",
             "undo puts the key's saved owner and permissions back exactly, TrustedInstaller included. Undo once the change it was taken for is made."),
+        ["recovery"] = ("The restore points or backups are gone, so they can't put back this change or a later one.",
+            "none once it runs. Make a new restore point or backup afterwards."),
         ["test-marker"] = ("It marks this PC as disposable: jumpbag pack roundtrip and scenario run will then make and undo real changes here.",
             "undo removes the marker."),
         ["personal-data"] = ("These may be documents, photos, saves, projects or anything else that's yours.", DeleteWayBack),
@@ -323,8 +325,8 @@ public static partial class Hazards
 
     private const string RegistryWrite = @"(Set-ItemProperty|New-ItemProperty|reg(\.exe)?\s+add)\b.*";
 
-    /// <summary>An operation in a script that is a hazard, and the commands it is about.</summary>
-    public sealed record ScriptRule(string Kind, string What, Regex Pattern, IReadOnlyList<string> Commands);
+    /// <summary>An operation in a script that is a hazard, the commands it is about, and its way back when it isn't its kind's.</summary>
+    public sealed record ScriptRule(string Kind, string What, Regex Pattern, IReadOnlyList<string> Commands, string? WayBack = null);
 
     /// <summary>Script operations that are hazards, matched against each command rebuilt on one line.</summary>
     public static IReadOnlyList<ScriptRule> ScriptRules { get; } =
@@ -352,6 +354,13 @@ public static partial class Hazards
         new("disk", "Formatting a volume with format", new Regex(@"^format(\.com)?\s+[A-Za-z]:", Options), ["format"]),
         new("driver", "Removing a driver from the driver store",
             new Regex(@"^pnputil\b.*([/-]delete-driver\b|\s[/-]d(\s|$))|^Remove-WindowsDriver\b", Options), ["pnputil", "Remove-WindowsDriver"]),
+        new("recovery", "Deleting restore points, shadow copies or backups",
+            new Regex(@"^(vssadmin|wbadmin)\s+delete\b|^Disable-ComputerRestore\b", Options), ["vssadmin", "wbadmin", "Disable-ComputerRestore"]),
+        new("personal-data", "Deleting a WSL distro and every file in it", new Regex(@"^wsl\b.*\s--unregister\b", Options), ["wsl"],
+            "none once it runs, so export the distro first: wsl --export <distro> <file>.tar."),
+        new("security", "Turning off BitLocker, which decrypts the drive",
+            new Regex(@"^manage-bde\b.*\s[/-]off\b|^Disable-BitLocker\b", Options), ["manage-bde", "Disable-BitLocker"],
+            "turn it on again (manage-bde -on <drive> -recoverypassword), which encrypts the drive with a new recovery key."),
     ];
 
     [GeneratedRegex(@"^[A-Za-z]:\\(System Volume Information|\$Recycle\.Bin)(\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -369,7 +378,7 @@ public static partial class Hazards
         foreach (var rule in ScriptRules)
         {
             if (rule.Commands.Contains(name, StringComparer.OrdinalIgnoreCase) && rule.Pattern.IsMatch(commandLine))
-                yield return Make(rule.Kind, rule.What);
+                yield return rule.WayBack is { } wayBack ? Make(rule.Kind, rule.What) with { WayBack = wayBack } : Make(rule.Kind, rule.What);
         }
     }
 }

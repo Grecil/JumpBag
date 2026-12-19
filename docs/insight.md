@@ -39,7 +39,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `start_session` | Opens an administrator session. The user sees one UAC prompt, and JumpBag takes a checkpoint first. For clients without their own shell |
 | `session_status` | Whether a session is open, until when, and its checkpoint |
 | `end_session` | Ends the session early |
-| `exec` | Runs one program with the session's administrator rights, and returns its output and exit code. It refuses a hazard until the user agrees (`approved`). The journal records every command |
+| `exec` | Runs one program with the session's administrator rights, and returns its output and exit code. It refuses the hazards it recognizes until the user agrees (`approved`), but it [can't recognize them all](SAFETY.md#admin-rights). The journal records every command |
 
 **Repair, crashes and drivers** ([guide](repair-and-drivers.md))
 

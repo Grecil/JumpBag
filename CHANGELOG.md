@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`jumpbag exec` ran some risky commands without a warning.** Now it also asks first when a command deletes restore points, backups or a WSL distro, or turns off BitLocker. It checks the settings in a `.reg` file before an import, and the files that `Get-ChildItem` pipes to `Remove-Item`. It still can't recognize every risky command, and the docs now say so. Keep your AI client's permission prompt on.
+
+### Removed
+
+- The Claude Code plugin files. `jumpbag setup` already does what they did.
+
 ## 0.1.0-beta.2
 
 This version fixes 12 bugs in 0.1.0-beta.1. Nothing else changed, apart from clearer docs. If you have beta.1, please update.

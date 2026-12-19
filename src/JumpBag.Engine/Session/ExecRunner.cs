@@ -12,14 +12,15 @@ namespace JumpBag.Engine.Session;
 /// names its hazards and runs it only with the person's yes, streams its output, and journals it. Nothing here can
 /// undo a command: the session's checkpoint and jumpbag rollback do.
 /// </summary>
-public sealed class ExecRunner(Journal journal)
+public sealed partial class ExecRunner(Journal journal)
 {
     public const string ActionId = "exec";
 
     /// <summary>
     /// The command's hazards. PowerShell is parsed like a pack script; cmd is split at &amp;, &amp;&amp;, || and |, and each
     /// part is checked; sc, reg, takeown and icacls get the same service, registry and ownership checks actions do.
-    /// Relative paths are read from <paramref name="directory"/>, where the command will run.
+    /// Relative paths are read from <paramref name="directory"/>, where the command will run. This finds the common
+    /// hazards, not every one: a program can do anything, and a script can compute what it does while it runs.
     /// </summary>
     public static List<Hazard> FindHazards(string program, IReadOnlyList<string> arguments, string? directory = null)
     {
@@ -56,10 +57,18 @@ public sealed class ExecRunner(Journal journal)
                     found.Add(removed with { What = $"Deleting service {arguments[1]}: {removed.What}" });
                 break;
 
-            // reg add|delete|import|restore|load <key> [/v name] [/d data]
+            // reg add|delete|restore|copy <key> [/v name] [/d data]
             case "reg" when lower.Count >= 2 && lower[0] is "add" or "delete" or "restore" or "copy":
                 if (Hazards.Registry(arguments[1], After("/v"), After("/d")) is { } registry)
                     found.Add(registry);
+                break;
+
+            // reg import <file>; regedit [/s] <file>, but not regedit /e <file> [key], which exports
+            case "reg" when lower.Count >= 2 && lower[0] == "import":
+                found.AddRange(RegFile(arguments[1], directory));
+                break;
+            case "regedit" when !lower.Contains("/e"):
+                found.AddRange(arguments.Where(a => !a.StartsWith('/')).SelectMany(file => RegFile(file, directory)));
                 break;
 
             // takeown /f <path>; icacls <path> /grant|/setowner|/reset|/remove ...
@@ -81,6 +90,40 @@ public sealed class ExecRunner(Journal journal)
 
         return found;
     }
+
+    /// <summary>What importing a .reg file would do: each key it deletes, and each value it sets or deletes.</summary>
+    private static IEnumerable<Hazard> RegFile(string file, string? directory)
+    {
+        var path = Path.Combine(directory ?? Environment.CurrentDirectory, Expand(file));
+        if (!File.Exists(path))
+            yield break;
+
+        var key = "";
+        foreach (var line in File.ReadLines(path).Select(l => l.Trim()))
+        {
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                var deleted = line.StartsWith("[-", StringComparison.Ordinal);
+                key = line[(deleted ? 2 : 1)..^1];
+                if (deleted && Hazards.Registry(key, null) is { } removed)
+                    yield return removed;
+            }
+            else if (RegValue().Match(line) is { Success: true } value)
+            {
+                var name = value.Groups["name"].Value.Replace(@"\\", @"\", StringComparison.Ordinal);
+                if (Hazards.Registry(key, name, value.Groups["dword"] is { Success: true } dword ? "0x" + dword.Value : null) is { } written)
+                    yield return written;
+            }
+        }
+    }
+
+    /// <summary>A value's line in a .reg file: "name"=data or @=data, with the number of a dword.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex("""^(?:@|"(?<name>(?:[^"\\]|\\.)*)")\s*=\s*(?:dword:(?<dword>[0-9a-f]+))?""", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RegValue();
+
+    /// <summary>A path without its quotes, with $env:NAME and %NAME% expanded.</summary>
+    private static string Expand(string path) => Environment.ExpandEnvironmentVariables(System.Text.RegularExpressions.Regex.Replace(
+        path.Trim('"', '\''), @"\$env:(\w+)", m => Environment.GetEnvironmentVariable(m.Groups[1].Value) ?? m.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase));
 
     /// <summary>A cmd line split into its commands at &amp;, &amp;&amp;, || and |, each checked on its own.</summary>
     private static List<Hazard> Chained(string line, string? directory) =>
@@ -116,7 +159,7 @@ public sealed class ExecRunner(Journal journal)
     /// <summary>
     /// A PowerShell script's hazards, from its parse tree: the pack-script rules, then each command in it, wherever it
     /// is (after &amp;, in a pipeline or an if block), and never text inside comments or here-strings. Native commands
-    /// (sc, reg, takeown, icacls, cmd /c) get the checks they get when run directly; Set-Service gets the core-service one.
+    /// (sc, reg, regedit, takeown, icacls, cmd /c) get the checks they get when run directly; Set-Service gets the core-service one.
     /// </summary>
     private static List<Hazard> ScriptText(string script, string? directory)
     {
@@ -133,10 +176,10 @@ public sealed class ExecRunner(Journal journal)
             var arguments = command.CommandElements.Skip(1).SelectMany(Texts).ToList();
             found.AddRange(name switch
             {
-                "sc" or "reg" or "takeown" or "icacls" => Command(name, arguments, directory),
+                "sc" or "reg" or "regedit" or "takeown" or "icacls" => Command(name, arguments, directory),
                 "cmd" => CmdScript(arguments) is { } line ? Chained(line, directory) : [],
                 "set-service" => SetService(arguments),
-                "remove-item" or "rm" or "ri" or "del" or "erase" or "rd" or "rmdir" => Deletions(RemoveItemPaths(arguments), directory),
+                "remove-item" or "rm" or "ri" or "del" or "erase" or "rd" or "rmdir" => Deletions(DeletedPaths(command, arguments), directory),
                 _ => [],
             });
         }
@@ -178,8 +221,7 @@ public sealed class ExecRunner(Journal journal)
         var kinds = new JumpBag.Core.Insight.FolderKinds();
         foreach (var raw in paths.SelectMany(p => p.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
         {
-            var path = System.Text.RegularExpressions.Regex.Replace(raw.Trim('"', '\''), @"\$env:(\w+)", m => Environment.GetEnvironmentVariable(m.Groups[1].Value) ?? m.Value, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            path = Environment.ExpandEnvironmentVariables(path); // cmd's %NAME%, before it's taken for a relative path
+            var path = Expand(raw); // before it's taken for a relative path
             if (path.Length == 0 || path.Contains('$'))
                 continue;
             if (Hazards.Delete(Path.IsPathFullyQualified(path) ? path : Path.Combine(directory ?? Environment.CurrentDirectory, path), kinds) is { } hazard)
@@ -194,9 +236,34 @@ public sealed class ExecRunner(Journal journal)
         "-erroraction", "-ea", "-warningaction", "-wa", "-informationaction", "-infa", "-progressaction", "-proga",
         "-errorvariable", "-ev", "-warningvariable", "-wv", "-informationvariable", "-iv", "-outvariable", "-ov",
         "-pipelinevariable", "-pv", "-outbuffer", "-ob",
+        "-depth", "-attributes", // Get-ChildItem's
     };
 
-    /// <summary>Remove-Item's paths: its values, without the values of parameters that aren't paths.</summary>
+    /// <summary>
+    /// What a Remove-Item deletes: its own paths, or, when they come from the pipeline (Get-ChildItem X | Remove-Item,
+    /// or ... | ForEach-Object { Remove-Item $_ }), the ones that the Get-ChildItem or Get-Item starting it lists.
+    /// </summary>
+    private static IEnumerable<string> DeletedPaths(System.Management.Automation.Language.CommandAst command, IReadOnlyList<string> arguments)
+    {
+        var own = RemoveItemPaths(arguments).ToList();
+        if (own.Count > 0 && !own.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p, @"\$(_|PSItem)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+            return own;
+
+        // The nearest pipeline that feeds it: $_ is that one's, not an outer one's.
+        for (System.Management.Automation.Language.Ast? node = command; node is not null; node = node.Parent)
+        {
+            if (node is not System.Management.Automation.Language.PipelineAst { PipelineElements.Count: > 1 } pipeline || pipeline.PipelineElements[0] == command)
+                continue;
+            return pipeline.PipelineElements[0] is System.Management.Automation.Language.CommandAst list
+                && list.GetCommandName()?.ToLowerInvariant() is "get-childitem" or "gci" or "dir" or "ls" or "get-item" or "gi"
+                    ? RemoveItemPaths(list.CommandElements.Skip(1).SelectMany(Texts).ToList()).DefaultIfEmpty(".").Take(1) // the second is its filter
+                    : [];
+        }
+
+        return [];
+    }
+
+    /// <summary>Remove-Item's (or Get-ChildItem's) paths: its values, without the values of parameters that aren't paths.</summary>
     private static IEnumerable<string> RemoveItemPaths(IReadOnlyList<string> arguments)
     {
         for (var i = 0; i < arguments.Count; i++)
