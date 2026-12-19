@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.2
+
+This version fixes 12 bugs in 0.1.0-beta.1. Nothing else changed, apart from clearer docs. If you have beta.1, please update.
+
+**To install or update:** download the zip for your PC, unzip it, and run `.\jumpbag.exe setup` from a normal terminal. Setup keeps your settings, the list of changes and their undo. The [README](https://github.com/Grecil/JumpBag#install) has the details.
 
 ### Fixed
 
@@ -16,6 +20,26 @@
 - `jumpbag boot status` said that a boot change "was kept" even after you undid it. Now it says only that nothing is waiting, and that the trial's copy of the boot entry goes at the next start.
 - If you answered No to "Keep these display settings?", JumpBag reported a check that "still failed 15 s after the change". Now it says that the change wasn't kept.
 - `SHA256SUMS.txt` has Unix line endings, so `sha256sum -c` can check the downloads.
+
+### Before you install
+
+- **Your AI provider sees what the tools read.** Nothing is masked. It can include user names, Wi-Fi names, and secrets stored in environment variables or the registry. JumpBag itself has no telemetry.
+- **The programs aren't code-signed yet.** SmartScreen or your antivirus may warn you. With Smart App Control on, Windows won't start them. Some versions of Windows can't turn Smart App Control on again without a reinstall.
+- **Undo has limits.** It can't bring back a wiped disk, or deleted data that has no copy. See the [accepted risks](https://github.com/Grecil/JumpBag/blob/main/docs/SAFETY.md#accepted-risks).
+- **Keep your AI client's permission prompt on** for `jumpbag exec`, `jumpbag run` and `jumpbag rollback`. That's where you approve changes.
+
+### Known issues
+
+- **The ARM64 version is untested.** It hasn't run on an ARM PC yet. If you try it, tell us how it went.
+- **You may see more than one UAC prompt.** An admin session belongs to the agent process that opened it. Some apps restart that process between messages, which ends the session early. We saw this in T3 Code.
+- **Rollback can't restore every Defender setting.** Windows refuses some, and rollback names them. To set one yourself, use `Set-MpPreference` in an admin terminal.
+- **`get_repair_status` can miss failed updates.** It reads only one of the two logs where Windows records them.
+- **`get_activity` counts JumpBag's own work.** Right after a checkup, the processor looks busier than it is.
+- **JumpBag doesn't tell you about new versions.**
+
+### Tell us how it went
+
+Paste the [tester prompt](https://github.com/Grecil/JumpBag/blob/main/docs/tester-report.md) into your agent at the end of a session. Criticism helps most.
 
 ## 0.1.0-beta.1
 
