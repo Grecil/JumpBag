@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in JumpBag is wrong, broken or misleading
+title: "Bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Anyone can read this issue. Take out names, email addresses, Wi-Fi names and serial numbers before you post output, because JumpBag doesn't mask them.
+
+        Found a security hole? Don't post it here. The [security policy](https://github.com/Grecil/JumpBag/blob/main/SECURITY.md) says how to report it in private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you or your agent do, what did JumpBag do, and what should it have done? Paste the exact message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      description: The commands, the tool calls or the prompt, in order.
+  - type: input
+    id: version
+    attributes:
+      label: JumpBag version
+      description: Run `jumpbag version`.
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: AI client and model
+      placeholder: Claude Code, Opus 5.5
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Run `winver`. Say if it's an ARM PC or a virtual machine.
+      placeholder: Windows 11 Pro 25H2, build 26200.1234
+    validations:
+      required: true
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal entry
+      description: If it was about a change, paste its line from `jumpbag journal`.
+      render: text
+  - type: textarea
+    id: snapshot
+    attributes:
+      label: Snapshot (optional)
+      description: |
+        Run `jumpbag snapshot --redact --out snapshot.json` and drag the file here. It describes your PC, and masks names, emails, serial numbers, network names and addresses. Read it before you post it.

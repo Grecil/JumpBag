@@ -14,7 +14,7 @@ A report from a real session shows us what's missing, what's wrong and what's us
 Then send it in one of these ways:
 
 - Email it to grecilunadkat@gmail.com, as an attachment or in the message.
-- Open a [GitHub issue](https://github.com/Grecil/JumpBag/issues/new?title=Tester%20report%3A%20) with the report as its text. Anyone can read it there once the repository is public.
+- Open a [GitHub issue](https://github.com/Grecil/JumpBag/issues/new?title=Tester%20report%3A%20) with the report as its text. Anyone can read it there.
 - Message [@grecil_](https://x.com/grecil_) on X.
 
 ## The prompt
