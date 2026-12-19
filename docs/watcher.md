@@ -60,7 +60,7 @@ A rule never changes anything. You or the agent decide what to do about a findin
 - `Watcher` loads the rules and reads the last 30 days of logs, from where it stopped last time. Then it subscribes to each rule's events with `EventLogWatcher`.
 - `WatchStore` keeps its data in `%ProgramData%\JumpBag\watcher`. It holds matched events for 35 days, the last 200 findings, and a bookmark for each log. For an event, it keeps the named data fields and the first line of the message.
 - The `JumpBag` service (`JumpBag.Service`) runs the watcher as LocalSystem, with a delayed start and below-normal priority.
-- Setup puts the service and the packs in `%ProgramFiles%\JumpBag`, where only administrators can write. The service secures the findings folder, so that only SYSTEM and administrators can change it.
+- Setup puts the service and the packs in `%ProgramFiles%\JumpBag`, where only administrators can write. The service secures the findings folder and `%ProgramData%\JumpBag` above it, so that only SYSTEM and administrators can change them. If another account put its own folder or link there first, the service moves that aside and makes a new one.
 - If you run `jumpbag setup` later without `--service`, it leaves the service as it is. It tells you if the service runs another version.
 - `jumpbag setup --remove`, from an elevated terminal, removes the service with everything else.
 
