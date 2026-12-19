@@ -146,7 +146,7 @@ public static class InstallLayout
 
     /// <summary>
     /// The file that marks a skill folder as JumpBag's. It ships inside skill/jumpbag, so every copy of the skill
-    /// (setup, install.ps1, the plugin) has it, and a folder of someone else's never does.
+    /// (setup, install.ps1) has it, and a folder of someone else's never does.
     /// </summary>
     public const string SkillMarker = ".jumpbag-skill";
 
