@@ -1,8 +1,6 @@
 # Checkpoints, diff and rollback
 
-JumpBag's actions undo themselves. Everything else doesn't: the agent's own shell commands, a debloat script, a `.reg` file, an installer. A checkpoint is the net for those.
-
-For running a tweak or debloat tool (WinUtil, Win11Debloat, Sophia Script and others) under a checkpoint, and what each one leaves that rollback can't put back, see the skill's [tweak tools playbook](../skill/jumpbag/playbooks/tweak-tools.md).
+You can undo JumpBag's own actions. Other changes have no undo: the agent's own shell commands, a debloat script, a `.reg` file, an installer. For those, take a checkpoint first.
 
 ```powershell
 jumpbag checkpoint before-debloat      # save the state, about 15 seconds
@@ -12,48 +10,89 @@ jumpbag rollback                       # what rollback would do; changes nothing
 jumpbag rollback --yes                 # put it back
 ```
 
-`jumpbag capture <target>` is a checkpoint of single items, taken before one change by hand: a registry key (`HKLM\...`), `service:<name>`, `task:<path>`, or a file or folder.
+To save one item before you change it by hand, use `jumpbag capture <target>`. The target is a registry key (`HKLM\...`), `service:<name>`, `task:<path>`, or a file or folder.
+
+Before you run a tweak tool such as WinUtil, Win11Debloat or Sophia Script, read the [tweak tools playbook](../skill/jumpbag/playbooks/tweak-tools.md). It says what each tool leaves that rollback can't put back.
 
 ## What a checkpoint saves
 
-| Area | What | Put back with |
+| Area | What it saves | How rollback puts it back |
 | --- | --- | --- |
-| `registry` | The keys where tweaks live: Explorer, privacy and content delivery, policies (HKCU and HKLM), `HKCU\Software\Classes`, Control Panel, the environment, Run keys, Winlogon, IFEO, multimedia, Windows Search, Defender settings, sound schemes, the default terminal, per-app GPU preference, speech and typing privacy, Windows Update and System Restore settings, offline maps, recommended troubleshooting, the .cab and .msi context menus, and all of `HKLM\SYSTEM\CurrentControlSet\Control` and `\Services`. Add more with `--registry <key>`. | Registry writes. Service start types go through `sc config`, so they apply now. The firewall policy is exported and imported with `netsh advfirewall` (elevated). Environment changes are broadcast to running programs. |
-| `power` | Every power plan, which one is active, and each setting's effective value plugged in and on battery (read through Windows' power API, since a plan stores only what was overridden); each plan is exported too | `powercfg`: settings, the active plan, a deleted plan imported again, a new plan deleted |
-| `tasks` | Every scheduled task: on or off, and its definition | `schtasks`: turned back on or off, re-created from the saved XML, or deleted |
-| `files` | The hosts file, `.wslconfig`, both Startup folders, and local Group Policy (`System32\GroupPolicy`: tools that write its `Registry.pol` files would otherwise have Windows re-apply their policies at the next refresh, after rollback); more with `--file <path>` | The saved copy is written back; a file added since is moved to the checkpoint's `set-aside` folder, never deleted |
-| `boot` | The boot configuration (BCD), elevated only | `bcdedit /import`: a boot hazard. Unlike the boot actions' changes, it isn't tried once and BitLocker isn't suspended for it, so have the BitLocker recovery key at hand first |
-| `features` | Optional Windows features, on or off, elevated only | DISM; applies after a restart |
-| `apps` | Installed programs, your Store apps, and the Store apps installed for all users | A Store app is registered again while its files are still on disk. Nothing else is reinstalled, and nothing installed since is uninstalled. |
+| `registry` | The keys where tweaks live, listed below. Add more with `--registry <key>` | It writes the values. Service start types go through `sc config`, so they apply now. The firewall policy goes through `netsh advfirewall` (elevated). Running programs hear about environment changes |
+| `power` | Every power plan, which one is active, and each setting's value plugged in and on battery. It reads them through Windows' power API, because a plan stores only what someone changed. It exports each plan too | `powercfg` sets the settings and the active plan, imports a deleted plan, and deletes a new one |
+| `tasks` | Every scheduled task: whether it's on, and its definition | `schtasks` turns it on or off, creates it again from the saved XML, or deletes it |
+| `files` | The hosts file, `.wslconfig`, both Startup folders and local Group Policy (`System32\GroupPolicy`). Add more with `--file <path>` | It writes the saved copy back. A file added since moves to the checkpoint's `set-aside` folder. Rollback never deletes it |
+| `boot` | The boot configuration (BCD), elevated only | `bcdedit /import`, which is a boot hazard. Unlike the boot actions, it isn't tried once, and BitLocker isn't suspended. Have the BitLocker recovery key at hand first |
+| `features` | Optional Windows features, on or off, elevated only | DISM. It applies after a restart |
+| `apps` | Installed programs, your Store apps, and the Store apps installed for everyone | It registers a Store app again if its files are still on disk. It reinstalls nothing else, and uninstalls nothing |
 | `defender` | Microsoft Defender's exclusions, elevated only | `Add-MpPreference` and `Remove-MpPreference` |
 
-A checkpoint is about 5 MB. The newest 20 full checkpoints are kept, and separately the newest 20 captures and before-rollback ones. They live in `%LOCALAPPDATA%\JumpBag\checkpoints`, or wherever `JUMPBAG_CHECKPOINTS` points. Run elevated to save the areas that need administrator rights.
+The `registry` area covers:
+
+- **Windows settings:** Explorer, Control Panel, Windows Search and the default terminal
+- **Sound and graphics:** sound schemes, multimedia, and the GPU choice for each app
+- **Smaller ones:** offline maps, the .cab and .msi context menus, and recommended troubleshooting
+- **Privacy:** privacy and content delivery, speech and typing
+- **Policies:** in HKCU and HKLM
+- **Startup and sign-in:** Run keys, Winlogon, Image File Execution Options
+- **System:** the environment, Defender settings, Windows Update and System Restore settings, `HKCU\Software\Classes`, and all of `HKLM\SYSTEM\CurrentControlSet\Control` and `\Services`
+
+Group Policy files are there for a reason. Some tools write `Registry.pol` files. If those stayed, Windows would apply their policies again after a rollback.
+
+A checkpoint takes about 5 MB. JumpBag keeps the newest 20 full checkpoints, and separately the newest 20 captures and before-rollback ones. They're in `%LOCALAPPDATA%\JumpBag\checkpoints`, or in the folder that `JUMPBAG_CHECKPOINTS` names. To save the areas that need administrator rights, run it elevated.
 
 ## Diff
 
-`jumpbag diff [checkpoint] [--area a,b] [--json]` compares the saved state with now, read fresh. Registry changes are grouped as `services`, `firewall`, `power`, `environment`, `startup`, `policies`, `network`, `drivers` and `registry`. Service start types and firewall rules are shown by name. When a JumpBag action since the checkpoint changed a registry value or a service, diff names it (`[by <entry> <action>]`). Other changes aren't attributed yet, whoever made them.
+`jumpbag diff [checkpoint] [--area a,b] [--json]` compares the saved state with the state now.
 
-Windows changes some things by itself: recent files, usage counters, DHCP leases, device lists, Windows Update, Defender and System Restore bookkeeping, search indexing, a few of Windows' own scheduled tasks it turns on and off. Those are left out, so a diff shows what someone changed. If you see noise that isn't yours, it's a bug: report the key.
+It sorts registry changes into `services`, `firewall`, `power`, `environment`, `startup`, `policies`, `network`, `drivers` and `registry`. It shows service start types and firewall rules by name. If a JumpBag action changed a registry value or a service, diff names it (`[by <entry> <action>]`). It can't yet say who made the other changes.
 
-Secure Boot update requests (`SecureBoot\AvailableUpdates`) are bits Windows clears once each update is in the firmware. A request completed since isn't a change. A request made since shows in diff, but Windows makes these requests itself too, so rollback never changes them: it lists them under "not put back".
+### What diff leaves out
 
-Windows also sets up Store apps by itself: in a new account's first minutes, and after Store updates, it registers the apps installed for all users for you, with their file types, protocols, background tasks and firewall rules. Those aren't listed (diff says how many apps it set up), and rollback leaves them alone rather than strip a working app. A Store app removed for all users is listed, though rollback can't reinstall it. If Windows made firewall rules for Store apps since the checkpoint, rollback writes the saved firewall rules to the registry instead of importing the saved policy, which would drop the new ones, so they apply after a restart.
+Windows changes some things by itself, and diff doesn't show those. They include recent files, usage counters, DHCP leases, device lists and search indexing. They also include the records of Windows Update, Defender and System Restore, and a few scheduled tasks that Windows turns on and off. If you see a change that nobody made, that's a bug. Please report the key.
+
+Two things need more explanation:
+
+- **Secure Boot updates** (`SecureBoot\AvailableUpdates`). Windows clears each bit once that update is in the firmware, so a finished request isn't a change. A new request shows in diff. But Windows makes these requests too, so rollback never changes them, and lists them under "not put back".
+- **Store apps that Windows sets up.** In a new account's first minutes, and after Store updates, Windows registers apps for you, with their file types, background tasks and firewall rules. Diff only says how many. Rollback leaves them alone, because taking them back would break a working app.
+  - If a Store app was removed for everyone, diff lists it, but rollback can't reinstall it.
+  - If Windows made firewall rules for Store apps since the checkpoint, importing the old policy would drop them. So rollback writes the saved rules to the registry instead, and they apply after a restart.
 
 ## Rollback
 
-- Without `--yes` it shows what it would put back, with any hazard (putting back a disabled core service, a boot configuration), and what it can't.
-- It saves the current state first, as a `before-rollback` checkpoint, so `jumpbag rollback <that id>` undoes the rollback.
-- A file added since is moved into the checkpoint's `set-aside` folder, never deleted, and a checkpoint holding set-aside files is never pruned. A file that was too big or locked to copy at checkpoint time is listed without its content: rollback leaves it alone.
-- A partial rollback is journaled as failed and lists what's left, but sets no safety stop: the state is known, and the stop would block the next rollback, which is the way out. An interrupted rollback can be finished by running it again, or undone by rolling back to its before-rollback checkpoint; any other interrupted change blocks rollback as it blocks every change.
-- Afterwards it compares everything again, and reports whatever still differs.
-- It's journaled. A full rollback marks as undone only the JumpBag actions since the checkpoint whose saved state the checkpoint covers, so a later `jumpbag undo` doesn't write stale state; others stay undoable.
-- `--area` limits it to some areas. Changes that need administrator rights need an elevated terminal, and the rollback is refused up front without one.
-- Like every change, it's refused while a safety stop is active. An elevated rollback refuses checkpoints another account could change, as `jumpbag run` does. It also refuses a checkpoint from another account or another PC.
+- **It shows you first.** Without `--yes`, it only shows what it would put back, any hazard, and what it can't put back.
+- **You can undo it.** It saves the current state first, as a `before-rollback` checkpoint. `jumpbag rollback <that id>` takes you back.
+- **It never deletes a file.** A file added since moves to the checkpoint's `set-aside` folder. JumpBag never removes a checkpoint that holds such files. If a file was too big or locked when you took the checkpoint, rollback leaves it alone.
+- **It checks itself.** Afterwards it compares everything again and reports what still differs.
+- **It can finish in part.** The journal then shows it as failed and lists what's left, but there's no safety stop. A stop would block the next rollback, which is the way out.
+- **You can repeat it.** If a rollback was interrupted, run it again, or roll back to its before-rollback checkpoint. Any other interrupted change blocks rollback, as it blocks every change.
+- **It updates the journal.** A full rollback marks JumpBag's actions since the checkpoint as undone, if the checkpoint covers what they saved. Then `jumpbag undo` won't write old state over it. You can still undo the others.
 
-**What it can't put back:** programs uninstalled since (reinstall them), deleted files that weren't in a saved folder, data that left the PC, firmware, and anything outside the saved areas. A key owned by TrustedInstaller may refuse the write; diff then still lists it.
+`--area` limits a rollback to some areas. If a change needs administrator rights and you don't have them, rollback refuses before it starts. It also refuses:
+
+- during a safety stop, like every change
+- a checkpoint from another account or another PC
+- when it runs elevated, a checkpoint that another account could change
+
+**What it can't put back:**
+
+- programs you uninstalled, which you have to install again
+- deleted files that weren't saved
+- data that left the PC, and firmware
+- anything outside the saved areas
+
+A key that TrustedInstaller owns may refuse the write. In that case diff still lists it.
 
 ## Tested
 
-`tests\sandbox\Invoke-RoundTrips.ps1 -TimeMachine` runs [time-machine.ps1](../tests/sandbox/time-machine.ps1) in Windows Sandbox. It takes a checkpoint, then makes 50 debloat-style changes outside JumpBag: registry tweaks and policies, services, scheduled tasks (turned off, deleted and added), the hosts file, `.wslconfig`, a startup file, environment variables, a power setting (with powercfg), a firewall rule, a Defender exclusion and the boot menu timeout. It then checks that diff lists every one, that rollback puts every one back (each read again with Windows' own tools), and that a second diff finds nothing left. It passes when at least 40 apply and all of those are listed and put back.
+`tests\sandbox\Invoke-RoundTrips.ps1 -TimeMachine` runs [time-machine.ps1](../tests/sandbox/time-machine.ps1) in Windows Sandbox. It takes a checkpoint and makes 50 changes outside JumpBag, like those of a debloat script:
 
-The Sandbox has no Defender, no boot store it lets you export, no DISM feature list and a few settings already set, so 44 of the 50 apply there. For the boot, features and Defender areas, saving and comparing have been checked on a real PC, and the boot listing's parsing is unit-tested. Putting them back hasn't been run end to end yet.
+- registry tweaks, policies and environment variables
+- services, a power setting, a firewall rule and a Defender exclusion
+- scheduled tasks that are turned off, deleted and added
+- the hosts file, `.wslconfig` and a startup file
+- the boot menu's timeout
+
+Then it checks three things. Diff must list every change. Rollback must put each one back, as Windows' own tools read it. A second diff must find nothing. The test passes when at least 40 changes apply, and all of those are listed and put back.
+
+Only 44 of the 50 apply in Windows Sandbox. It has no Defender, no boot store to export and no DISM feature list, and it already has some of the settings. For the boot, features and Defender areas, we checked saving and comparing on a real PC. Putting those areas back hasn't had a full test yet.

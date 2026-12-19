@@ -4,30 +4,32 @@
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `get_displays` | `jumpbag displays` | Active displays (QueryDisplayConfig and EnumDisplaySettings): name, connection, resolution and native resolution, refresh rate and the rates available at this resolution, scaling, HDR support and state |
-| `get_audio_devices` | `jumpbag audio` | Playback and recording endpoints (MMDevice API) with state, the default device for apps, and the default for calls |
-| `get_camera` | `jumpbag camera` | Each camera and its state, the camera privacy switches, a policy that turns cameras off, and which apps are using the camera now |
+| `get_displays` | `jumpbag displays` | Each display's name, connection, resolution and native resolution, refresh rate, the rates it can use at this resolution, scaling, and HDR support |
+| `get_audio_devices` | `jumpbag audio` | Playback and recording devices and their state, the default for apps, and the default for calls |
+| `get_camera` | `jumpbag camera` | Each camera and its state, the camera privacy switches, a policy that turns cameras off, and the apps that use the camera now |
 | `get_bluetooth` | `jumpbag bluetooth` | The adapter and driver, whether Bluetooth is on or blocked, airplane mode, the support service, and paired devices with their connection and battery |
-| `get_printers` | `jumpbag printers` | Printers with status, the default and whether Windows manages it, queued and stuck jobs with each document and owner, the spooler |
+| `get_printers` | `jumpbag printers` | Printers and their status, the default and whether Windows manages it, waiting and stuck jobs with each document and owner, and the spooler |
 
 ## Changes
 
 | Action | Tier | How | Safety |
 | --- | --- | --- | --- |
-| `display.refresh-rate.set` | Auto + undo | `set_display`: ChangeDisplaySettingsEx, tested first with CDS_TEST, only with rates the display reports | `display_confirmed`: "Keep these display settings?"; without a Yes in 15 s it's reverted |
-| `display.hdr.set` | Auto + undo | `set_display`: DisplayConfigSetDeviceInfo (advanced colour state) | `display_confirmed` |
-| `audio.default.set` | Auto + undo | `set_audio_default`: IPolicyConfig, as Sound settings does | Both defaults saved by device id |
-| `printers.default.set` | Auto + undo | Win32_Printer SetDefaultPrinter, and LegacyDefaultPrinterMode = 1 so it sticks | Previous default and setting saved |
-| `printers.queue.clear` | Confirm, irreversible | Remove-PrintJob, restarting the spooler for jobs stuck deleting | Spool files under System32 are never deleted directly |
+| `display.refresh-rate.set` | Auto + undo | `ChangeDisplaySettingsEx`. It accepts only rates that the display reports, and tests them first (`CDS_TEST`) | It asks "Keep these display settings?" and reverts after 15 seconds without a Yes |
+| `display.hdr.set` | Auto + undo | `DisplayConfigSetDeviceInfo` | The same question |
+| `audio.default.set` | Auto + undo | `IPolicyConfig`, as Sound settings does | It saves both defaults by device id |
+| `printers.default.set` | Auto + undo | `SetDefaultPrinter`, and `LegacyDefaultPrinterMode` = 1 so that Windows keeps it | It saves the old default and setting |
+| `printers.queue.clear` | Confirm, no undo | `Remove-PrintJob`. It restarts the spooler for jobs that are stuck while deleting | It never deletes spool files in System32 directly |
 
-`set_display` and `set_audio_default` are declarative blocks like `set_registry`: the core captures, applies, verifies and restores, so no pack script is involved.
+The display and audio actions have no scripts. Their manifests use `set_display` and `set_audio_default`, which work like `set_registry`. The core saves, applies, checks and restores the setting.
 
 ### Why a person confirms display changes
 
-A display fed a mode it can't show goes black while Windows still counts it as attached, so no automatic check can tell. `display_confirmed` asks the person in front of it, the way Windows' own display settings do: only "Yes" keeps the change; "No", no answer, or no desktop to show the question on, reverts it. A "No" is final: the engine doesn't ask again (`CheckResult.Definite`). Display changes must use this check; the validator refuses others.
+If a display can't show a mode, it goes black, but Windows still counts it as attached. No automatic check can tell. So `display_confirmed` asks the person at the PC, as Windows' own display settings do.
+
+Only Yes keeps the change. No, no answer, or no desktop to show the question on reverts it. A No is final, and the engine doesn't ask again. The question stays on top but doesn't take the keyboard, so typing in another window can't answer it.
+
+Every `set_display` action must use this check. The validator refuses any other.
 
 ## Testing
 
-The confirmation prompt stays on top without taking keyboard focus, so typing elsewhere can't answer it.
-
-Unit tests cover the findings, the validation rules for both blocks, and that a definite failure is checked once. Tests also read the machine's real displays, audio devices and printers, and check that unsupported refresh rates and unknown devices are refused before anything changes.
+Unit tests cover the findings, the validation rules for both blocks, and that a No is asked only once. Tests also read the real displays, audio devices and printers of the PC. They check that JumpBag refuses an unsupported refresh rate or an unknown device before anything changes.

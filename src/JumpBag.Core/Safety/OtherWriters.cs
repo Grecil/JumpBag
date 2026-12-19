@@ -5,7 +5,7 @@ namespace JumpBag.Core.Safety;
 
 /// <summary>
 /// Whether another account could change a file or folder an elevated run uses. Programs running as you can
-/// already do what you can (accepted risk 5 in docs/SAFETY.md), so you, Administrators, SYSTEM and
+/// already do what you can (accepted risk 6 in docs/SAFETY.md), so you, Administrators, SYSTEM and
 /// TrustedInstaller are trusted. Any other account that can change JumpBag's program, packs or journal would get
 /// administrator rights the moment you run it elevated, and SYSTEM rights through the dead-man's switch task.
 /// </summary>

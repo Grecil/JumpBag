@@ -1,36 +1,36 @@
 # Broken-PC scenarios
 
-The round trips prove undo works. The scenarios prove the diagnosis works: each one plants a real fault in a throwaway Windows, then checks that the read-only tool a person's question leads to names the cause, and the action that fixes it.
+Round trips test that undo works. Scenarios test that the diagnosis works. Each one plants a real fault in a throwaway Windows. Then it checks that the right tool names the cause, and the action that fixes it.
 
 ## The scenario file
 
-`tests/scenarios/scenarios.yaml` lists the scenarios. Each has:
+The scenarios are in `tests/scenarios/scenarios.yaml`. Each one has these fields:
 
 | Field | What it is |
 | --- | --- |
-| `question` | What the person would ask, in their words |
-| `plant` | PowerShell that creates the fault, run as an administrator |
-| `cleanup` | PowerShell that removes it, so the next scenario starts clean |
-| `check` | The `jumpbag` command whose JSON should explain it (the same data the MCP tool returns) |
-| `expect.finding` | A regular expression one finding must match |
-| `expect.action` | The action id (or id prefix) that finding, or one of the network diagnosis's fixes, must name; left out when no action applies and the explanation is the answer |
+| `question` | What a person would ask, in their words |
+| `plant` | PowerShell that creates the fault. It runs as an administrator |
+| `cleanup` | PowerShell that removes the fault, so the next scenario starts clean |
+| `check` | The `jumpbag` command whose JSON should explain the fault. The MCP tool returns the same data |
+| `expect.finding` | A regular expression that one finding must match |
+| `expect.action` | The action id, or the start of one, that the finding or a network fix must name. Leave it out when no action applies and the explanation is the answer |
 
 ## Running them
 
-`jumpbag scenario run <file> [--only <id>] [--out <file>]` runs them. It changes Windows for real, so it refuses to run anywhere but a disposable virtual machine, with the same check as the round trips. In Windows Sandbox:
+The command is `jumpbag scenario run <file> [--only <id>] [--out <file>]`. It changes Windows for real, so it runs only on a disposable virtual machine. It uses the same check as the round trips. In Windows Sandbox:
 
 ```powershell
 ./tests/sandbox/Invoke-RoundTrips.ps1 -Scenarios -DisableAppControlInSandbox
 ```
 
-A scenario passes only when a finding matches and names the fix. "Found the cause but no fix" counts as a failure: a finding that explains the problem but leaves the model to improvise the fix is the gap this suite exists to find.
+A scenario passes only when a finding matches and names the fix. If the tool finds the cause but not the fix, the scenario fails. In that case the model would have to make up a fix, and finding those gaps is the point.
 
-A unit test keeps the file honest: every scenario has a plant, a cleanup and a valid pattern, and every expected action exists in the packs.
+A unit test checks the file itself. Every scenario needs a plant, a cleanup and a valid pattern, and every expected action must exist in the packs.
 
 ## Through the checkup
 
-`--checkup` (`Invoke-RoundTrips.ps1 -Scenarios -Checkup`) checks each fault against `jumpbag checkup` instead of the area's own tool, and ranks the expected finding among the findings the clean machine didn't already have (a baseline checkup runs first).
+With `--checkup` (`Invoke-RoundTrips.ps1 -Scenarios -Checkup`), each fault is checked against `jumpbag checkup` instead of the area's own tool. A first checkup runs on the clean PC. The expected finding is then ranked among the findings that the clean PC didn't have.
 
 ## Adding a scenario
 
-Pick a fault people actually hit that can be planted and removed without a restart. Write the expectation from what a good answer must contain, not from what the tool happens to say today; if it fails, that's the finding.
+Pick a fault that people really have, and that you can plant and remove without a restart. Write down what a good answer must contain, not what the tool says today. If the scenario fails, you found something to fix.

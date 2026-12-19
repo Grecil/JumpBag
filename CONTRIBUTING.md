@@ -1,29 +1,33 @@
 # Contributing
 
-Thanks for helping. The most useful contributions are action packs: they are how the project learns to manage more of Windows.
+Thanks for helping. The most useful thing you can add is an action pack. Packs are how JumpBag learns to manage more of Windows.
 
 ## Before you start
 
-- Read the [safety rules](docs/SAFETY.md): nets, not fences. A change that adds masking, refusals or per-change prompts won't merge; one that makes a change easier to undo will.
-- For a new pack, read the [pack authoring guide](docs/pack-authoring.md) and copy `docs/examples/example`.
-- For changes to the core (engine, hazards, MCP server), open an issue with a short design note first.
+- Read the [safety rules](docs/SAFETY.md). JumpBag makes changes easy to undo, and it doesn't refuse them. A change that adds masking, refusals or a prompt for each change won't merge. A change that makes undo work better will.
+- For a new pack, read the [pack guide](docs/pack-authoring.md) and copy `docs/examples/example`.
+- For a change to the core (the engine, the hazards or the MCP server), open an issue with a short design note first.
 
 ## What belongs in JumpBag
 
-Build what works on every PC with no setup and leads to a fix. Hand off anything that needs installs, symbols, recorded traces or expert reading to the tools made for it, such as Microsoft's [WinDbg MCP](https://devblogs.microsoft.com/performance-diagnostics/introducing-windbg-mcp-debug-with-natural-language-grounded-in-evidence/) for crash dumps and Microsoft's ETW MCP (NuGet package `Microsoft.Windows.EventTracing.MCP`) for performance traces. Don't add symbol resolution or trace parsing to JumpBag.
+Build what works on every PC without setup, and leads to a fix.
 
-Also out of scope:
-- Remote diagnostics over WinRM or PowerShell remoting, for now: JumpBag works on the PC it runs on.
-- Any transport but stdio for the MCP server. Any local program, and possibly web pages, could reach an HTTP endpoint.
-- Registry cleaners, and anything that deletes on its own. JumpBag may point out data that looks left by an uninstalled app; the person decides, one item at a time.
-- Code under a licence that isn't compatible with Apache 2.0 (MIT, BSD and Apache are), and code from any source without credit. When you credit an idea, link only pages you have opened yourself.
+Leave the rest to tools made for it. If a job needs installs, symbols, recorded traces or an expert to read the result, it doesn't belong here. Microsoft's [WinDbg MCP](https://devblogs.microsoft.com/performance-diagnostics/introducing-windbg-mcp-debug-with-natural-language-grounded-in-evidence/) reads crash dumps, and its ETW MCP (the NuGet package `Microsoft.Windows.EventTracing.MCP`) reads performance traces. Don't add symbol resolution or trace parsing to JumpBag.
+
+These are out of scope too:
+
+- **Diagnosing another PC** over WinRM or PowerShell remoting, for now. JumpBag works on the PC it runs on.
+- **An MCP transport other than stdio.** Any program on the PC could reach an HTTP endpoint, and possibly web pages could too.
+- **Registry cleaners, and anything that deletes on its own.** JumpBag may point out data that an uninstalled app seems to have left. You decide, one item at a time.
+- **Code under a licence that doesn't fit Apache 2.0.** MIT, BSD and Apache are fine.
+- **Code without credit**, wherever it came from. When you credit an idea, link only pages you opened yourself.
 
 ## Development setup
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- PowerShell 7 and Pester 5 for pack tests: `Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser`
-- A Windows VM is strongly recommended for running pack tests that change system state.
-- Windows blocks script files by default. Run the repository's scripts (`skill/install.ps1`, `build/*.ps1`, `tests/sandbox/*.ps1`) as `powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...`, which allows that one run without changing the policy.
+- Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+- For pack tests, install PowerShell 7 and Pester 5: `Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser`
+- Use a Windows VM for pack tests that change the system.
+- Windows blocks script files by default. Run the repository's scripts (`skill/install.ps1`, `build/*.ps1`, `tests/sandbox/*.ps1`) as `powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...`. That allows one run and leaves the policy alone.
 
 ```powershell
 dotnet build JumpBag.slnx
@@ -32,18 +36,20 @@ dotnet run --project src/JumpBag.Cli -- pack validate packs
 Invoke-Pester -Path packs
 ```
 
-- Sandbox action round-trips: `tests/sandbox/Invoke-RoundTrips.ps1` (`-Release <zip>` for release archives)
-- Sandbox setup test: `tests/sandbox/Test-Setup.ps1`
-- Release packaging: `build/Publish-Release.ps1`
+Other scripts you may need:
+
+- `tests/sandbox/Invoke-RoundTrips.ps1` runs each action and its undo in Windows Sandbox. Add `-Release <zip>` to test a release.
+- `tests/sandbox/Test-Setup.ps1` tests setup in Windows Sandbox.
+- `build/Publish-Release.ps1` builds the release zips.
 
 ## Pull requests
 
-- One pack or one core change per pull request.
-- CI must pass: build, unit tests, `jumpbag pack validate`, and Pester tests on a fresh Windows VM.
-- Describe what the change does on a real machine, and how you tested rollback.
-- A new hazard needs its way back written down in `Hazards.cs`, and a pack that causes one needs a round trip or a stated reason it can't have one.
-- By contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).
+- Put one pack or one core change in each pull request.
+- CI must pass. On a fresh Windows VM, it builds, runs the unit tests and `jumpbag pack validate`, runs the Pester tests, and round-trips the actions.
+- Say what the change does on a real PC, and how you tested the rollback.
+- A new hazard needs its way back written in `Hazards.cs`. A pack that causes one needs a round trip, or a reason it can't have one.
+- By contributing, you agree to license your work under the [Apache License 2.0](LICENSE).
 
 ## Reporting problems
 
-Bugs and ideas go in GitHub issues. Security or safety problems go through private reporting; see [SECURITY.md](SECURITY.md).
+Report bugs and ideas in GitHub issues. Report security and safety problems in private, as [SECURITY.md](SECURITY.md) explains.

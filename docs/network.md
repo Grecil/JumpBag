@@ -1,99 +1,106 @@
 # Network diagnosis and fixes
 
-JumpBag finds out why the network doesn't work, and fixes the common causes as reversible transactions. It has four parts:
+JumpBag finds out why the network doesn't work, and fixes the common causes. There are four parts:
 
-- **The diagnosis ladder** in `src/JumpBag.Core/Network`: plain C# that checks the network bottom-up and stops at the first broken layer. The model only explains the result and proposes the fix.
-- **Read-only MCP tools** and `jumpbag network` commands that expose it.
-- **The network pack** (`packs/network`): the fixes, each with its previous state saved for undo and, where a change could cut the connection, a dead-man's switch.
-- **The network playbook** (`skill/jumpbag/playbooks/network.md`): when to use which tool, how to explain the results, and the rules for changing anything.
+- **The diagnosis** (`src/JumpBag.Core/Network`) is plain C#. It checks the network from the bottom up and stops at the first broken layer. The model only explains the result and suggests the fix.
+- **The tools** are read-only. You can use them through MCP, or as `jumpbag network` commands.
+- **The network pack** (`packs/network`) holds the fixes. Each one that can be undone saves the old state. If a change could cut the connection, it has a dead-man's switch.
+- **The playbook** (`skill/jumpbag/playbooks/network.md`) tells the agent which tool to use and how to explain the result.
 
-## The ladder
+## The layers
 
-| Layer | What is checked | Broken when |
+| Layer | What JumpBag checks | Broken when |
 | --- | --- | --- |
-| `adapter` | Adapters, enabled and connected, link speed, driver | No adapter is connected to a network |
-| `wifi` | Signal, band, channel, standard, link rates (Native Wifi API) | Never broken; weak signal is a warning |
-| `ip` | IPv4 address and source (DHCP or fixed), gateway, address conflicts in the event log | A 169.254.x.x address, no address, or no gateway |
-| `gateway` | Pings to the router: loss and latency | The router doesn't answer and nothing past it does either |
-| `dns` | The DNS servers in use, asked directly so Windows' cache can't hide a broken one; public resolvers for comparison; the hosts file | The servers in use don't answer while public ones do, or the hosts file overrides the connectivity check |
-| `internet` | A TCP connection to public addresses, Microsoft's connectivity check (direct), IPv6, and with `--deep` the path MTU | Nothing past the router answers, a sign-in portal intercepts, or a firewall rule blocks web traffic |
-| `apps` | This user's proxy and setup script (tested through the proxy too), the machine-wide WinHTTP proxy, proxy environment variables, VPN adapters, firewall profiles and block rules | The proxy fails while direct connections work |
+| `adapter` | Adapters, whether they're on and connected, link speed, driver | No adapter is connected to a network |
+| `wifi` | Signal, band, channel, standard and link rates (from the Native Wifi API) | Never. A weak signal is a warning |
+| `ip` | The IPv4 address and where it came from (DHCP or fixed), the gateway, address conflicts in the event log | The address is 169.254.x.x, or there's no address or no gateway |
+| `gateway` | Pings to the router, for loss and delay | The router doesn't answer, and nothing past it does either |
+| `dns` | Your DNS servers, public ones to compare, and the hosts file. It asks the servers directly, so Windows' cache can't hide a broken one | Your servers don't answer but public ones do, or the hosts file overrides Windows' connectivity check |
+| `internet` | A TCP connection to public addresses, Microsoft's connectivity check, IPv6, and with `--deep` the path MTU | Nothing past the router answers, a sign-in page gets in the way, or a firewall rule blocks web traffic |
+| `apps` | Your proxy and its setup script, and whether traffic gets through the proxy. The machine-wide WinHTTP proxy and proxy environment variables. VPN adapters, firewall profiles and block rules | The proxy fails while direct connections work |
 
-When a layer fails, the layers above it are skipped, except that cause and effect are kept apart: if DNS fails only because nothing past the router answers, DNS is "skipped" and the internet layer is the broken one. A router that ignores pings while traffic passes is a note, not a failure.
+When a layer fails, JumpBag skips the layers above it. It also keeps cause and effect apart. If DNS fails only because nothing past the router answers, it marks DNS as skipped and the internet as broken. A router that ignores pings but passes traffic gets a note, not a failure.
 
-Each failed layer carries suggested fixes as network-pack actions, with the exact command (`jumpbag run network.dns.automatic adapter=Wi-Fi`).
+Each broken layer comes with fixes from the network pack, and the exact command (`jumpbag run network.dns.automatic adapter=Wi-Fi`).
 
 ## Tools and commands
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `diagnose_network` | `jumpbag network diagnose [--deep] [--text]` | The ladder: each layer's status and findings, the first broken layer, suggested fixes, and the raw checks (as JSON, or readable text with `--text`) |
-| none | `jumpbag network fix` | Diagnose, explain and fix step by step, asking before each change; works offline |
-| `benchmark_network` | `jumpbag network benchmark [--speed] [--text] [--save N] [--compare N]` | Wi-Fi link and channel width, jitter and loss over 30 pings, route, DNS timing, adapter errors, optional speed and bufferbloat; ranked bottlenecks; before/after |
-| `get_wifi_details` | `jumpbag network wifi [--no-scan] [--days N]` | The Wi-Fi link, access points per channel, congestion on yours, the least crowded 2.4 GHz channel, whether a faster band of your network is available, adapter power saving, and disconnects with their reasons |
-| `get_network_connections` | `jumpbag network connections [--top N]` | Connections and listening ports grouped by process (with the services inside svchost), busiest remote addresses, and traffic per adapter |
-| none | `jumpbag network capture --consent [--seconds N]` | Packets and drops per network component, from Packet Monitor |
+| `diagnose_network` | `jumpbag network diagnose [--deep] [--text]` | The state of each layer, the first broken one, suggested fixes and the raw checks. JSON, or readable text with `--text` |
+| none | `jumpbag network fix` | Diagnoses, explains and fixes step by step. It asks before each change, and works offline |
+| `benchmark_network` | `jumpbag network benchmark [--speed] [--text] [--save N] [--compare N]` | Wi-Fi link and channel width, jitter and loss over 30 pings, route, DNS speed and adapter errors. Optionally speed and bufferbloat. It ranks the bottlenecks and can compare before and after |
+| `get_wifi_details` | `jumpbag network wifi [--no-scan] [--days N]` | Your Wi-Fi link, and disconnects with their reasons. The access points on each channel, how busy yours is, and the least crowded 2.4 GHz channel. Whether your network has a faster band, and adapter power saving |
+| `get_network_connections` | `jumpbag network connections [--top N]` | Connections and listening ports by process, with the services inside svchost. The busiest remote addresses, and traffic for each adapter |
+| none | `jumpbag network capture --consent [--seconds N]` | Packets and drops for each network component, from Packet Monitor |
 
-The tools send test traffic (pings, DNS queries, one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses) and change nothing. A diagnosis takes about a second when the network works and up to six seconds when it doesn't.
+The tools change nothing, but they do send test traffic: pings, DNS queries and one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses. A diagnosis takes about a second when the network works, and up to six seconds when it doesn't.
 
-Windows doesn't count bytes per process without tracing, so traffic is reported per adapter. Nearby Wi-Fi networks need Windows' location setting for desktop apps; without it the report says so and still shows your own connection.
+Windows can't count bytes for each process without tracing, so JumpBag reports traffic for each adapter. To list nearby Wi-Fi networks, Windows needs its location setting on for desktop apps. If it's off, the report says so and still shows your own connection.
 
-### When it works but is slow: the benchmark
+### When it works but it's slow
 
-`benchmark_network` and `jumpbag network benchmark` measure instead of diagnose, one step at a time so idle latency isn't measured under load:
+`benchmark_network` measures the network instead of looking for a fault. It runs one step at a time, so that the load of one step doesn't spoil another.
 
-| Step | Measures |
+| Step | What it measures |
 | --- | --- |
-| Wi-Fi | Standard, band, channel, channel width (read from the access point's beacon), signal, link rates; access points per channel, the least crowded 2.4 GHz channel (1, 6, 11) and 5 GHz block (36-48 or 149-161) |
-| Latency | 30 pings, 200 ms apart, to the router and to 1.1.1.1 (and over IPv6): average, range, jitter (mean difference between consecutive pings), loss |
-| Route | The first 5 hops to 1.1.1.1, marking which are on your side; two home-network routers in a row is double NAT |
-| DNS | Median lookup time over five popular names for the servers in use, the router, Cloudflare, Google and Quad9, and missed lookups |
+| Wi-Fi | Standard, band, channel, channel width (from the access point's beacon), signal and link rates. Access points on each channel, the least crowded 2.4 GHz channel (1, 6 or 11) and 5 GHz block (36-48 or 149-161) |
+| Latency | 30 pings, 200 ms apart, to the router and to 1.1.1.1, and over IPv6. Average, range, loss, and jitter (the average difference between one ping and the next) |
+| Route | The first 5 hops to 1.1.1.1, and which of them are on your side. Two home routers in a row mean double NAT |
+| DNS | The median lookup time for five popular names, and missed lookups. It tests your servers, the router, Cloudflare, Google and Quad9 |
 | Adapter | Error and discard counters |
-| Speed (opt-in) | Download and upload against Cloudflare for about 8 seconds each with 4 connections, pinging throughout: speed, latency under load, and the bufferbloat grade (latency rise: under 5 ms A+, 30 A, 60 B, 200 C, 400 D, else F). Uses up to a few hundred MB |
+| Speed (only if you ask) | Download and upload against Cloudflare, about 8 seconds each with 4 connections, with pings the whole time. It reports speed, latency under load and a bufferbloat grade. It can use a few hundred MB |
 
-The result ends with bottlenecks ranked by impact, each saying whether this PC, the router or the provider can fix it, and how. `--save NAME` keeps a result in `%LOCALAPPDATA%\JumpBag\benchmarks`, and `--compare NAME` prints a before/after table in which changes within run-to-run noise (10%, or 1 ms, 2% or 1 Mbps) count as the same.
+The bufferbloat grade is how much latency rises under load. Under 5 ms is A+, 30 is A, 60 is B, 200 is C, 400 is D, and anything more is F.
 
-Windows doesn't report Wi-Fi noise, so signal-to-noise ratio can't be measured; signal strength and link rate stand in for it.
+The result lists the bottlenecks, worst first. Each one says who can fix it: you on this PC, your router or your provider.
 
-### When the internet is down: `jumpbag network fix`
+`--save NAME` keeps a result in `%LOCALAPPDATA%\JumpBag\benchmarks`. `--compare NAME` prints a before and after table. It treats a small difference as no change: less than 10%, or less than 1 ms, 2% loss or 1 Mbps.
 
-The coding agent runs in the cloud, so it can't help once the internet is down, which is exactly when network help is needed. `jumpbag network fix` covers that case without a model:
+Windows doesn't report Wi-Fi noise, so JumpBag can't measure the signal-to-noise ratio. It uses signal strength and link rate instead.
 
-1. It runs the diagnosis and prints one line per layer, with the findings for anything broken.
-2. It shows the suggested fix and its plan (what is saved, changed and checked), then asks. Auto-tier fixes without hazards take `y`; Confirm-tier and hazard fixes need `yes` typed out. With several fixes, the person picks one by number.
-3. It runs the fix through the same engine: state saved for undo, verified, and reverted by the dead-man's switch if the network stays broken.
-4. It diagnoses again, and repeats for the next broken layer, at most three fixes in a row.
+### When the internet is down
 
-Nothing changes without an answer, so with no one at the keyboard (input closed) it only reports. `jumpbag network diagnose --text` prints the same readable report without offering fixes.
+Your coding agent runs in the cloud, so it can't help when the internet is down. `jumpbag network fix` can, because it needs no model.
 
-The other way back is a phone hotspot or USB tethering, which gets the agent online so it can diagnose the real adapter.
+1. It runs the diagnosis and prints one line for each layer, with details for anything broken.
+2. It shows the suggested fix and its plan, and then asks. For an Auto-tier fix without hazards, type `y`. For a Confirm-tier fix or a hazard, type `yes`. If there are several fixes, you pick one by number.
+3. It runs the fix as it runs any action. It saves the old state, checks the result, and puts the old state back if the network stays broken.
+4. It diagnoses again and goes on to the next broken layer, at most three fixes in a row.
 
-### Packet capture needs consent
+It changes nothing without an answer. With nobody at the keyboard, it only reports. `jumpbag network diagnose --text` prints the same report without offering fixes.
 
-`jumpbag network capture` runs Packet Monitor (`pktmon`) in counters-only mode while the user reproduces the problem: it records how many packets each network component passed or dropped, and why. No packet contents are recorded, nothing is written to disk, and the monitor is always stopped afterwards. It is not an MCP tool: the user must agree first, and the command refuses to run without `--consent`. It needs administrator rights.
+You can also connect to a phone's hotspot, or share its connection over USB. Then the agent is online and can diagnose the real adapter.
+
+### Packet capture needs your consent
+
+`jumpbag network capture` runs Windows' Packet Monitor (`pktmon`) while you reproduce the problem. It counts how many packets each network component passed or dropped, and why. It records no packet contents, writes nothing to disk, and always stops the monitor afterwards.
+
+It needs administrator rights, and it won't run without `--consent`. It isn't an MCP tool, because you have to agree first.
 
 ## The network pack
 
 | Action | Tier | What it does | Dead-man's switch |
 | --- | --- | --- | --- |
-| `network.dns.flush` | Auto | Clears the DNS cache (`ipconfig /flushdns`) | none (it only clears a cache) |
+| `network.dns.flush` | Auto, no undo | Clears the DNS cache (`ipconfig /flushdns`) | none, because it only clears a cache |
 | `network.dns.servers.set` | Auto + undo | Sets an adapter's DNS servers, for example public ones | `dns_answers`, 15 s |
-| `network.dns.automatic` | Auto + undo | Removes fixed DNS servers, so the router's are used | `dns_answers`, 15 s |
-| `network.proxy.disable` | Auto + undo | Turns off this user's proxy and setup script | `internet_reachable`, 15 s |
-| `network.ip.automatic` | Confirm | Switches an adapter from a fixed IPv4 address to DHCP | `gateway_reachable`, 30 s |
-| `network.adapter.restart` | Confirm | Turns an adapter off and on, which also retries DHCP | `gateway_reachable`, 20 s |
-| `network.firewall.block-rule.disable` | Confirm | Turns off one local firewall block rule; the firewall stays on | `internet_reachable`, 20 s |
+| `network.dns.automatic` | Auto + undo | Removes fixed DNS servers, so the adapter uses the router's | `dns_answers`, 15 s |
+| `network.proxy.disable` | Auto + undo | Turns off your proxy and its setup script | `internet_reachable`, 15 s |
+| `network.proxy.winhttp-reset` | Confirm + undo | Removes the machine-wide WinHTTP proxy, which Windows Update, the Store and other services use | `internet_reachable`, 20 s |
+| `network.ip.automatic` | Confirm + undo | Changes an adapter from a fixed IPv4 address to DHCP | `gateway_reachable`, 30 s |
+| `network.adapter.restart` | Confirm, no undo | Turns an adapter off and on, which also asks DHCP again | `gateway_reachable`, 20 s |
+| `network.firewall.block-rule.disable` | Confirm + undo | Turns off one local firewall rule that blocks traffic. The firewall stays on | `internet_reachable`, 20 s |
 
-The dead-man's switch reverts a change on its own, without the model, if its check still fails after the window. Its checks take no arguments, so they always test the network as a whole; `dns_answers` asks the DNS servers in use directly, bypassing the cache.
+If the check still fails when the time is up, the dead-man's switch reverts the change by itself. It needs no model. The checks take no arguments, so they always test the network as a whole. `dns_answers` asks your DNS servers directly and skips the cache.
 
-Not automated: resetting the network stack (`netsh winsock reset`, `netsh int ip reset`) and the machine-wide WinHTTP proxy (`netsh winhttp reset proxy`). The skill explains them as Confirm-tier steps the user runs.
+JumpBag doesn't reset the network stack (`netsh winsock reset`, `netsh int ip reset`). The skill explains those steps, and you run them.
 
 ## Testing
 
-- Unit tests cover the DNS packet format, proxy settings parsing, firewall port lists, the hosts file, Wi-Fi channel math and findings, the Packet Monitor parser, and every rung of the ladder with planted observations.
-- Pack tests run the network pack's read-only functions inside the engine's script session, with Windows' network modules and .NET calls in the same script.
-- `tests/vm/run-in-sandbox.ps1 -Test network-faults` plants four faults in Windows Sandbox, one at a time (DNS servers that don't answer, a fixed 169.254 address, a proxy that doesn't work, a firewall rule blocking web traffic), and checks that the diagnosis finds each one and that its suggested fix, run through the engine, makes the network work again.
+- Unit tests cover every layer with made-up observations. They also cover the DNS packet format, proxy settings, firewall port lists, the hosts file, Wi-Fi channels and the Packet Monitor parser.
+- Pack tests run the pack's read-only functions in the engine's own PowerShell session.
+- `tests/vm/run-in-sandbox.ps1 -Test network-faults` plants four faults in Windows Sandbox, one at a time. They are DNS servers that don't answer, a fixed 169.254 address, a broken proxy, and a firewall rule that blocks web traffic. It checks that the diagnosis finds each fault, and that its fix makes the network work again.
 
 ## Privacy
 
-The Wi-Fi tool returns network names (SSIDs), access point addresses (BSSIDs) and every nearby network; the network tools return adapters' MAC addresses, and proxy addresses with any user name and password in them. Nothing is masked.
+The Wi-Fi tool returns the names and access point addresses of your network and the ones nearby. The network tools return MAC addresses, and proxy addresses with any user name and password in them. Nothing is masked.

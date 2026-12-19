@@ -15,7 +15,7 @@ namespace JumpBag.Engine.Session;
 /// <item>exec is taken only from the agent's process tree (the agent that started the session, and its children,
 /// such as its shells and the JumpBag MCP server). Status and end are taken from any of your programs, as the tray.</item>
 /// </list>
-/// Programs already running as you could still reach the agent's tree: that is accepted risk 5.
+/// Programs already running as you could still reach the agent's tree: that is accepted risk 6.
 /// </summary>
 public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journal journal, CheckpointStore checkpoints)
 {

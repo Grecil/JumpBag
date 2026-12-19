@@ -68,7 +68,7 @@ internal static class ActionCommands
     /// <summary>
     /// Why this elevated run would hand administrator rights to another account, or null: its program, packs or
     /// journal can be changed by an account other than you, Administrators or SYSTEM. Programs running as you are
-    /// accepted risk 5; another account isn't. Checked for run, undo and journal settle typed by hand; the dead-man's
+    /// accepted risk 6; another account isn't. Checked for run, undo and journal settle typed by hand; the dead-man's
     /// switch task's own settle (as SYSTEM) isn't: the elevated run that armed it already was.
     /// </summary>
     private static string? WhyNotRunElevated(string packs, string journal) =>

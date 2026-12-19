@@ -1,10 +1,34 @@
 # The watcher
 
-The watcher turns what Windows records in its event logs into explained findings, without the model and without polling. Idle CPU stays near 0%: between matching events nothing runs.
+The watcher reads Windows' event logs and explains what it finds. It needs no model, and it doesn't poll. Between matching events nothing runs, so it uses almost no CPU.
 
-## Rules
+It's off unless you ask for it:
 
-Each pack can have a `rules/` folder of YAML files, checked by `jumpbag pack validate` and again when the watcher loads them:
+| To | Run |
+| --- | --- |
+| Install it | `jumpbag setup --service`, from an admin terminal |
+| Read what it found | `jumpbag findings`, or the `get_watcher_findings` tool |
+| Read the logs once, without the service | `jumpbag watcher scan`, or `get_watcher_findings` with `scan_history=true` |
+| Remove only the watcher | `jumpbag setup --remove --service`, from an admin terminal |
+
+## Built-in rules
+
+| Rule | Events |
+| --- | --- |
+| `startup.boot-regression` | Diagnostics-Performance 100-110 |
+| `repair.unexpected-shutdown` | Kernel-Power 41 |
+| `repair.blue-screen` (critical) | WER-SystemErrorReporting 1001 |
+| `repair.disk-errors` (critical) | disk 7, 51, 153 |
+| `repair.ntfs-corruption` | Ntfs 55 |
+| `repair.hardware-error-fatal` (critical) | WHEA-Logger 18 |
+| `repair.hardware-errors-corrected` | WHEA-Logger 17, 19, 47, at 20 a day |
+| `repair.update-failures` | WindowsUpdateClient 20, at two a week. It skips 0x80073D02, a Store app that was open, because the Store tries again |
+| `services.service-crashes` | Service Control Manager 7031, 7034, at three a day |
+| Changes | WindowsUpdateClient 19, Servicing 9 (Windows features, in the Setup log), Service Control Manager 7045, UserPnp 20001, MsiInstaller 1033 and 1034 |
+
+## Writing a rule
+
+A pack can have a `rules/` folder of YAML files. `jumpbag pack validate` checks them, and the watcher checks them again when it loads them.
 
 ```yaml
 id: repair.unexpected-shutdown          # starts with the pack name
@@ -23,45 +47,39 @@ explain: >-                             # {count}, {window}, {last} and {provide
 next: get_crash_history tells these apart ...
 ```
 
-- **events**: N matching events within the window raise one finding per window.
-- **boot_regression** (`boot: baseline_boots, factor, min_extra_seconds`): a boot at least `factor` times the median of the previous boots, and `min_extra_seconds` slower, is a finding. The explanation splits the time before and after sign-in, names what Windows says slowed it (Diagnostics-Performance 101-110, logged with the boot), and lists the changes recorded since the boot before.
-- **change**: matching events are only recorded, as the "what changed" for later findings.
+There are three kinds:
 
-Rules never change anything. Acting on a finding is the model's or the user's call, through the usual typed actions.
+- **events**: N matching events in the window raise one finding for that window.
+- **boot_regression** (`boot: baseline_boots, factor, min_extra_seconds`): a slow boot is a finding. It has to take at least `factor` times the median of the earlier boots, and at least `min_extra_seconds` longer. `baseline_boots` sets how many boots to compare with. The explanation splits the time before and after sign-in. It also names what Windows says slowed the boot (Diagnostics-Performance 101-110), and lists what changed since the boot before.
+- **change**: the watcher only records the event. Later findings use it to say what changed.
 
-## Built-in rules
-
-| Rule | Events |
-| --- | --- |
-| `startup.boot-regression` | Diagnostics-Performance 100-110 |
-| `repair.unexpected-shutdown` | Kernel-Power 41 |
-| `repair.blue-screen` (critical) | WER-SystemErrorReporting 1001 |
-| `repair.disk-errors` (critical) | disk 7, 51, 153 |
-| `repair.ntfs-corruption` | Ntfs 55 |
-| `repair.hardware-error-fatal` (critical) | WHEA-Logger 18 |
-| `repair.hardware-errors-corrected` | WHEA-Logger 17, 19, 47 (20 a day) |
-| `repair.update-failures` | WindowsUpdateClient 20, twice a week (not 0x80073D02: a Store app that was open, which the Store retries) |
-| `services.service-crashes` | Service Control Manager 7031, 7034 (3 a day) |
-| Changes | WindowsUpdateClient 19, Servicing 9 (Windows features, Setup log), Service Control Manager 7045, UserPnp 20001, MsiInstaller 1033 and 1034 |
+A rule never changes anything. You or the agent decide what to do about a finding, and use the normal actions.
 
 ## How it runs
 
-- `Watcher` loads the rules, catches up on the last 30 days from where it left off (a bookmark per log), then subscribes to each rule's events with `EventLogWatcher`. Between matching events nothing runs.
-- `WatchStore` keeps the matched events (named data fields and the message's first line, 35 days), findings (the last 200) and bookmarks, in `%ProgramData%\JumpBag\watcher`.
-- The `JumpBag` service (`JumpBag.Service`, LocalSystem, delayed start, below-normal priority) runs the watcher. It's off unless you ask: `jumpbag setup --service` (elevated; `skill/install.ps1 -Service` from source) installs it and the packs to `%ProgramFiles%\JumpBag`, where only administrators can write, and the service secures the findings folder so only SYSTEM and administrators can change it. A later `jumpbag setup` without `--service` leaves it as it is and says when it runs another version. `jumpbag setup --remove --service` (elevated) removes only the service and its program folder; `jumpbag setup --remove` from an elevated terminal removes it along with everything else.
-- Reading findings: `jumpbag findings` and `get_watcher_findings` (the service's), `jumpbag watcher scan` and `get_watcher_findings scan_history=true` (a read-only replay of the logs through the rules, for PCs without the service).
+- `Watcher` loads the rules and reads the last 30 days of logs, from where it stopped last time. Then it subscribes to each rule's events with `EventLogWatcher`.
+- `WatchStore` keeps its data in `%ProgramData%\JumpBag\watcher`. It holds matched events for 35 days, the last 200 findings, and a bookmark for each log. For an event, it keeps the named data fields and the first line of the message.
+- The `JumpBag` service (`JumpBag.Service`) runs the watcher as LocalSystem, with a delayed start and below-normal priority.
+- Setup puts the service and the packs in `%ProgramFiles%\JumpBag`, where only administrators can write. The service secures the findings folder, so that only SYSTEM and administrators can change it.
+- If you run `jumpbag setup` later without `--service`, it leaves the service as it is. It tells you if the service runs another version.
+- `jumpbag setup --remove`, from an elevated terminal, removes the service with everything else.
 
 ## Tests
 
-Engine tests with made-up events cover thresholds, one finding per window, ignored messages, slow-boot explanations (including details that arrive after the boot), short history, and reloading the store. A slow-boot finding names what Windows says slowed the boot and what changed since the boot before, for example a Windows feature that finished turning on during it.
+Engine tests use made-up events. They cover thresholds, one finding per window, ignored messages, short history, and loading the store again. They also cover the explanation of a slow boot, including details that arrive after the boot.
 
 ## Tray icon
 
-`JumpBag.Tray` (`jumpbag-tray.exe`) shows the service's findings to the signed-in user without a terminal. It reads `findings.json`, never writes the service's folder, and needs no administrator rights.
+The tray icon (`jumpbag-tray.exe`) shows you the watcher's findings without a terminal. It only reads `findings.json`, and needs no administrator rights.
 
-- A dot coloured by the worst finding the user hasn't seen: green (nothing new), blue (info), amber (warning), red (critical). Drawn at runtime, so the repository holds no image files. The tooltip says what's new.
-- A Windows notification when the service writes a new finding (one summary when several arrive, or at start for findings not yet seen).
-- Left click or "Show all findings": the list (new ones in bold) with the selected finding's explanation, evidence and next step. "Copy for Claude" puts a prompt with the finding on the clipboard; "Mark as seen" and "Mark all as seen" are kept per user in `%LOCALAPPDATA%\JumpBag\tray-seen.json`.
-- It wakes only when `findings.json` changes (a file system watcher, no timers), so it uses no CPU while idle.
-- It's off unless you ask. `jumpbag setup --tray` starts it from `%LOCALAPPDATA%\JumpBag\current`, now and at sign-in (the user's Run key), and later setups keep it on and restart it from the new version. `jumpbag setup --remove --tray` stops it and takes it off sign-in, as `jumpbag setup --remove` does with everything else. Windows 11 puts new tray icons under the ^ by the clock until they're pinned.
-- Without it, nothing shows that an admin session is open: `jumpbag session status` (or `session_status`) does, and the session ends on its own when its time is up.
+- **The dot** has the color of the worst finding you haven't seen. Green means nothing new, blue is info, amber is a warning and red is critical. The tooltip says what's new.
+- **A notification** appears when the service writes a new finding. If several arrive, or some were waiting at start, you get one summary.
+- **The list** opens with a left click or "Show all findings". New findings are in bold. Pick one to see the explanation, the evidence and the next step.
+- **"Copy for Claude"** puts a prompt with the finding on the clipboard.
+- **"Mark as seen" and "Mark all as seen"** apply to you only. The tray keeps them in `%LOCALAPPDATA%\JumpBag\tray-seen.json`.
+
+The tray wakes only when `findings.json` changes, so it uses no CPU while it's idle.
+
+It's off unless you ask. `jumpbag setup --tray` starts it now and at every sign-in (through your Run key). Later setups keep it on and restart it from the new version. To remove it, run `jumpbag setup --remove --tray`. Windows 11 hides new tray icons under the ^ by the clock until you pin them.
+
+The tray also shows when an admin session is open. Without the tray, use `jumpbag session status` or the `session_status` tool. The session also ends by itself when its time is up.
