@@ -29,7 +29,7 @@ public sealed class ActionManifest
     public string Title { get; set; } = "";
     public string? Description { get; set; }
 
-    /// <summary>auto | auto-undo | confirm. The Never tier lives in the core, not in packs.</summary>
+    /// <summary>auto | auto-undo | confirm.</summary>
     public string Tier { get; set; } = "";
 
     public bool Irreversible { get; set; }
@@ -44,7 +44,7 @@ public sealed class ActionManifest
     /// <summary>Areas of the system the action changes, such as registry or network.</summary>
     public List<string> Touches { get; set; } = [];
 
-    /// <summary>The only commands the action's scripts may run. The engine enforces this list.</summary>
+    /// <summary>The commands the action's scripts run. The plan shows them and the engine imports the Windows modules they need; nothing limits a script to them.</summary>
     public List<string> Commands { get; set; } = [];
 
     public Dictionary<string, ParamSpec> Params { get; set; } = new();

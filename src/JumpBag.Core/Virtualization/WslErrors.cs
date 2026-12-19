@@ -55,7 +55,7 @@ public static partial class WslErrors
         new("MountVhd/ERROR_FILE_NOT_FOUND", new Regex(@"Mount(Vhd|Disk)\b.*ERROR_FILE_NOT_FOUND|Failed to attach disk.*cannot find the file|ext4\.vhdx.*(cannot find|not found)", Options),
             "A distro's virtual disk (ext4.vhdx) isn't where WSL expects it.",
             ["The disk file was deleted or moved (by hand, a cleanup tool, or uninstalling the distro's app).", "Docker Desktop was removed or reset and left its distros registered."],
-            ["If the file was moved, move it back, or register it in its new place: wsl --import-in-place <name> <path to ext4.vhdx>.", "If it's gone, remove the broken registration: wsl.distro.forget name=<distro> (undo puts it back).", "For Docker Desktop's distros, restart or reset Docker Desktop and it recreates them."]),
+            ["If the file was moved, move it back, or register it in its new place: wsl --import-in-place <name> <path to ext4.vhdx>.", "If it's gone, remove the broken registration: wsl.distro.forget name=<distro>. It can't be undone, but the distro's files are already gone.", "For Docker Desktop's distros, restart or reset Docker Desktop and it recreates them."]),
 
         new("MountVhd/ERROR_SHARING_VIOLATION", new Regex(@"ERROR_SHARING_VIOLATION|vhdx is currently in use|being used by another process", Options),
             "The distro's virtual disk is open in another program.",

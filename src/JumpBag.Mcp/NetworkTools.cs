@@ -5,7 +5,7 @@ using ModelContextProtocol.Server;
 
 namespace JumpBag.Mcp;
 
-/// <summary>Read-only network tools. They send test traffic (pings, DNS queries, one web request) but change nothing.</summary>
+/// <summary>Read-only network tools. They send test traffic (docs/network.md lists it) but change nothing.</summary>
 [McpServerToolType]
 public static class NetworkTools
 {

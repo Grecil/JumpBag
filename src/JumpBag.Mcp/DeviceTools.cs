@@ -9,7 +9,7 @@ namespace JumpBag.Mcp;
 [McpServerToolType]
 public static class DeviceTools
 {
-    [McpServerTool(Name = "get_devices", Title = "Devices and drivers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "get_devices", Title = "Devices and drivers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Devices with problems (Device Manager's yellow marks, with the problem code explained), and the graphics, network, audio, Bluetooth, storage, camera and USB devices, plus other devices whose maker's driver has previous versions on the PC: the installed driver (version, maker, date) and its age, older versions still in the driver store (what a rollback would return to, and which one Windows would pick), and newer versions already on the PC but not in use. With windows_update it also searches Windows Update for driver updates (online, up to a minute). Device serial numbers are never included.")]
     public static string GetDevices(
         [Description("Also search Windows Update for driver updates. Needs the internet; can take up to a minute. Default false.")] bool windows_update = false) =>

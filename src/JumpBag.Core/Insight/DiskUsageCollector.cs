@@ -184,7 +184,7 @@ public static class DiskUsageCollector
         var root = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
         var hints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["hiberfil.sys"] = "Hibernation and Fast Startup. Turning hibernation off removes it (Confirm tier, phase 3).",
+            ["hiberfil.sys"] = "Hibernation and Fast Startup. Turning hibernation off removes it (power.hibernation.disable).",
             ["pagefile.sys"] = "Virtual memory. Managed by Windows; don't delete.",
             ["swapfile.sys"] = "Used by Store apps. Managed by Windows.",
         };

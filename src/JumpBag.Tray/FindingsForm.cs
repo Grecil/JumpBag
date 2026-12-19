@@ -106,7 +106,7 @@ internal sealed class FindingsForm : Form
             list.Items[0].Selected = true;
         list.EndUpdate();
         markAll.Enabled = shown.Any(f => !seen.Contains(f.Key));
-        status.Text = shown.Count == 0 ? (WatcherScan.ServiceInstalled() ? "Nothing found yet." : "The watcher service isn't installed (install.ps1 -Service).") : "";
+        status.Text = shown.Count == 0 ? (WatcherScan.ServiceInstalled() ? "Nothing found yet." : "The watcher service isn't installed: run jumpbag setup --service as administrator.") : "";
         ShowSelected();
         if (!Visible)
             Show();

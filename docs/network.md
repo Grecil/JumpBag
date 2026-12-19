@@ -34,7 +34,16 @@ Each broken layer comes with fixes from the network pack, and the exact command 
 | `get_network_connections` | `jumpbag network connections [--top N]` | Connections and listening ports by process, with the services inside svchost. The busiest remote addresses, and traffic for each adapter |
 | none | `jumpbag network capture --consent [--seconds N]` | Packets and drops for each network component, from Packet Monitor |
 
-The tools change nothing, but they do send test traffic: pings, DNS queries and one HTTP request to `www.msftconnecttest.com`, the address Windows itself uses. A diagnosis takes about a second when the network works, and up to six seconds when it doesn't.
+The tools change nothing, but two of them send test traffic:
+
+| When | What is sent, and where |
+| --- | --- |
+| `diagnose_network`, and the network check in `get_checkup` | Pings to your router. A lookup of `www.msftconnecttest.com`, through Windows, your DNS servers, 1.1.1.1 and 8.8.8.8. A connection to port 443 on 1.1.1.1 and 8.8.8.8, which sends no data. A web request to `www.msftconnecttest.com`, the address Windows itself uses, and one to `ipv6.msftconnecttest.com` if you have IPv6. With `--deep`, pings to 1.1.1.1 |
+| `benchmark_network` | All of the above. Pings to 1.1.1.1, and to Cloudflare's IPv6 address if you have IPv6. Lookups of five popular names, through your DNS servers, the router, 1.1.1.1, 8.8.8.8 and 9.9.9.9. If you ask for the speed test, a download from and an upload to `speed.cloudflare.com` |
+
+An action that changes the network sends the same kind of traffic, to check that the network still works.
+
+A diagnosis takes about a second when the network works, and up to six seconds when it doesn't.
 
 Windows can't count bytes for each process without tracing, so JumpBag reports traffic for each adapter. To list nearby Wi-Fi networks, Windows needs its location setting on for desktop apps. If it's off, the report says so and still shows your own connection.
 

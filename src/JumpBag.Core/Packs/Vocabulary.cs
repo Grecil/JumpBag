@@ -1,8 +1,8 @@
 namespace JumpBag.Core.Packs;
 
 /// <summary>
-/// The fixed words a manifest may use. Built-in providers and checks are reserved here in phase 0;
-/// the transaction engine implements them in phase 2. Add a name here only together with its implementation.
+/// The fixed words a manifest may use. The transaction engine implements the built-in providers and checks:
+/// add a name here only together with its implementation.
 /// </summary>
 public static class Vocabulary
 {
