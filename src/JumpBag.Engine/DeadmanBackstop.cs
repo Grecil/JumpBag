@@ -8,8 +8,9 @@ namespace JumpBag.Engine;
 /// A one-off scheduled task, running as SYSTEM, that finishes a dead-man check if jumpbag.exe dies during the
 /// window: "jumpbag journal settle &lt;id&gt;" a minute after the window ends, and again two minutes after boot in
 /// case the PC restarted. The engine deletes it once it has decided itself; settle deletes it after running.
-/// Only armed for an jumpbag.exe in an admin-only location, because a SYSTEM task must never run a program a
-/// normal account could change.
+/// Only an elevated run arms it, and that run doesn't start when another account could change this copy of JumpBag,
+/// its packs or its journal (ActionCommands.WhyNotRunElevated). A program that already runs as the user could still
+/// change them: accepted risk 6 in docs/SAFETY.md.
 /// </summary>
 public static class DeadmanBackstop
 {
