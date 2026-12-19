@@ -1,129 +1,100 @@
 # JumpBag
 
-**Give your AI agent admin on Windows. Keep the undo.**
+JumpBag helps an AI agent find out what's wrong with a Windows PC, and fix it. It works with Claude Code, the Claude app, Cursor, VS Code and Codex.
 
-JumpBag is an MCP server and CLI for people who run their own PC and would rather be warned than refused: developers, indie hackers, tinkerers. It gives Claude Code, Codex, Cursor or VS Code 43 MCP tools (diagnostic tools that name the cause, not just list data across event logs, drivers, crash dumps, WSL, networking, power and sleep, audio, Group Policy and permissions, raw registry, WMI and event log queries, and an administrator session for commands) plus 116 actions in 28 packs. Nothing is masked. Changes run as transactions that save what they change, verify the result and undo with one command. Risky ones are named in the plan and wait for your yes; nothing is refused.
+Windows keeps records of crashes, slow boots, failed updates and dropped connections, but they're hard to read. JumpBag gives your agent 39 tools that read them and look for the cause.
 
-Not for handing to someone who'd click yes on anything.
+It also has 116 actions that change things, from turning off a startup app to rolling back a driver. Most of them can be undone. They save the current state before they change anything, and check the result afterwards. If the change didn't work, JumpBag puts the old state back. If you change your mind later, `jumpbag undo` does the same.
 
-```text
-You:   "VMware says the hypervisor is in the way. What's using it, and can we turn it off?"
-Agent: Calls get_wsl_status -> Windows' hypervisor is running (WSL 2 and Memory Integrity use it).
-       Runs: jumpbag plan boot.hypervisor.set state=off
-       HAZARD: turning it off also stops WSL 2, Hyper-V, Windows Sandbox and Memory Integrity.
-       Tried once on a copy of the boot entry with BitLocker suspended for one restart; if Windows
-       doesn't start, the next restart uses the old entry. Run it?
-You:   "Yes."
-Agent: Starts an admin session (jumpbag session start, one UAC prompt) and runs:
-       jumpbag run boot.hypervisor.set state=off --yes
-       Committed as 20261205-141022-a3b4c5. Restart to try it.
-You:   "Done testing VMware, put WSL back."
-Agent: Runs: jumpbag undo 20261205-141022-a3b4c5 --yes
-       Undone. Restart, and the hypervisor and WSL 2 are back.
-```
+Some changes don't come from JumpBag: a script you found online, an installer, a command the agent wrote itself. Take a checkpoint before you run one. Then `jumpbag diff` shows what it changed, and `jumpbag rollback` puts the settings back.
 
 ## Install
 
-### Before you install: where your data goes
+1. Download the zip from [Releases](https://github.com/Grecil/JumpBag/releases). Most PCs need `win-x64`.
+2. Unzip it, open a terminal in that folder, and run:
 
-What JumpBag's tools read goes into your conversation, so it goes to your AI provider (Anthropic, OpenAI or whoever runs your model). Nothing is masked: that can include user names, email addresses, Wi-Fi names (yours and your neighbours'), hardware addresses, and secrets stored in environment variables or the registry. Don't install it on a PC where that isn't acceptable.
+   ```powershell
+   .\jumpbag.exe setup
+   ```
 
-JumpBag itself has no telemetry and sends nothing anywhere else; only the network tools contact test servers. See the [accepted risks](docs/SAFETY.md#accepted-risks).
+3. Restart your AI client and ask it something, like "why is my PC slow?" or "what changed since last week?"
 
-### Release zip
+Setup finds your AI clients and connects JumpBag to each one. It also adds the `jumpbag` command to your PATH. To update, run `setup` from a newer zip. To uninstall, run `jumpbag setup --remove`.
 
-Prebuilt self-contained zips are on [Releases](https://github.com/Grecil/jumpbag/releases) with no .NET SDK required: `win-x64` for most PCs, and `win-arm64`, which **has not been tested on an ARM PC yet**. Download the zip, unzip it, and from a normal terminal (not inside the Claude app):
+A few things to know:
 
-```powershell
-.\jumpbag.exe setup
-```
+- JumpBag isn't code-signed yet, so SmartScreen may show a warning. Smart App Control blocks unsigned programs, so JumpBag runs only when it's off. You'll find it in Windows Security, under App & browser control. Some versions of Windows can't turn it on again without a reinstall.
+- If you use the Claude app, run setup from a normal terminal, not the one inside the app. Then work in the Code tab. The regular chat can use the tools, but not the actions.
+- There's also a `win-arm64` zip. It hasn't been tested on an ARM PC yet.
 
-> The programs aren't code-signed yet. With Smart App Control on (Windows Security, App & browser control), Windows won't start any of them, so setup can't run: `jumpbag.exe` fails with "An Application Control policy has blocked this file". Turn Smart App Control off to try JumpBag; on some Windows versions it can't be turned back on without reinstalling Windows. SmartScreen may also warn about the download.
+## Admin rights
 
-JumpBag goes to `%LOCALAPPDATA%\JumpBag\current`, which is put on your PATH, and the MCP server is registered with every AI client it finds: Claude Code (in a terminal or the Claude app's Code tab, with the skill), the Claude app's chat, Cursor, VS Code and Codex. The app's chat gets the diagnosis tools and the admin session but has no shell, so plan, run and undo need the Code tab or another coding client. Setup checks the server answers before it finishes. Restart your client and try `"why is my PC slow?"` or `"what changed since last week?"`. Run it again to update.
+Most of the tools work without admin rights. When the agent needs them, it opens a session. You get one UAC prompt, and the session lasts two hours. JumpBag takes a checkpoint when the session starts, and logs every command. To end it early, run `jumpbag session end`.
 
-Name clients (`setup cursor vscode`) to register only those, add `--service` (from an elevated prompt) for the watcher and `--tray` for the tray icon, and `jumpbag setup --remove` undoes it (`--remove --tray` or `--remove --service` removes just that). On a standard (non-admin) Windows account, run `setup --service` from an elevated prompt and `setup` from your normal account. A copy of `jumpbag.exe` that setup didn't install (a newer download) says when your clients still use another version: run its `setup` to update them.
+Your AI client asks you before it runs a command. Keep that on for `jumpbag run`, `jumpbag exec` and `jumpbag rollback`, because that's where you approve changes. Before a bigger change, such as a boot setting, the agent tells you what could go wrong and how to go back. Then it waits for your yes.
 
-### Admin rights and optional parts
+## Privacy
 
-**Admin rights:** when something needs them, the agent runs `jumpbag session start` and Windows shows you one UAC prompt. For the next 2 hours (or `--for 30m`), `jumpbag exec -- <command>` runs commands with administrator rights for that agent only, and `jumpbag run` and `undo` go through it too. The session takes a checkpoint first, ends early with `jumpbag session end` (or from the tray icon, if you turned it on), and every command is journaled. Or skip the session: start Claude Code (or your terminal) with Run as administrator. Either way there's no per-change dialog. The agent asks you before a hazard (exec refuses one without `--yes`), but the check that actually holds is your client's permission prompt on `jumpbag exec`, `jumpbag run ... --yes` and the rest. Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback`, nor `jumpbag safety-stop clear` and `jumpbag journal resolve`, which lift the stops that wait for you to check the PC.
-
-**Optional, and off unless you ask:** the watcher service, which notices problems as they happen (`--service` on `setup`, or `-Service` on `install.ps1`, from an elevated prompt), and a tray icon that shows its findings as notifications and any open admin session (`--tray`, or `-Tray`). Once on, updates keep them; `--remove --tray` or `--remove --service` (`-Remove -Tray` or `-Remove -Service`) turns one off.
-
-### From source
-
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download). Run from a normal terminal (not inside the Claude app):
-
-```powershell
-git clone https://github.com/Grecil/jumpbag.git
-cd jumpbag
-powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
-```
-
-It builds a release and runs `jumpbag setup` from it, installing the same way. To turn on the optional parts as well:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1 -Service -Tray
-```
+JumpBag has no telemetry. But what its tools read becomes part of your conversation, so your AI provider sees it too. That can include user names, Wi-Fi names, and secrets stored in the registry or in environment variables. Nothing is masked.
 
 ## What it covers
 
-### Find the real cause
-
-For a general health check, `get_checkup` runs core diagnostics together and surfaces root causes first (`get_system_overview`, `get_installed_apps`, `get_services`, `get_security_status` and `get_everyday_settings` cover the rest of the baseline).
-
-| Area | Read-only tools | Fix packs / offline CLI |
+| Area | It can find | It can |
 | --- | --- | --- |
-| **Networking** | `diagnose_network`, `get_wifi_details`, `benchmark_network`, `get_network_connections` | `network.*`, `jumpbag network fix` (works offline) |
-| **WSL & VMs** | `get_wsl_status`, `jumpbag wsl --error <code>` | `wsl.*` |
-| **Crashes & hardware** | `get_crash_history`, `get_hardware_health` | `drivers.rollback*` |
-| **Boot, CPU, disk, GPU, power** | `get_boot_performance`, `get_activity`, `get_memory_usage`, `get_kernel_memory`, `get_startup_items`, `get_power_status` | `startup.*`, `services.start-type.set`, `power.plan.set` |
-| **Storage & recovery** | `get_disk_usage`, `get_folder_usage`, `get_recovery_options`, `get_user_folders` | `storage.*`, `power.hibernation.disable`, `recovery.winfr.*` |
-| **Drivers & devices** | `get_devices` | `drivers.backup`, `drivers.rollback*`, `jumpbag drivers fix` (offline) |
-| **Audio, display, camera, BT, print** | `get_audio_devices`, `get_displays`, `get_camera`, `get_bluetooth`, `get_printers` | `audio.default.set`, `display.*`, `printers.*` |
-| **Windows Update & repair** | `get_repair_status` | `repair.*`, `updates.*`, `jumpbag repair fix` (offline) |
-| **Sharing & RDP** | `get_sharing_status` | `sharing.*` |
-| **Accounts, ACLs & policies** | `get_accounts`, `get_permissions`, `get_policies` | `accounts.*`, `permissions.ownership.take` |
-| **Developer setup** | `get_dev_environment`, `get_network_connections` | `dev.path.*`, `dev.long-paths.enable`, `dev.developer-mode.enable` |
+| **Speed** | What uses the CPU, memory, disk and GPU, and what slows down startup | Turn off startup apps, change services and the power plan |
+| **Crashes** | Blue screens and the likely driver, disk and battery health | Roll back a driver |
+| **Network** | Which part is broken, and how crowded your Wi-Fi is | Fix DNS, proxy and IP settings, turn off a firewall rule that blocks you |
+| **Disk space** | What fills a drive, folder by folder | Clear temp files and caches, delete the files you pick |
+| **Lost files** | Where a deleted file might still exist | Run Windows File Recovery |
+| **Windows Update** | Failed updates, damaged system files, waiting restarts | Repair system files, reset the update cache, pause updates |
+| **WSL and virtual machines** | Why WSL won't start, and what clashes with Hyper-V | Edit `.wslconfig`, move a distro, turn the hypervisor on or off |
+| **Screens, sound, printers** | Refresh rates, default devices, stuck print jobs | Set the refresh rate, HDR and default devices, clear the print queue |
+| **Sharing** | Why a shared folder or Remote Desktop doesn't work | Turn on file sharing or Remote Desktop |
+| **Accounts and permissions** | Who owns a file, why access is denied, which policy controls a setting | Add or remove an administrator, take ownership of a folder |
+| **Developer setup** | Which copy of a tool runs, PATH repeats, CUDA | Clean up PATH, turn on long paths |
+| **Security** | The state of Defender, the firewall, BitLocker and Secure Boot | Add Defender exclusions, clear startup entries that malware uses |
+| **Look and feel** | Languages, keyboards, time zone | Change Explorer, the taskbar and privacy settings, remove preinstalled apps |
 
-For anything outside the dedicated collectors, `query_event_log` (any log, Security included), `query_registry` (any hive the process can open) and `query_cim` (any namespace) read what's there, unmasked. The agent can also use its own shell freely. See [docs/insight.md](docs/insight.md) for the full tool reference.
+When no tool fits, the agent can read any event log, registry key or WMI class. The [tool list](docs/insight.md) describes every tool, and `jumpbag actions` lists every action.
 
-### Try risky things without fear
+## What else it does
 
-- **Boot, Defender, compatibility and malware cleanup:** `boot` turns the hypervisor off or on (for VMware, VirtualBox and some anti-cheat), turns test signing on or off, and sets the boot menu's timeout and default system. Boot entry changes are tried once: they boot one time from a copy while the old entry stays the default, with BitLocker suspended for that restart, and are kept only if Windows starts. `compatibility.memory-integrity.*` toggles Memory Integrity. `defender` adds or removes folder exclusions, such as for build output, and turns real-time protection off for a benchmark, with a SYSTEM task that turns it back on by itself. `persistence` puts back Winlogon's shell, removes Image File Execution Options hijacks and clears AppInit_DLLs, where malware hides. `accounts.uac.set` sets the UAC level, `updates.automatic.disable` stops Windows installing updates by itself, and `registry.key-ownership.take` takes a TrustedInstaller key for a tweak, with undo putting its exact owner and permissions back.
-- **Checkpoints, rollback and offline fixers:** every JumpBag action saves its undo first, and for shell commands or third-party scripts, `jumpbag checkpoint` saves the system state and `jumpbag rollback` puts it back ([docs/time-machine.md](docs/time-machine.md)). `jumpbag network fix`, `jumpbag repair fix` and `jumpbag drivers fix` work offline without a model, asking before every change.
+- **It works offline.** `jumpbag network fix` finds and fixes common network problems step by step, without an AI model. `jumpbag repair fix` and `jumpbag drivers fix` do the same for Windows repair and drivers.
+- **It reverts changes that cut you off.** If a network change breaks the connection, or you don't confirm a new display setting, JumpBag puts the old one back.
+- **It tries boot changes once.** A new boot setting goes on a copy of the boot entry. If Windows doesn't start with it, restart and you're back on the old one.
+- **It remembers your setup.** `jumpbag recipe export` writes the settings you changed to a file. Keep it in git, and apply it to your next PC. See [recipes](docs/recipes.md).
 
-### See what changed
+[How JumpBag keeps changes safe](docs/SAFETY.md) explains undo, checkpoints and their limits.
 
-- **Checkpoints and diff:** `jumpbag diff` compares against any checkpoint to show what changed (from a JumpBag action, the agent's shell, a tweak script or an installer), grouped by area with JumpBag's own actions named. See [docs/time-machine.md](docs/time-machine.md).
-- **Live activity:** `get_activity` (`jumpbag activity`) shows what is busy now: CPU, disk I/O, GPU and video memory per process, and Windows background work.
-- **Watcher (`get_watcher_findings`, `jumpbag watcher scan`):** `jumpbag watcher scan` replays the last 30 days of event logs against the watcher rules (slow boots paired with recent driver/app/update changes, unclean shutdowns, hardware errors) with no background service required. With the optional service (`jumpbag setup --service` or `install.ps1 -Service`), it runs event-driven `EventLogWatcher` rules with near-zero idle CPU and writes findings locally, for the agent and, with `--tray`, a tray icon. See [docs/watcher.md](docs/watcher.md).
+## Optional extras
 
-### Make the machine yours, and do it again on the next install
+- `jumpbag setup --service`, from an admin terminal, adds a watcher that runs in the background. It notices slow boots, crashes and disk errors as they happen.
+- `jumpbag setup --tray` adds a tray icon. It shows what the watcher found, and whether an admin session is open.
 
-- **Tweak and setup packs:** `debloat` (Store apps), `privacy`, `explorer`, `gaming`, `registry`, `time`, and `keyboard`, along with `dev`, `updates`, `power`, `startup` and `wsl`, all using the same capture/undo engine.
-- **Recipes:** `jumpbag recipe export <folder>` turns your journaled settings into a shareable `recipe.yaml` for git; `show`, `drift` and `apply --yes` inspect a recipe, check a PC against it, and replay what's missing on a fresh install. See [docs/recipes.md](docs/recipes.md).
+Both are off unless you ask for them. To remove one, run `jumpbag setup --remove --service` or `jumpbag setup --remove --tray`.
 
-## Nets, not fences
+## Build from source
 
-- **Transactions and undo, for JumpBag's actions:** every action saves what it will change to a JSON journal, verifies the result, and rolls back on its own if the check fails. `jumpbag undo <id>` puts a change back later; `jumpbag undo --since <id>` puts back that change and every later one. A failed rollback sets a safety stop that blocks every change until you clear it (`jumpbag safety-stop clear`).
-- **Checkpoints, diff and rollback, for everything else:** `jumpbag checkpoint` saves the state tinkering changes (the registry where tweaks live, services, power plans, scheduled tasks, hosts and startup files, boot configuration, optional features, apps, Defender exclusions) in about 15 seconds. `jumpbag diff` then lists what changed since, from the agent's shell, a tweak script or an installer, and names the JumpBag action behind registry and service changes it made. `jumpbag rollback` puts it back, after saving the current state so the rollback can be rolled back too. `jumpbag capture <key|service:name|task:path|file>` saves a single item before a change by hand. See [docs/time-machine.md](docs/time-machine.md).
-- **Recipes:** `jumpbag recipe export <folder>` writes the settings in the journal (and, commented out, the commands `exec` ran) as a recipe to keep in a git repository. `jumpbag recipe show <folder | git URL>` prints every step and command before anything runs, `drift` lists what on this PC no longer matches, and `apply --yes` takes a checkpoint and runs each step not already in place. See [docs/recipes.md](docs/recipes.md).
-- **Hazards, named and approved:** boot configuration, security protections (Defender, firewall, UAC, VBS), sign-in and malware hiding places (Winlogon, IFEO), core services and boot drivers, Windows' own files and wiping disks are hazards. The plan says what can go wrong and the way back, and the change waits for `--yes`. Nothing is refused for being risky.
-- **Dead-man's switch:** network and display changes revert on their own if the PC stops answering, even if the agent dies; elevated runs also arm a `SYSTEM` task for it.
-- **Full PowerShell packs:** pack scripts are ordinary PowerShell, no language restrictions; the engine reads them to find hazards before they run.
-- **Tested for real:** reversible actions and 20 planted broken-PC scenarios run end to end in Windows Sandbox. See [docs/SAFETY.md](docs/SAFETY.md), including the risks JumpBag accepts on purpose, and [docs/scenarios.md](docs/scenarios.md).
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
-## Tell us how it went
+```powershell
+git clone https://github.com/Grecil/JumpBag.git
+cd JumpBag
+powershell -NoProfile -ExecutionPolicy Bypass -File .\skill\install.ps1
+```
 
-Used JumpBag on a real problem? At the end of the session, paste the prompt in [docs/tester-report.md](docs/tester-report.md) into your agent. It writes a short report on what helped, what was wrong and what was missing, and asks you a few questions. Email the report to grecilunadkat@gmail.com, post it as a [GitHub issue](https://github.com/Grecil/JumpBag/issues/new?title=Tester%20report%3A%20) if you're fine with it being public, or message [@grecil_](https://x.com/grecil_) on X.
+This builds a release and runs the same setup. Add `-Service` or `-Tray` for the extras.
+
+## Feedback
+
+Tell us how it went, especially what didn't work. At the end of a session, paste the prompt from [docs/tester-report.md](docs/tester-report.md) into your agent, and it writes a short report. Send the report to grecilunadkat@gmail.com, open a [GitHub issue](https://github.com/Grecil/JumpBag/issues/new?title=Tester%20report%3A%20), or message [@grecil_](https://x.com/grecil_) on X.
 
 ## Docs
 
-- Guides: [insight tools](docs/insight.md) · [network](docs/network.md) · [repair & drivers](docs/repair-and-drivers.md) · [WSL](docs/wsl.md) · [dev setup](docs/dev.md) · [sharing](docs/sharing.md) · [checkpoints, diff and rollback](docs/time-machine.md) · [recipes](docs/recipes.md) · [peripherals](docs/peripherals.md) · [settings](docs/settings.md) · [watcher](docs/watcher.md)
-- Reference: [SAFETY.md](docs/SAFETY.md) · [pack authoring](docs/pack-authoring.md) · [scenarios](docs/scenarios.md)
-- Project: [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [tester report](docs/tester-report.md)
+- **Guides:** [tools](docs/insight.md) · [network](docs/network.md) · [repair and drivers](docs/repair-and-drivers.md) · [WSL](docs/wsl.md) · [developer setup](docs/dev.md) · [sharing, accounts and permissions](docs/sharing.md) · [displays, sound and printers](docs/peripherals.md) · [everyday settings](docs/settings.md) · [checkpoints and rollback](docs/time-machine.md) · [recipes](docs/recipes.md) · [watcher](docs/watcher.md)
+- **Reference:** [safety](docs/SAFETY.md) · [writing packs](docs/pack-authoring.md) · [test scenarios](docs/scenarios.md)
+- **Project:** [changelog](CHANGELOG.md) · [contributing](CONTRIBUTING.md) · [security](SECURITY.md)
 
 ## License
 
-[Apache 2.0](LICENSE). Each release zip lists the libraries inside it, with their licences, in `THIRD-PARTY-NOTICES.txt`.
+[Apache 2.0](LICENSE). Each release lists the licenses of the libraries it uses in `THIRD-PARTY-NOTICES.txt`.
