@@ -11,9 +11,67 @@ Describe 'Remote Desktop guards' {
             $env:SESSIONNAME = 'RDP-Tcp#3'
             { NotInRemoteSession } | Should -Throw '*cut it*'
             $env:SESSIONNAME = 'Console'
+            Mock Get-SessionProtocolType { 0 }
             NotInRemoteSession | Should -BeTrue
         }
         finally { $env:SESSIONNAME = $saved }
+    }
+
+    It 'refuses when the session protocol type is RDP even if SESSIONNAME is missing or Console' {
+        $saved = $env:SESSIONNAME
+        try {
+            Mock Get-SessionProtocolType { 2 }
+            $env:SESSIONNAME = 'Console'
+            { NotInRemoteSession } | Should -Throw '*cut it*'
+            $env:SESSIONNAME = ''
+            { NotInRemoteSession } | Should -Throw '*cut it*'
+        }
+        finally { $env:SESSIONNAME = $saved }
+    }
+
+    It 'fails TestRdpOff when a Remote Desktop firewall rule is still enabled' {
+        Mock GetRdp {
+            @{
+                denied = 1
+                nla = 1
+                rules = @(
+                    @{ name = 'RemoteDesktop-UserMode-In-TCP'; enabled = 'True'; profile = 'Private' },
+                    @{ name = 'RemoteDesktop-UserMode-In-UDP'; enabled = 'False'; profile = 'Private' }
+                )
+            }
+        }
+        TestRdpOff | Should -BeFalse
+    }
+
+    It 'passes TestRdpOff when RDP is denied and both firewall rules are disabled' {
+        Mock GetRdp {
+            @{
+                denied = 1
+                nla = 1
+                rules = @(
+                    @{ name = 'RemoteDesktop-UserMode-In-TCP'; enabled = 'False'; profile = 'Private' },
+                    @{ name = 'RemoteDesktop-UserMode-In-UDP'; enabled = 'False'; profile = 'Private' }
+                )
+            }
+        }
+        TestRdpOff | Should -BeTrue
+    }
+}
+
+Describe 'Discovery delayed auto-start' {
+    It 'captures and restores delayed auto-start on FDResPub' {
+        Mock Get-PrivateRules { @() }
+        Mock Get-CimInstance { [pscustomobject] @{ StartMode = 'Auto'; DelayedAutoStart = $true } }
+        $captured = GetDiscovery
+        $captured.startMode | Should -Be 'Auto'
+        $captured.delayedAutoStart | Should -BeTrue
+
+        $script:scArgs = @()
+        Mock Get-CimInstance { [pscustomobject] @{ StartMode = 'Auto'; DelayedAutoStart = $false } }
+        Mock Restore-RuleStates { }
+        function sc.exe { $script:scArgs = $args; $global:LASTEXITCODE = 0 }
+        RestoreDiscovery -Captured $captured
+        $script:scArgs | Should -Be @('config', 'FDResPub', 'start=', 'delayed-auto')
     }
 }
 

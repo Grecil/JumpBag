@@ -13,7 +13,7 @@ elevation: required
 reboot: suggested
 applies: reboot
 touches: [services]
-commands: [Set-Service]
+commands: [Get-CimInstance, Set-Service, sc.exe]
 
 params:
   name:

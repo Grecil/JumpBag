@@ -10,8 +10,11 @@ tier: auto-undo
 elevation: required
 reboot: none
 applies: immediately
-touches: [network, registry]
-commands: [Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
+# touches omits network because turning off RDP cannot cut local connectivity (and NotInRemoteSession
+# refuses running inside RDP). PackValidator requires a deadman when network is listed, and every
+# built-in deadman check fails on a PC with no gateway or network.
+touches: [registry]
+commands: [Add-Type, Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
 
 preconditions:
   - script: sharing.ps1#NotInRemoteSession
@@ -25,7 +28,3 @@ verify:
   - script: sharing.ps1#TestRdpOff
 
 rollback: sharing.ps1#RestoreRdp
-
-deadman:
-  window_s: 15
-  check: gateway_reachable

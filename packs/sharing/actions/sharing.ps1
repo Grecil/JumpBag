@@ -94,7 +94,11 @@ function HasFileSharingRules {
 
 function GetDiscovery {
     $service = Get-CimInstance -ClassName Win32_Service -Filter "Name = 'FDResPub'"
-    return @{ rules = (Get-RuleStates -Rules (Get-PrivateRules -Group $DiscoveryGroup)); startMode = "$($service.StartMode)" }
+    return @{
+        rules = (Get-RuleStates -Rules (Get-PrivateRules -Group $DiscoveryGroup))
+        startMode = "$($service.StartMode)"
+        delayedAutoStart = [bool]$service.DelayedAutoStart
+    }
 }
 
 function EnableDiscovery {
@@ -113,7 +117,18 @@ function TestDiscovery {
 function RestoreDiscovery {
     param([hashtable] $Captured)
     Restore-RuleStates -States $Captured.rules
-    $mode = switch ("$($Captured.startMode)") { 'Auto' { 'Automatic' } 'Disabled' { 'Disabled' } default { 'Manual' } }
+    $current = Get-CimInstance -ClassName Win32_Service -Filter "Name = 'FDResPub'" -ErrorAction SilentlyContinue
+    if ($current -and "$($current.StartMode)" -eq "$($Captured.startMode)" -and ([bool]$current.DelayedAutoStart -eq [bool]$Captured.delayedAutoStart)) {
+        return
+    }
+    if ("$($Captured.startMode)" -eq 'Auto') {
+        # sc.exe works for delayed-auto in Windows PowerShell 5.1 and clears DelayedAutoStart for start= auto.
+        $scMode = if ($Captured.delayedAutoStart) { 'delayed-auto' } else { 'auto' }
+        $output = (& sc.exe config FDResPub start= $scMode 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { throw "sc.exe config FDResPub start= $scMode failed (exit code $LASTEXITCODE): $output" }
+        return
+    }
+    $mode = switch ("$($Captured.startMode)") { 'Disabled' { 'Disabled' } default { 'Manual' } }
     Set-Service -Name FDResPub -StartupType $mode
 }
 
@@ -144,8 +159,41 @@ function CanHostRdp {
     return $true
 }
 
+function Get-SessionProtocolType {
+    if (-not ('JumpBagSharingWts' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class JumpBagSharingWts {
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool WTSQuerySessionInformationW(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytesReturned);
+
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
+
+    public static int ClientProtocolType() {
+        IntPtr buffer;
+        int bytes;
+        // WTS_CURRENT_SESSION = -1, WTSClientProtocolType = 16 (0 console, 1 ICA, 2 RDP).
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, 16, out buffer, out bytes) || buffer == IntPtr.Zero)
+            return -1;
+        try {
+            return bytes >= 2 ? (ushort)Marshal.ReadInt16(buffer) : -1;
+        } finally {
+            WTSFreeMemory(buffer);
+        }
+    }
+}
+'@
+    }
+    return [JumpBagSharingWts]::ClientProtocolType()
+}
+
 function NotInRemoteSession {
-    if ("$env:SESSIONNAME" -like 'RDP-*') { throw 'This session is itself a Remote Desktop connection; turning Remote Desktop off would cut it. Do it from the PC itself.' }
+    if ("$env:SESSIONNAME" -like 'RDP-*' -or (Get-SessionProtocolType) -eq 2) {
+        throw 'This session is itself a Remote Desktop connection; turning Remote Desktop off would cut it. Do it from the PC itself.'
+    }
     return $true
 }
 
@@ -176,12 +224,26 @@ function DisableRdp {
 }
 
 function TestRdpOff {
-    return (GetRdp).denied -eq 1
+    $state = GetRdp
+    $open = @($state.rules | Where-Object { $_.enabled -ne 'False' })
+    return $state.denied -eq 1 -and $open.Count -eq 0
 }
 
 function RestoreRdp {
     param([hashtable] $Captured)
-    Set-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value $Captured.nla -Type DWord
-    Set-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value $Captured.denied -Type DWord
-    Restore-RuleStates -States $Captured.rules
+    $current = GetRdp
+    if ($current.nla -ne $Captured.nla) {
+        Set-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value $Captured.nla -Type DWord
+    }
+    if ($current.denied -ne $Captured.denied) {
+        Set-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value $Captured.denied -Type DWord
+    }
+    $changedRules = @($Captured.rules | Where-Object {
+        $wanted = $_
+        $match = @($current.rules | Where-Object { $_.name -eq $wanted.name -and $_.enabled -eq $wanted.enabled -and $_.profile -eq $wanted.profile })
+        $match.Count -eq 0
+    })
+    if ($changedRules.Count -gt 0) {
+        Restore-RuleStates -States $changedRules
+    }
 }

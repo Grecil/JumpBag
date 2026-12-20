@@ -12,7 +12,7 @@ elevation: required
 reboot: none
 applies: immediately
 touches: [network, services]
-commands: [Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object, Get-CimInstance, Set-Service, Start-Service]
+commands: [Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object, Get-CimInstance, Set-Service, Start-Service, sc.exe]
 
 preconditions:
   - script: sharing.ps1#HasDiscoveryRules
