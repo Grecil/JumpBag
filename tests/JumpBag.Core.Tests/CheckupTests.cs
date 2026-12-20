@@ -105,16 +105,22 @@ public sealed class CheckupTests
         Assert.Contains(report.NotChecked, n => n.Contains("benchmark_network", StringComparison.Ordinal)); // what it leaves out on purpose
     }
 
-    // Many checks at once, each blocking its thread for a while (as WMI calls do): with a thread of their own,
-    // none starts late, so all finish within one check's time, not the pool's slow ramp-up.
+    // Many checks at once, each blocking its thread (as WMI calls do) until all have started. With a thread of their
+    // own that takes no time. The shared pool adds about two threads a second, so there they'd run out of time.
     [Fact]
     public void ChecksDontWaitForThreads()
     {
-        var sources = Enumerable.Range(0, 30)
-            .Select(i => new Checkup.Checkup.Source($"blocking{i}", "get_x", TimeSpan.FromSeconds(3), () => { Thread.Sleep(1000); return new { findings = Array.Empty<string>() }; }))
+        using var started = new CountdownEvent(60);
+        var sources = Enumerable.Range(0, 60)
+            .Select(i => new Checkup.Checkup.Source($"blocking{i}", "get_x", TimeSpan.FromSeconds(12), () =>
+            {
+                started.Signal();
+                started.Wait(TimeSpan.FromSeconds(30));
+                return new { findings = Array.Empty<string>() };
+            }))
             .ToList();
 
-        var report = Checkup.Checkup.Run(sources, TimeSpan.FromSeconds(5));
+        var report = Checkup.Checkup.Run(sources, TimeSpan.FromSeconds(12));
 
         Assert.DoesNotContain(report.NotChecked, n => n.StartsWith("Blocking", StringComparison.Ordinal));
     }
