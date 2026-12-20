@@ -9,7 +9,8 @@ namespace JumpBag.Engine.Checkpoints;
 
 internal sealed record SavedTask(string Path, bool Enabled, string Xml);
 
-internal sealed record TaskChange(string Path, SavedTask? Old, SavedTask? New);
+/// <param name="OnlyOnOff">Rollback turns the task on or off and leaves its definition: its program updated that since.</param>
+internal sealed record TaskChange(string Path, SavedTask? Old, SavedTask? New, bool OnlyOnOff = false);
 
 /// <summary>The tasks saved, and what couldn't be read: nothing is known about that, so diff and rollback leave it out.</summary>
 internal sealed class TaskSnapshot
@@ -31,7 +32,7 @@ internal sealed class TaskSnapshot
 /// rollback turns them back on and re-creates them from the saved XML. Windows rewrites the definitions of its own
 /// tasks (\Microsoft\Windows) during updates, so for those only on, off, added and removed count.
 /// </summary>
-internal sealed class TasksArea : ICheckpointArea
+internal sealed partial class TasksArea : ICheckpointArea
 {
     public string Name => "tasks";
 
@@ -71,10 +72,10 @@ internal sealed class TasksArea : ICheckpointArea
         var old = CheckpointStore.ReadGzip<TaskSnapshot>(Path.Combine(folder, FileName));
         if (old is null)
             return [];
-        return Compare(info, old, Read(info.Tasks, notes), Elevation.IsElevated(), notes);
+        return Compare(info, old, Read(info.Tasks, notes), Elevation.IsElevated(), notes, SystemCollector.WindowsBuild());
     }
 
-    internal static List<Change> Compare(CheckpointInfo info, TaskSnapshot old, TaskSnapshot now, bool elevated, List<string> notes)
+    internal static List<Change> Compare(CheckpointInfo info, TaskSnapshot old, TaskSnapshot now, bool elevated, List<string> notes, string? windowsBuild = null)
     {
         // Windows always has tasks: an earlier JumpBag saved a Task Scheduler it couldn't read as having none.
         if (info.Tasks.Count == 0 && old.Tasks.Count == 0 && old.Unreadable.Count == 0)
@@ -82,7 +83,7 @@ internal sealed class TasksArea : ICheckpointArea
         if (old.Unreadable.Contains(Root))
             notes.Add("tasks: Task Scheduler couldn't be read when this checkpoint was taken, so tasks are left out.");
         bool Known(SavedTask task) => old.Knows(task.Path) && now.Knows(task.Path);
-        var changes = Compare(old.Tasks.Where(Known).ToList(), now.Tasks.Where(Known).ToList());
+        var changes = Compare(old.Tasks.Where(Known).ToList(), now.Tasks.Where(Known).ToList(), newBuild: TimeMachine.UpdatedSince(info, windowsBuild) is not null);
 
         // Task Scheduler doesn't say that it leaves out tasks this account may not see. So a task that only the reading
         // with administrator rights has may have been there all along, or be there still.
@@ -97,42 +98,104 @@ internal sealed class TasksArea : ICheckpointArea
         return changes;
     }
 
-    internal static List<Change> Compare(List<SavedTask> old, List<SavedTask> now)
+    /// <param name="newBuild">Windows was updated in between: that adds tasks of its own.</param>
+    internal static List<Change> Compare(List<SavedTask> old, List<SavedTask> now, Func<string, bool>? fileExists = null, bool newBuild = false)
     {
+        fileExists ??= File.Exists;
         old = old.Where(t => !IsNoise(t.Path)).ToList();
         now = now.Where(t => !IsNoise(t.Path)).ToList();
         var before = old.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
         var after = now.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
         var changes = new List<Change>();
+        var renamed = NamedForTheirVersion(old.Where(t => !after.ContainsKey(t.Path)), now.Where(t => !before.ContainsKey(t.Path)));
         foreach (var task in old.OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
         {
             if (!after.TryGetValue(task.Path, out var current))
             {
+                if (renamed.Contains(task.Path))
+                    continue;
+
                 // A task set to delete itself once it expires went the way it was made to.
                 if (task.Xml.Contains("<DeleteExpiredTaskAfter>", StringComparison.Ordinal) || OneRun(task.Path))
                     continue;
-                changes.Add(Make("removed", task.Path, OnOff(task), null, new TaskChange(task.Path, task, null)));
+                changes.Add(Make("removed", task.Path, OnOff(task), null, new TaskChange(task.Path, task, null),
+                    ProgramGone(task, fileExists) is { } gone ? $"its program ({gone}) is gone, so rollback leaves the task out" : null));
                 continue;
             }
 
+            var updated = UpdatedSince(task, current, fileExists);
             if (task.Enabled != current.Enabled)
-                changes.Add(Make("changed", task.Path, OnOff(task), OnOff(current), new TaskChange(task.Path, task, current)));
+                changes.Add(Make("changed", task.Path, OnOff(task), OnOff(current), new TaskChange(task.Path, task, current, OnlyOnOff: updated is not null)));
             else if (!IsWindows(task.Path) && Hash(task.Xml) != Hash(current.Xml))
-                changes.Add(Make("changed", task.Path, "definition " + Hash(task.Xml)[..8], "definition " + Hash(current.Xml)[..8], new TaskChange(task.Path, task, current)));
+                changes.Add(Make("changed", task.Path, "definition " + Hash(task.Xml)[..8], "definition " + Hash(current.Xml)[..8], new TaskChange(task.Path, task, current), updated));
         }
 
-        foreach (var task in now.Where(t => !before.ContainsKey(t.Path)).OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
-            changes.Add(Make("added", task.Path, null, OnOff(task), new TaskChange(task.Path, null, task)));
+        foreach (var task in now.Where(t => !before.ContainsKey(t.Path) && !renamed.Contains(t.Path)).OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
+            changes.Add(Make("added", task.Path, null, OnOff(task), new TaskChange(task.Path, null, task),
+                newBuild && IsWindows(task.Path) ? "it is among Windows' own tasks, and Windows was updated since the checkpoint. Rollback leaves it there (delete it yourself if something else added it)" : null));
         return changes;
     }
 
-    private static Change Make(string what, string path, string? before, string? after, TaskChange key) => new()
+    /// <summary>The first program a task runs that is named by its full path and isn't there. Null when there's none.</summary>
+    private static string? ProgramGone(SavedTask task, Func<string, bool> fileExists) => Commands(task)
+        .Select(StartupCollector.Readings)
+        .FirstOrDefault(readings => readings.Count > 0 && readings.TrueForAll(path => DrivePath().IsMatch(path) && !fileExists(path)))?[^1];
+
+    private static IEnumerable<string> Commands(SavedTask task) => Command().Matches(task.Xml).Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim());
+
+    /// <summary>What a task runs, whatever version of it.</summary>
+    private static string Runs(SavedTask task) => VersionOrId().Replace(string.Join('\n', CommandOrArguments().Matches(task.Xml).Select(m => m.Value)), "*");
+
+    /// <summary>Why the old definition stays away: the task's program updated itself since, and changed the task to match.</summary>
+    private static string? UpdatedSince(SavedTask old, SavedTask now, Func<string, bool> fileExists)
+    {
+        if (ProgramGone(old, fileExists) is { } gone && ProgramGone(now, fileExists) is null)
+            return $"the old definition runs {gone}, which is gone. Rollback leaves the new one";
+        static string? Version(SavedTask task) => RegisteredVersion().Match(task.Xml) is { Success: true } match ? match.Groups[1].Value : null;
+        return Version(old) is { } then && Version(now) is { } current && then != current && Runs(old).Equals(Runs(now), StringComparison.OrdinalIgnoreCase)
+            ? $"its program updated the task since the checkpoint (version {then}, now {current}). Rollback leaves the new one"
+            : null;
+    }
+
+    /// <summary>
+    /// Tasks whose name holds their program's version: an update deletes one and adds the next, which runs the same
+    /// program in its new folder. The paths on both sides that pair up.
+    /// </summary>
+    private static HashSet<string> NamedForTheirVersion(IEnumerable<SavedTask> removed, IEnumerable<SavedTask> added)
+    {
+        static string Bare(SavedTask task) => $"{VersionOrId().Replace(task.Path, "*")}\n{task.Enabled}\n{Runs(task)}";
+        var next = added.ToLookup(Bare, t => t.Path, StringComparer.OrdinalIgnoreCase);
+        return removed.Where(t => VersionInName().IsMatch(t.Path) && next.Contains(Bare(t)))
+            .SelectMany(t => next[Bare(t)].Append(t.Path))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    [GeneratedRegex(@"<Command>([^<]+)</Command>", RegexOptions.CultureInvariant)]
+    private static partial Regex Command();
+
+    [GeneratedRegex(@"<(Command|Arguments)>[^<]*</\1>", RegexOptions.CultureInvariant)]
+    private static partial Regex CommandOrArguments();
+
+    [GeneratedRegex(@"<RegistrationInfo>(?:(?!</RegistrationInfo>).)*<Version>([^<]+)</Version>", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex RegisteredVersion();
+
+    [GeneratedRegex(@"^[A-Za-z]:\\", RegexOptions.CultureInvariant)]
+    private static partial Regex DrivePath();
+
+    [GeneratedRegex(@"[0-9]+(\.[0-9]+){2,3}", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionInName();
+
+    [GeneratedRegex(@"[0-9]+(\.[0-9]+){2,3}|\{[0-9A-F-]{36}\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionOrId();
+
+    private static Change Make(string what, string path, string? before, string? after, TaskChange key, string? cantPutBack = null) => new()
     {
         Area = "tasks",
         Item = path,
         What = what,
         Before = before,
         After = after,
+        CantPutBack = cantPutBack,
         NeedsAdmin = path.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase),
         Key = key,
     };
@@ -144,6 +207,10 @@ internal sealed class TasksArea : ICheckpointArea
     private static readonly string[] NoisePatterns =
     [
         @"\\Microsoft\\Windows\\WindowsAI\\ClickToDo\\ModelCachingIdle",
+        // Windows Update turns these on while it has work left.
+        @"\\Microsoft\\Windows\\UpdateOrchestrator\\Schedule (Wake To )?Work",
+        // The tips Windows shows, each with tasks of its own.
+        @"\\SoftLanding\\S-1-[0-9-]+\\.+",
     ];
 
     private static readonly Regex Noise = new(string.Join('|', NoisePatterns.Select(p => $"^(?:{p})$")),
@@ -186,7 +253,7 @@ internal sealed class TasksArea : ICheckpointArea
                 result = Schtasks(["/delete", "/tn", task.Path, "/f"]);
                 did = "deleted";
             }
-            else if (task.New is null || (!IsWindows(task.Path) && task.New.Xml != task.Old.Xml))
+            else if (task.New is null || (!IsWindows(task.Path) && !task.OnlyOnOff && task.New.Xml != task.Old.Xml))
             {
                 var xml = Path.Combine(Path.GetTempPath(), $"jumpbag-task-{Guid.NewGuid():N}.xml");
                 File.WriteAllText(xml, task.Old.Xml, Encoding.Unicode);

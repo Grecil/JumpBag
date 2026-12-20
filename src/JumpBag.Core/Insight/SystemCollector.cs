@@ -77,6 +77,14 @@ public static partial class SystemCollector
         };
     }
 
+    /// <summary>The Windows build and the update on it, as winver shows them: 26300.9974. Null when the registry doesn't say.</summary>
+    public static string? WindowsBuild()
+    {
+        const string currentVersion = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        var build = Reg.Str(RegistryHive.LocalMachine, currentVersion, "CurrentBuildNumber");
+        return Reg.Int(RegistryHive.LocalMachine, currentVersion, "UBR") is { } ubr && build is not null ? $"{build}.{ubr}" : build;
+    }
+
     private static OsInfo? CollectOs(List<string> notes)
     {
         var os = Wmi.Query(Wmi.Cimv2, "SELECT Caption, BuildNumber, OSArchitecture, InstallDate, LastBootUpTime FROM Win32_OperatingSystem", notes, "Operating system").FirstOrDefault();
@@ -84,9 +92,7 @@ public static partial class SystemCollector
             return null;
 
         const string currentVersion = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-        var build = Wmi.Str(os, "BuildNumber");
-        if (Reg.Int(RegistryHive.LocalMachine, currentVersion, "UBR") is { } ubr)
-            build = $"{build}.{ubr}";
+        var build = WindowsBuild() ?? Wmi.Str(os, "BuildNumber");
 
         var lastBoot = Wmi.Date(os, "LastBootUpTime");
         var firmware = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control", "PEFirmwareType") switch

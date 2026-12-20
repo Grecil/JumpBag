@@ -514,6 +514,9 @@ public class CheckpointAreaTests
     [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "GlobalAssocChangedCounter")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer", "GlobalAssocChangedCounter")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "GUID")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "MinimumBuffers")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "MaximumBuffers")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting", "PreviousTelemetryMode")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Parameters", "BootPlan")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Parameters", "ReadyBootPlanAge")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost\Parameters", "EffectivePends")]
@@ -551,6 +554,7 @@ public class CheckpointAreaTests
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot", "AvailableUpdates")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\FeatureManagement\Overrides\4\1914535564", "EnabledState")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\DiagTrack-Listener", "Start")]
+    [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting", "Disabled")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\WPR_initiated_DiagTrackMiniLogger_WPR System Collector", "Start")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Services\rdyboost", "Start")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "SpynetReporting")]
@@ -831,13 +835,13 @@ public class CheckpointAreaTests
             identifier              {9dea862c-5cdd-4e70-acc1-f32b344d4795}
             device                  partition=\Device\HarddiskVolume1
             description             Windows Boot Manager
-            displayorder            {a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}
+            displayorder            {791a51f2-f159-11f1-aa59-00155d4a8601}
                                     {b2721d73-1db4-4c62-bf78-c548a880142d}
             timeout                 30
 
             Windows Boot Loader
             -------------------
-            identifier              {a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}
+            identifier              {791a51f2-f159-11f1-aa59-00155d4a8601}
             description             Windows 11
             hypervisorlaunchtype    Auto
             """;
@@ -846,10 +850,70 @@ public class CheckpointAreaTests
         var parsed = BootArea.Parse(before);
         var changes = BootArea.Compare(parsed, BootArea.Parse(after));
 
-        Assert.Equal("{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}, {b2721d73-1db4-4c62-bf78-c548a880142d}", parsed["{9dea862c-5cdd-4e70-acc1-f32b344d4795}"]["displayorder"]);
+        Assert.Equal(["device", "description", "displayorder", "timeout"], parsed["{9dea862c-5cdd-4e70-acc1-f32b344d4795}"].Keys); // not the next title
+        Assert.Equal("{791a51f2-f159-11f1-aa59-00155d4a8601}, {b2721d73-1db4-4c62-bf78-c548a880142d}", parsed["{9dea862c-5cdd-4e70-acc1-f32b344d4795}"]["displayorder"]);
         Assert.Contains(changes, c => c.Item == "boot entry {9dea862c-5cdd-4e70-acc1-f32b344d4795} (Windows Boot Manager): timeout" && c.Before == "30" && c.After == "7");
         Assert.Contains(changes, c => c.Item.EndsWith("(Windows 11): hypervisorlaunchtype", StringComparison.Ordinal) && c.After == "Off");
         Assert.All(changes, c => Assert.Equal("boot", c.Hazard?.Kind)); // putting the boot configuration back is a boot hazard
+    }
+
+    /// <summary>
+    /// The firmware keeps these itself: Windows gives them new ids, and a USB stick or another system adds its own.
+    /// The type in the title isn't translated.
+    /// </summary>
+    [Fact]
+    public void TheFirmwaresOwnBootEntriesAreLeftOut()
+    {
+        const string before = """
+            Startverwaltung für Firmware
+            -----------------------------
+            Bezeichner              {a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}
+            displayorder            {9dea862c-5cdd-4e70-acc1-f32b344d4795}
+                                    {791a51ee-f159-11f1-aa59-00155d4a8601}
+            timeout                 0
+
+            Windows-Start-Manager
+            ---------------------
+            Bezeichner              {9dea862c-5cdd-4e70-acc1-f32b344d4795}
+            timeout                 30
+
+            Firmwareanwendung (101fffff)
+            ----------------------------
+            Bezeichner              {791a51ee-f159-11f1-aa59-00155d4a8601}
+            description             EFI SCSI Device
+            """;
+        var after = before.Replace("791a51ee", "13861b73", StringComparison.Ordinal).Replace("timeout                 30", "timeout                 7", StringComparison.Ordinal);
+
+        var change = Assert.Single(BootArea.Compare(BootArea.Parse(before), BootArea.Parse(after)));
+
+        Assert.EndsWith(": timeout", change.Item, StringComparison.Ordinal);
+    }
+
+    /// <summary>The boot manager's list names the added entry until it is put back: deleting that entry first, or after a failure, leaves a list that points at nothing.</summary>
+    [Theory]
+    [InlineData(null, "copy {bootmgr}|delete {new}")]
+    [InlineData("refused", "copy {bootmgr}")]
+    public void AnAddedBootEntryIsDeletedOnlyOnceTheSavedOnesAreBack(string? failure, string steps)
+    {
+        const string before = "Windows Boot Manager\n--------------------\nidentifier              {bootmgr}\ndisplayorder            {old}\n";
+        const string after = "Windows Boot Manager\n--------------------\nidentifier              {bootmgr}\ndisplayorder            {new}\n\nWindows Boot Loader\n-------------------\nidentifier              {new}\n";
+        var changes = BootArea.Compare(BootArea.Parse(before), BootArea.Parse(after));
+        changes.Reverse();
+        var done = new List<string>();
+        var log = new RestoreLog();
+
+        BootArea.Restore(changes, log, id => { done.Add("copy " + id); return failure; }, id => { done.Add("delete " + id); return null; });
+
+        Assert.Equal(steps, string.Join('|', done));
+        Assert.Equal(2, log.Results.Count);
+        Assert.All(log.Results, r => Assert.Equal(failure is null, r.Ok));
+    }
+
+    [Fact]
+    public void ABootEntryAfterAFirmwareOneIsReadWhateverItsTitle()
+    {
+        const string listing = "Firmware Application (101fffff)\n-------------------------------\nidentifier              {fw}\n\n-------------------\nidentifier              {loader}\n";
+        Assert.Equal("{loader}", Assert.Single(BootArea.Parse(listing)).Key);
     }
 
     [Fact]

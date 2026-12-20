@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using JumpBag.Core;
+using JumpBag.Core.Insight;
 using JumpBag.Core.Safety;
 using Microsoft.Win32;
 
@@ -180,6 +181,20 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // Seen changing by themselves within two days on a PC in use: Start's recommendation rules, the app list kept
         // for a new PC, lock screen pictures, window positions, display state, time service status, the active networks.
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\(RulesEngine|AppListBackup|SoftLanding|WindowProperties)",
+        // The same, over three weeks with a Windows update, a Defender platform and app updates in them: Windows' feature
+        // tables (levels 0 and 15 of the overrides come with Windows), and its update, boot and certificate records.
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\(Definitions|Staged|FeatureInventory|LastKnownGood|Overrides\\(0|15))",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\(AppID\\(CertStore|CertChainStore)|CI\\Aggregation|IntegrityServices|BGFX|Notifications|WMI\\Security|Cryptography\\Ngc|BitLocker\\PcrMon|Session Manager\\(AppCompatCache|Configuration Manager\\Defrag)|Class\\[^\\]+\\[0-9]{4}\\SSTInfo)",
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\(DeploymentCallbackInfo|Mitigations|Auto Update\\RebootRequired)",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(TPM\\WMI\\PcrInfo|mssmbios\\Data|EventLog\\State|ACPI\\Parameters\\WakeUp|NlaSvc\\Parameters\\Cache)",
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\(DsRoot|Features\\(EcsConfigs|SCC))",
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\VolatileUserMgrKey",
+        // Hyper-V's and Explorer's lists of the network adapters and Store apps there are.
+        @"HKLM\\SYSTEM\\CurrentControlSet\\(Services\\VMSVSF\\Parameters\\NdisAdapters|Control\\Network\\\{4D36E972-E325-11CE-BFC1-08002BE10318\}\\Descriptions)",
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers\\Handlers\\[a-z0-9]{40,60}!.+",
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows Search\\(Tracing\\EventThrottleState|PluginResourceData)",
+        @"HKCU\\Software\\Classes\\(NotificationData|AppUserModelId\\NotifyIconGeneratedAumid_[0-9]+)",
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\(AccountsService|ApplicationAssociationToasts|Census|CloudDirect|GamingConfiguration|Explorer\\(LogonStats|Mru|Substrate))",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\Creative",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(DisplayEnhancementService\\State|FDResPub\\ServiceData|W32Time\\Config\\Status|Dnscache\\Parameters\\DnsActiveIfs)",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\WhqlOnlyEvaluation",
@@ -215,8 +230,11 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // Seen in a clean Windows 11 VM. Explorer bumps its association counter whenever file types change, so
         // writing it back only makes it move again.
         (@"HK(CU|LM)\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer", "GlobalAssocChangedCounter"),
-        // A logger Windows Performance Recorder starts gets a new session GUID each time; its other values stay.
-        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\WPR_initiated_[^\\]+", "GUID"),
+        // A logger Windows Performance Recorder starts gets a new session GUID each time, and the telemetry service sizes
+        // its buffers when it starts; its other values stay.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\WPR_initiated_[^\\]+", "GUID|MinimumBuffers|MaximumBuffers"),
+        // Error Reporting's own note of the telemetry setting it last saw.
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting", "PreviousTelemetryMode"),
         // ReadyBoot's boot plan, retrained by Windows after boots.
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\rdyboost\\Parameters", "BootPlan|ReadyBootPlanAge|EffectivePends"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\rdyboost\\Diagnostics", "ReadyBootTrainingCountSinceLastServicing"),
@@ -226,16 +244,75 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // When Defender last failed to reach its cloud service; left after rollback in every clean-VM run.
         (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Spynet", "LastMAPSFailureTimeString"),
         // Search's revision stamps for the installed-app list.
-        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "InstalledPackagedAppsRevision|InstalledWin32AppsRevision|BingFlightAssignments|SnrBundleVersion"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "InstalledPackagedAppsRevision|InstalledWin32AppsRevision|BingFlightAssignments|SnrBundleVersion|WebView2Version"),
         // Seen changing by themselves within two days on a PC in use.
         (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Start", "Config|LaunchSessionId"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters", "Health"),
-        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\UX Configuration", "AdvertiseLastScheduled|ToastOrSsoTrigger"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\UX Configuration", "AdvertiseLastScheduled|SsoLastScheduled|ToastOrSsoTrigger"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", "PagefileUsage"),
         // When a feature toggle was last seen in use; the toggle itself stays.
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\Overrides\\[^\\]+\\[^\\]+", "ImpressionTime"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Srp\\Gp", "LastSmartlockerEnabled|RuleCount"),
         (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "KGLToGCSUpdatedRevision"),
+        // Seen over three weeks on a PC in use. The licence (ProductPolicy) and the note that an update waits for the next
+        // start (SystemUpdateOnBoot) must never be written back. Of a tray icon, only IsPromoted is someone's choice.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\ProductOptions", "ProductPolicy"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager", "SystemUpdateOnBoot"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Executive", "UuidSequenceNumber"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters", "BaseTime"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control", "LastBootShutdown"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Windows", "CSDBuildNumber"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Protected", "RevocationListLastLCUCreationTime"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa", "LsaPid"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\MUI\\StringCacheSettings", "StringCacheGeneration"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server", "InstanceID"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Winresume", "ResumeContext"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing", "Refire.+"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl\\FullLiveKernelReports(\\[^\\]+)?", "LastFullLiveReport"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\[^\\]+", "FileCounter"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\\{[^\\]+\}", "LastDeleteDate"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Printers\\[^\\]+", "ChangeID|DeviceInterfaceId|PrintQueueV4DriverDirectory|QueueInstanceId"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Printers\\[^\\]+\\PrinterDriverData", "V4_Config_.*ChangeID.*"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Environments\\[^\\]+\\Drivers\\.+", "DriverVersion|DriverDate|InfPath"),
+        // The driver packages that use a driver, and a text that only describes.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\[^\\]+", "Owners|Description"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\ACPI\\Parameters", "BatteryFeaturesGranted"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NetBIOS\\Linkage", "LanaMap"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\IntcOED\\Parameters", @"(Fw|Libs|Topology)(\\.+)?"), // how often Intel's sound driver loaded each file
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\\{[^\\]+\}\\[0-9]{4}", "LTROBFF"), // a Realtek driver writes it as the PC wakes
+        (@"HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\TileDataModel\\Migration", "DBDeleted"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CrossDeviceResume\\Configuration", "PauseFeatureExpiryDate"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunNotification", "StartupTNoti.+"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers\\EventHandlers\\.+", "[a-z0-9]{40,60}!.+"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\KslD", "Version"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\TPM", "OsBootCount"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\TPM\\WMI", "AIKEnrollmentErrorCode|AIKCertAcquiredExpired|WindowsAIKHash"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\srvnet\\Parameters", "MajorSequence"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "Guid"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NetBIOS\\Parameters", "MaxLana"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\PushToInstall\\Parameters", "LastAppUpdateRecoveryRunDate"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\TimeProviders\\NtpClient", "SpecialPollTimeRemaining"),
+        // The rules Windows' container network writes again at each start, for an address that is new each time.
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules", "HNS Container Networking - .+"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Features", "TamperProtectionSource"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Miscellaneous Configuration", "BddUpdateFailure|DeltaUpdateFailure"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Search", "CurrentVersion"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows\\Dwm", "DwmInitSessionActivityId_[0-9a-f]+"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows", "Win32kLastWriteTime"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "ShutdownFlags"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation", "updateskips"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\FaceLogon", "CredProvUncompletedInstances"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "WebSearchProviderPackageVersion"),
+        (@"HKCU\\Control Panel\\NotifyIconSettings", "UIOrderList"),
+        (@"HKCU\\Control Panel\\NotifyIconSettings\\[0-9]+", "(?!IsPromoted$).*"),
+        (@"HKCU\\Software\\Classes\\AppX[0-9a-z]{32}\\(Application|DefaultIcon)", "(ApplicationIcon)?"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer", "LogonCount"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\QuietHours", "FullScreenProcess"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings", "QuietHoursTelemetryLastRun"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings", "WebSearchInstalledVersion"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Security and Maintenance\\Providers\\.+", "LastKnownState"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\UnifiedConsent\\.+", "lastModified"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\Shell\\Copilot", "CopilotLogonTelemetryTime"),
         // Requests Windows uses up at the next start: putting old ones back can rename or delete files that moved on.
         (@"HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Control\\Session Manager", "PendingFileRenameOperations2?"),
         // SystemRestorePointCreationFrequency is a setting and stays.
@@ -295,7 +372,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         var now = Read(old.Roots);
         if (now.UnreadableValues.Count > 0)
             notes.Add($"registry: {now.UnreadableValues.Count} value(s) couldn't be read now and are left out.");
-        return Compare(old, now, info);
+        return Compare(old, now, info, windowsBuild: SystemCollector.WindowsBuild());
     }
 
     /// <summary>
@@ -335,9 +412,10 @@ internal sealed partial class RegistryArea : ICheckpointArea
             yield return current;
     }
 
-    internal static List<Change> Compare(RegistrySnapshot old, RegistrySnapshot now, CheckpointInfo info, RegistryEnvironment? env = null)
+    internal static List<Change> Compare(RegistrySnapshot old, RegistrySnapshot now, CheckpointInfo info, RegistryEnvironment? env = null, string? windowsBuild = null)
     {
         env ??= RegistryEnvironment.Default;
+        var sameBuild = info.WindowsBuild is not null && info.WindowsBuild == windowsBuild;
         var unreadable = old.Unreadable.Concat(now.Unreadable).ToList();
         bool Hidden(string key) => unreadable.Any(u => Under(key, u));
         var unreadableValues = old.UnreadableValues.Concat(now.UnreadableValues)
@@ -354,15 +432,18 @@ internal sealed partial class RegistryArea : ICheckpointArea
         var removed = old.Keys.Keys.Where(k => !now.Keys.ContainsKey(k) && !Hidden(k)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = now.Keys.Keys.Where(k => !old.Keys.ContainsKey(k) && !Hidden(k)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var perUserApps = ComputePerUserApps(added, now, env);
+        var devices = new DeviceHistory(old, now);
 
         // Keys with no values anywhere under them are left out: Windows creates and drops empty ones by itself
         // (policy and IPsec stores, for one), and an empty key rarely changes how anything behaves.
         foreach (var key in removed.Where(k => !removed.Contains(Parent(k))).Order(StringComparer.OrdinalIgnoreCase))
         {
             var values = old.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
-            if (values <= 0 || IsAppRegistration(key, old))
+            if (values <= 0 || IsAppRegistration(key, old) || IsRollout(key, old.Keys[key], null, sameBuild) || devices.CameOrWent(key))
                 continue;
             var leftAlone = RunOnceLeftAlone(RegChangeKind.RemovedKey, key)
+                ?? (DeviceInstance().IsMatch(key) ? "a device removed since the checkpoint. Rollback doesn't bring it back" : null)
+                ?? devices.DriverUpdated(key)
                 ?? (PerUserUninstallKey().IsMatch(key) ? "an app uninstalled since the checkpoint. Rollback doesn't install it again" : null)
                 ?? MissingRemovedKeyReason(key, old, now, env);
             Add(new RegChange(RegChangeKind.RemovedKey, key, null, null, null), $"key with {values} value(s)", null, leftAlone);
@@ -371,47 +452,52 @@ internal sealed partial class RegistryArea : ICheckpointArea
         foreach (var key in added.Where(k => !added.Contains(Parent(k))).Order(StringComparer.OrdinalIgnoreCase))
         {
             var values = now.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
-            if (values == 0 || IsAppRegistration(key, now))
+            if (values == 0 || IsAppRegistration(key, now) || IsRollout(key, null, now.Keys[key], sameBuild) || devices.CameOrWent(key))
                 continue;
-            var leftAlone = InstalledSince(key, perUserApps);
+            var leftAlone = InstalledSince(key, perUserApps) ?? devices.DriverUpdated(key);
             Add(new RegChange(RegChangeKind.AddedKey, key, null, null, null), null, $"key with {values} value(s)", leftAlone);
         }
 
         foreach (var (key, oldValues) in old.Keys.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
         {
-            if (!now.Keys.TryGetValue(key, out var newValues))
+            if (!now.Keys.TryGetValue(key, out var newValues) || devices.IsReplaced(key) || IsRollout(key, oldValues, newValues, sameBuild))
                 continue;
-            var updated = PerUserUninstallKey().IsMatch(key) && oldValues.GetValueOrDefault("DisplayVersion") != newValues.GetValueOrDefault("DisplayVersion")
-                ? "the app was updated since the checkpoint. Rollback leaves its entry alone"
-                : null;
+            var appUpdated = PerUserUninstallKey().IsMatch(key) && oldValues.GetValueOrDefault("DisplayVersion") != newValues.GetValueOrDefault("DisplayVersion");
+            var updated = appUpdated ? "the app was updated since the checkpoint. Rollback leaves its entry alone" : devices.DriverUpdated(key);
+            var madeAgain = RulesMadeAgain(key, oldValues, newValues);
+
+            // Of an update one row is enough: the version.
+            bool Skip(string name) => HiddenValue(key, name) || madeAgain.Contains(name) || IsDriverFact(key, name, updated is not null)
+                || (appUpdated && !name.Equals("DisplayVersion", StringComparison.OrdinalIgnoreCase));
             foreach (var (name, value) in oldValues.OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
             {
-                if (HiddenValue(key, name))
+                if (Skip(name))
                     continue;
                 if (!newValues.TryGetValue(name, out var current))
                 {
                     // Windows' rules for a Store app come and go with the app; one changed since still shows.
                     if (!IsStoreAppRuleValue(key, name) && !SecureBootRequestsOnlyCleared(key, name, value, null))
                     {
-                        var leftAlone = updated ?? SecureBootLeftAlone(key, name)
+                        var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name)
                             ?? RunOnceLeftAlone(RegChangeKind.RemovedValue, key)
                             ?? MissingFilterReasonIfFilter(key, name, value, null, old, now, env);
                         Add(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null, leftAlone);
                     }
                 }
-                else if (current != value && !SameText(key, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current))
+                else if (current != value && !SameText(key, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current)
+                    && !devices.SameBindings(key, value, current) && !IsInstallerWaiting(key, name, value, current) && !IsCloudAddressList(key, name, value, current))
                 {
-                    var leftAlone = updated ?? SecureBootLeftAlone(key, name)
+                    var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name)
                         ?? RunOnceLeftAlone(RegChangeKind.ChangedValue, key)
-                        ?? FileGoneSince(key, name, value, current, env)
+                        ?? FileReplacedSince(key, name, value, current, env)
                         ?? MissingFilterReasonIfFilter(key, name, value, current, old, now, env);
                     Add(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value), leftAlone);
                 }
             }
 
-            foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !HiddenValue(key, v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !Skip(v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
             {
-                var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? perUserApps.OpenWithLeftAlone(key, name);
+                var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name) ?? perUserApps.OpenWithLeftAlone(key, name);
                 Add(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value), leftAlone);
             }
         }
@@ -903,6 +989,11 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static string? SecureBootLeftAlone(string key, string name) =>
         IsSecureBootRequests(key, name) ? "Secure Boot update requests are Windows' own; rollback leaves them alone" : null;
 
+    private static string? TamperProtectionLeftAlone(string key, string name) =>
+        name.Equals("TamperProtection", StringComparison.OrdinalIgnoreCase) && key.Equals(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Features", StringComparison.OrdinalIgnoreCase)
+            ? "only the Windows Security app can change Tamper Protection"
+            : null;
+
     /// <summary>
     /// A firewall rule Windows makes for a Store app as it registers it for a user: named by the package family,
     /// the user's SID and the direction, e.g. Clipchamp.Clipchamp_yxz26nhyzhsrtS-1-5-21-...-1000-In-Block.
@@ -1318,7 +1409,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         if (old.Kind is not ("String" or "ExpandString" or "MultiString") || now.Kind is not ("String" or "ExpandString" or "MultiString"))
             return false;
         return (old.Data == now.Data && Under(key, Firewall))
-            || (old.Kind == now.Kind && StoreVersion().IsMatch(old.Data) && StoreVersion().Replace(old.Data, "") == StoreVersion().Replace(now.Data, ""));
+            || (old.Kind == now.Kind && Unversioned(old.Data) is var text && text != old.Data && text == Unversioned(now.Data));
     }
 
     /// <summary>The version in a Store app's full name: Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe.</summary>
@@ -1326,19 +1417,22 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static partial Regex StoreVersion();
 
     /// <summary>
-    /// The old value names a file or folder that is gone, and the new one names something that is there: a program
-    /// updated itself. Putting the old path back would break it.
+    /// The new value names something that is there, and the old one names a file that is gone or the same file of another
+    /// version: a program or driver updated itself. Putting the old path back would break it, now or when the updater
+    /// clears the old version away.
     /// </summary>
-    private static string? FileGoneSince(string key, string name, RegValue old, RegValue now, RegistryEnvironment env)
+    private static string? FileReplacedSince(string key, string name, RegValue old, RegValue now, RegistryEnvironment env)
     {
         if (old.Kind is not ("String" or "ExpandString") || now.Kind is not ("String" or "ExpandString"))
             return null;
 
         var service = ServiceKeyAny().IsMatch(key) && (name.Equals("ImagePath", StringComparison.OrdinalIgnoreCase) || name.Equals("ServiceDll", StringComparison.OrdinalIgnoreCase));
         var (was, stillThere) = Named(old.Data);
-        return was is not null && !stillThere && Named(now.Data).Exists
-            ? $"the old value names {was}, which is gone. Rollback leaves the new one"
-            : null;
+        if (was is null || (stillThere && !DiffersInVersionOnly(old.Data, now.Data)) || !Named(now.Data).Exists)
+            return null;
+        return stillThere
+            ? $"the old value names another version of the same file ({was}). Rollback leaves the new one"
+            : $"the old value names {was}, which is gone. Rollback leaves the new one";
 
         (string? Path, bool Exists) Named(string data)
         {

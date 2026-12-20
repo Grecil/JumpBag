@@ -25,6 +25,10 @@ public sealed class CheckpointInfo
     public bool Elevated { get; set; }
     public string UserSid { get; set; } = "";
     public string Computer { get; set; } = "";
+
+    /// <summary>The Windows build and update it was taken on (26300.9974). Null in the checkpoints of an earlier JumpBag.</summary>
+    public string? WindowsBuild { get; set; }
+
     public List<string> Areas { get; set; } = [];
 
     /// <summary>Registry keys saved with everything under them.</summary>

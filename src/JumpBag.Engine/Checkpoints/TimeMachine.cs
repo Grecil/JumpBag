@@ -71,6 +71,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             Elevated = IsElevated(),
             UserSid = CheckpointStore.CurrentUserSid(),
             Computer = Environment.MachineName,
+            WindowsBuild = SystemCollector.WindowsBuild(),
             Areas = areas.Select(a => a.Name).ToList(),
             RegistryRoots = areas.Any(a => a is RegistryArea) ? (request.RegistryRoots ?? RegistryArea.DefaultRoots).ToList() : [],
             Files = areas.Any(a => a is FilesArea) ? (request.Files ?? FilesArea.DefaultFiles).ToList() : [],
@@ -117,9 +118,17 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
         var allNotes = notes.SelectMany(n => n).ToList();
         if (checkpoint.Elevated && !IsElevated())
             allNotes.Add("This checkpoint was taken with administrator rights and this diff runs without them: what can't be read now is left out.");
+        if (UpdatedSince(checkpoint, SystemCollector.WindowsBuild()) is { } updated)
+            allNotes.Add(updated);
         Attribute(checkpoint, changes);
         return new DiffResult(checkpoint, changes, allNotes);
     }
+
+    /// <summary>What a Windows update since the checkpoint means for the list of changes. Null when there was none, or it isn't known.</summary>
+    internal static string? UpdatedSince(CheckpointInfo checkpoint, string? now) =>
+        checkpoint.WindowsBuild is { } then && now is not null && then != now
+            ? $"Windows was updated since this checkpoint (build {then}, now {now}). Some of these changes can come from that update."
+            : null;
 
     /// <summary>Names the JumpBag action that made a change, from what each journal entry since the checkpoint saved before it ran.</summary>
     private void Attribute(CheckpointInfo checkpoint, List<Change> changes)

@@ -446,7 +446,7 @@ public sealed class RegistryAreaRestoreTests : IDisposable
             new CheckpointInfo());
 
         Assert.All(changes.Where(c => !c.Item.Contains("Same", StringComparison.Ordinal)), c => Assert.NotNull(c.CantPutBack));
-        Assert.Equal(4, changes.Count);
+        Assert.Equal(3, changes.Count); // of the update only the version shows
         Assert.Null(changes.Single(c => c.Item.Contains("Same", StringComparison.Ordinal)).CantPutBack); // a setting, not an update
     }
 

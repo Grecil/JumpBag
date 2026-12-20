@@ -1,3 +1,4 @@
+using System.Management;
 using System.Text;
 using System.Text.Json;
 using JumpBag.Core;
@@ -32,7 +33,8 @@ internal static class AreaFile
 
 /// <summary>
 /// The boot configuration (BCD): an export to put back, and bcdedit's listing to compare. Needs administrator rights.
-/// Putting it back is a boot hazard.
+/// Putting it back is a boot hazard. The entries that the PC's firmware keeps (its boot order, USB sticks, the network,
+/// other systems) are left out: they change by themselves, and Windows gives them new ids.
 /// </summary>
 internal sealed class BootArea : ICheckpointArea
 {
@@ -80,32 +82,32 @@ internal sealed class BootArea : ICheckpointArea
     {
         var hazard = Hazards.Script("bcdedit /import").FirstOrDefault();
         var changes = new List<Change>();
-        Change Make(string what, string item, string? before, string? after) =>
-            new() { Area = "boot", Item = item, What = what, Before = before, After = after, NeedsAdmin = true, Hazard = hazard, Key = "bcd" };
+        Change Make(string id, string what, string item, string? before, string? after) =>
+            new() { Area = "boot", Item = item, What = what, Before = before, After = after, NeedsAdmin = true, Hazard = hazard, Key = new BootEntry(id, Saved: old.ContainsKey(id)) };
 
         foreach (var (id, settings) in old)
         {
             var name = settings.GetValueOrDefault("description") is { } description ? $"{id} ({description})" : id;
             if (!now.TryGetValue(id, out var current))
             {
-                changes.Add(Make("removed", $"boot entry {name}", null, null));
+                changes.Add(Make(id, "removed", $"boot entry {name}", null, null));
                 continue;
             }
 
             foreach (var (setting, value) in settings)
             {
                 if (!current.TryGetValue(setting, out var newValue))
-                    changes.Add(Make("removed", $"boot entry {name}: {setting}", value, null));
+                    changes.Add(Make(id, "removed", $"boot entry {name}: {setting}", value, null));
                 else if (newValue != value)
-                    changes.Add(Make("changed", $"boot entry {name}: {setting}", value, newValue));
+                    changes.Add(Make(id, "changed", $"boot entry {name}: {setting}", value, newValue));
             }
 
             foreach (var (setting, value) in current.Where(s => !settings.ContainsKey(s.Key)))
-                changes.Add(Make("added", $"boot entry {name}: {setting}", null, value));
+                changes.Add(Make(id, "added", $"boot entry {name}: {setting}", null, value));
         }
 
         foreach (var (id, settings) in now.Where(e => !old.ContainsKey(e.Key)))
-            changes.Add(Make("added", $"boot entry {id}{(settings.GetValueOrDefault("description") is { } d ? $" ({d})" : "")}", null, null));
+            changes.Add(Make(id, "added", $"boot entry {id}{(settings.GetValueOrDefault("description") is { } d ? $" ({d})" : "")}", null, null));
         return changes;
     }
 
@@ -113,11 +115,13 @@ internal sealed class BootArea : ICheckpointArea
     /// bcdedit /enum all /v: blocks of "name   value" lines under a title and a line of dashes; a value that runs on
     /// is indented. The first setting of each block is its identifier. Names are in Windows' display language.
     /// </summary>
+    /// <remarks>A firmware entry has its type in its title in every language: "Firmware Application (101fffff)".</remarks>
     internal static Dictionary<string, Dictionary<string, string>> Parse(string listing)
     {
         var entries = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string>? current = null;
         string? last = null;
+        string? title = null;
         var afterDashes = false;
         foreach (var raw in listing.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
         {
@@ -130,11 +134,18 @@ internal sealed class BootArea : ICheckpointArea
             }
 
             if (raw.Trim().Length == 0)
+            {
+                current = null;
                 continue;
+            }
 
             // A block's title ("Windows Boot Loader") comes before its dashes: only the line after them starts an entry.
             if (current is null && !afterDashes)
+            {
+                title = raw;
                 continue;
+            }
+
             afterDashes = false;
 
             if (char.IsWhiteSpace(raw[0]))
@@ -152,8 +163,10 @@ internal sealed class BootArea : ICheckpointArea
             if (current is null)
             {
                 current = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                entries[value] = current;
+                if (!value.Equals(FirmwareBootManager, StringComparison.OrdinalIgnoreCase) && title?.Contains(FirmwareApplication, StringComparison.OrdinalIgnoreCase) != true)
+                    entries[value] = current;
                 last = null;
+                title = null;
                 continue;
             }
 
@@ -166,9 +179,59 @@ internal sealed class BootArea : ICheckpointArea
 
     public void Restore(CheckpointInfo info, string folder, IReadOnlyList<Change> changes, RestoreLog log)
     {
-        var result = Bcdedit(["/import", Path.Combine(folder, Backup)]);
-        foreach (var change in changes)
-            log.Record(change, result is { Succeeded: true }, result is { Succeeded: true } ? "boot configuration imported" : $"bcdedit /import failed: {AreaFile.Failure(result)}");
+        // Not bcdedit /import: on a PC with UEFI it adds every firmware entry of the backup a second time, and with
+        // /clean it first deletes the ones the firmware has now, such as another system's.
+        var backup = Path.Combine(folder, Backup);
+        Restore(changes, log, id => CopyFrom(backup, id), id => Bcdedit(["/delete", id, "/f"]) is var deleted && deleted is { Succeeded: true }
+            ? null
+            : $"bcdedit /delete failed: {AreaFile.Failure(deleted)}");
+    }
+
+    /// <summary>
+    /// The saved entries first, and the added ones deleted only when all of those are back: until then the boot
+    /// manager's list can name an added entry.
+    /// </summary>
+    /// <param name="copy">Puts one entry back from the checkpoint. Null, or why it couldn't.</param>
+    /// <param name="delete">Deletes one entry. Null, or why it couldn't.</param>
+    internal static void Restore(IReadOnlyList<Change> changes, RestoreLog log, Func<string, string?> copy, Func<string, string?> delete)
+    {
+        var allBack = true;
+        foreach (var entry in changes.GroupBy(c => (BootEntry)c.Key!).OrderByDescending(e => e.Key.Saved))
+        {
+            var failure = entry.Key.Saved ? copy(entry.Key.Id)
+                : allBack ? delete(entry.Key.Id)
+                : "left there, because an entry that can refer to it couldn't be put back";
+            allBack &= failure is null || !entry.Key.Saved;
+            foreach (var change in entry)
+                log.Record(change, failure is null, failure ?? (entry.Key.Saved ? "boot entry put back" : "boot entry removed"));
+        }
+    }
+
+    /// <summary>Which entry a change belongs to, and whether the checkpoint has it.</summary>
+    private sealed record BootEntry(string Id, bool Saved);
+
+    private const string FirmwareBootManager = "{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}";
+    private const string FirmwareApplication = "(101fffff)";
+
+    /// <summary>Replaces one entry of the boot configuration with the one in a backup. Null, or why it couldn't.</summary>
+    private static string? CopyFrom(string backup, string id)
+    {
+        const uint deleteExisting = 2;
+        try
+        {
+            var scope = new ManagementScope(Wmi.Wmi32, new ConnectionOptions { EnablePrivileges = true, Impersonation = ImpersonationLevel.Impersonate });
+            using var store = new ManagementObject(scope, new ManagementPath("BcdStore.FilePath=\"\""), null);
+            using var arguments = store.GetMethodParameters("CopyObject");
+            arguments["SourceStoreFile"] = backup;
+            arguments["SourceId"] = id;
+            arguments["Flags"] = deleteExisting;
+            using var result = store.InvokeMethod("CopyObject", arguments, null);
+            return result?["ReturnValue"] is true ? null : "Windows didn't copy the entry from the backup";
+        }
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return $"Windows couldn't copy the entry from the backup: {ex.Message.Trim()}";
+        }
     }
 
     private static ProcessResult? Bcdedit(string[] arguments) =>

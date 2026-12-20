@@ -262,7 +262,7 @@ public sealed class BootTrialTests : IDisposable
     private sealed class FakeBootStore
     {
         public const string Manager = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}";
-        public const string Windows = "{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}";
+        public const string Windows = "{791a51f2-f159-11f1-aa59-00155d4a8601}";
 
         public Dictionary<string, Dictionary<string, string>> Entries { get; } = new(StringComparer.OrdinalIgnoreCase)
         {
