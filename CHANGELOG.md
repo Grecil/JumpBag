@@ -13,13 +13,14 @@ This version fixes the problems that two reviews of the whole program found. It 
 - If you changed a file after the checkpoint and there's no copy of it, rollback now moves your version aside first. It used to overwrite it.
 - Commands that Windows runs once (`RunOnce`) and file renames that wait for a restart are never put back.
 - `diff` tells you when Windows was updated after the checkpoint.
-- Putting back a filter driver or a Defender exclusion now asks first.
+- Rollback always showed what it would put back, and asked first. Now it also marks filter drivers and Defender exclusions as risky, and says what can go wrong.
 - Registry values of every type and size are saved. One that can't be read no longer stops the checkpoint.
-- `capture` accepts `HKCR` keys, and tells you when a target isn't there or can't be saved.
+- `capture` accepts `HKCR` keys and your own key in `HKU`. It tells you when a target isn't there or can't be saved.
+- `diff` and `rollback` accept a checkpoint name with spaces. Checkpoints of a folder and a file inside it now work.
 
 ### Actions and undo
 
-- **`jumpbag exec` ran some risky commands without a warning.** Now it also asks first when a command deletes restore points, backups or a WSL distro, or turns off BitLocker. It checks the settings in a `.reg` file before an import, and the files that `Get-ChildItem` pipes to `Remove-Item`. A command that deletes or replaces a registry key with a protected key inside it counts too. JumpBag still can't recognize every risky command, and the docs now say so. Keep your AI client's permission prompt on.
+- **`jumpbag exec` ran some risky commands without a warning.** Now it also asks first when a command deletes restore points, backups or a WSL distro, or turns off BitLocker. It checks the settings in a `.reg` file before an import, and the files that `Get-ChildItem` pipes to `Remove-Item`. It understands shortened PowerShell parameters too. A command that deletes or replaces a registry key with a protected key inside it counts as risky. JumpBag still can't recognize every risky command, and the docs now say so. Keep your AI client's permission prompt on.
 - **A failed rollback could leave you stuck.** You can now undo that change again. If a power loss damaged a record, `jumpbag journal resolve` sets it aside.
 - **`network.dns.servers.set` failed with some lists of servers.** It failed when a list held both IPv4 and IPv6 servers. It also failed when you set only IPv4 servers on an adapter with its own IPv6 servers.
 - Undo of a boot change now suspends BitLocker for the next restart, so Windows doesn't ask for the recovery key.
@@ -29,7 +30,8 @@ This version fixes the problems that two reviews of the whole program found. It 
 - A driver backup can be undone on a later day. The pause date for updates is right in every region. Delayed start of a service is kept.
 - A WSL distro on a drive that's unplugged or locked no longer counts as deleted.
 - A change to `.wslconfig` now works when a section or a setting is there twice.
-- Registry actions can change a key's default value, and undo it.
+- Registry actions can change a key's default value. Undo puts back values of unusual types and sizes too.
+- When JumpBag saves a file, the new version is on the disk before it replaces the old one. If the power fails, one of the two is left.
 
 ### Reports
 
@@ -42,6 +44,10 @@ This version fixes the problems that two reviews of the whole program found. It 
 - File problems that a later repair fixed no longer show up. The last Windows update is found in every display language.
 - JumpBag says "this PC has no administrator account" and similar things only when it could read the accounts.
 - The speed test gives a result on a slow line.
+- The report no longer lists network adapters that aren't plugged in.
+- JumpBag says when something is a guess. Examples are cache folders that it knows only by name, and kernel memory that grew between two samples.
+- `query_cim` warns about `Win32_Product`. A query for it makes Windows check every installed program, and can repair some.
+- The tools that can go online now say so to your AI client.
 - `jumpbag snapshot --redact` also hides addresses, account names and IDs. The docs say what it can't hide.
 
 ### Sessions, setup and recipes
@@ -49,8 +55,10 @@ This version fixes the problems that two reviews of the whole program found. It 
 - **The watcher service could write to another account's folder.** Any account on the PC could put its own folder or link where the service keeps its data, before the service first started. Now the service moves that aside and makes its own. This affects you only if you installed the watcher (`jumpbag setup --service`).
 - An admin session that can't start now says why at once. It used to wait for three minutes.
 - Two commands that start at the same moment in a session no longer stop each other. If the session can't accept a command from a script that Git Bash runs, it tells you what to do.
-- If one file is locked, setup skips only the part that needs it. It keeps the options that you added to JumpBag's entry in an AI client. If a settings file has comments, setup makes a copy before it changes the file.
+- If one file is locked, setup skips only the part that needs it. It keeps the options that you added to JumpBag's entry in an AI client. Setup always kept a copy of a client's settings file. Now it tells you where the copy is, and keeps an extra one with the date if the change removes comments.
+- **If you use a recipe from the internet, run `jumpbag recipe show` for it again after the update.** Every address now has a folder of its own, so JumpBag doesn't find the copy that an earlier version made.
 - `jumpbag recipe show` shows hidden characters in a recipe. A recipe step without a value for a setting is refused.
+- The tray app no longer leaks memory each time it shows its list of findings.
 
 ### Docs
 
