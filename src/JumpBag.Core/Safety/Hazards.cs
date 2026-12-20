@@ -99,6 +99,7 @@ public static partial class Hazards
         ("security", "User Account Control's settings", @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"),
         ("security", "policies on which programs may run", @"HKLM\SOFTWARE\Policies\Microsoft\Windows\SrpV2"),
         ("driver", "every device's driver settings", @"HKLM\SYSTEM\CurrentControlSet\Control\Class\"),
+        ("driver", "every device Windows knows", @"HKLM\SYSTEM\CurrentControlSet\Enum\"),
     ];
 
     /// <summary>
@@ -146,13 +147,21 @@ public static partial class Hazards
                 return new Hazard("core-service", $"Service {serviceName}'s settings ({provides}): {where}", $"Windows may lose {provides} at the next start.", Kinds["core-service"].WayBack);
             if (BootOrSystemDriver(serviceName))
                 return Make("driver", $"The start settings of {serviceName}, a driver Windows loads while it starts: {where}");
+            if (IsFilterDriver(serviceName))
+                return Make("driver", $"Filter driver {serviceName}, which Windows loads for a device class or device: {where}");
         }
 
-        if (ClassKey().IsMatch(normalized) && (name is null || name.Equals("UpperFilters", StringComparison.OrdinalIgnoreCase) || name.Equals("LowerFilters", StringComparison.OrdinalIgnoreCase)))
+        if (ClassKey().IsMatch(normalized) && (name is null || IsFilterName(name)))
             return Make("driver", $"Filter drivers for a whole device class (a wrong entry for disks or volumes stops Windows starting): {where}");
+
+        if (DeviceKey().IsMatch(normalized) && (IsFilterName(name) || (name is null && LiveKeyHasFilters(normalized))))
+            return Make("driver", $"Filter drivers for a device (a wrong entry can stop the device or Windows starting): {where}");
 
         return null;
     }
+
+    private static bool IsFilterName(string? name) =>
+        name is not null && (name.Equals("UpperFilters", StringComparison.OrdinalIgnoreCase) || name.Equals("LowerFilters", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Start set to automatic (2) or manual (3), and no lower than it is now: the service is turned back on or left
@@ -190,6 +199,9 @@ public static partial class Hazards
     [GeneratedRegex(@"^HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Control\\Class\\\{[0-9A-F-]+\}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ClassKey();
 
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Enum\\.+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeviceKey();
+
     /// <summary>A driver Windows loads while it starts (Start 0, boot, or 1, system), read from this PC's registry.</summary>
     public static bool BootOrSystemDriver(string serviceName)
     {
@@ -203,6 +215,64 @@ public static partial class Hazards
             return false;
         }
     }
+
+    private sealed record FilterDrivers(long ReadAt, HashSet<string> Names);
+
+    private static FilterDrivers? filterDrivers;
+
+    /// <summary>A driver that a device class or a device loads beside its own (UpperFilters, LowerFilters), read from this PC's registry.</summary>
+    private static bool IsFilterDriver(string serviceName)
+    {
+        // A diff asks this for every changed service, so one walk answers for the next seconds.
+        var known = filterDrivers;
+        if (known is null || Environment.TickCount64 - known.ReadAt > 10_000)
+        {
+            known = new FilterDrivers(Environment.TickCount64, Names());
+            Add(@"SYSTEM\CurrentControlSet\Control\Class", 1);
+            Add(@"SYSTEM\CurrentControlSet\Enum", 3); // the bus, the device, its instance
+            filterDrivers = known;
+        }
+
+        return known.Names.Contains(serviceName.Trim());
+
+        void Add(string path, int levels)
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path);
+                if (key is null)
+                    return;
+                known.Names.UnionWith(Filters(key));
+                foreach (var child in levels > 0 ? key.GetSubKeyNames() : [])
+                    Add($@"{path}\{child}", levels - 1);
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+            }
+        }
+    }
+
+    private static IEnumerable<string> Filters(Microsoft.Win32.RegistryKey key) =>
+        new[] { key.GetValue("UpperFilters"), key.GetValue("LowerFilters") }
+            .SelectMany(v => v switch { string[] list => list, string one => [one], _ => [] })
+            .Select(f => f.Trim())
+            .Where(f => f.Length > 0);
+
+    private static bool LiveKeyHasFilters(string normalizedKey)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(normalizedKey["HKLM\\".Length..]);
+            return key is not null && Filters(key).Any();
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The hazard of changing a driver Windows needs, for what this PC's own registry no longer shows.</summary>
+    internal static Hazard Driver(string what) => Make("driver", what);
 
     /// <summary>Services Windows needs to boot, sign in, update, stay secure or reach the network, and what each provides.</summary>
     private static readonly Dictionary<string, string> CoreServices = new(StringComparer.OrdinalIgnoreCase)
@@ -265,7 +335,9 @@ public static partial class Hazards
     public static Hazard? Service(string name, string? startType = null, string? currentStartType = null)
     {
         var core = CoreServices.TryGetValue(name.Trim(), out var provides);
-        if (!core && !BootOrSystemDriver(name))
+        var bootOrSystem = !core && BootOrSystemDriver(name);
+        var filter = !core && !bootOrSystem && IsFilterDriver(name);
+        if (!core && !bootOrSystem && !filter)
             return null;
         var wanted = Rank(startType);
         var current = Rank(currentStartType);
@@ -276,7 +348,9 @@ public static partial class Hazards
         return core
             ? new Hazard("core-service", $"Service {name.Trim()} ({provides}{now}) turned down to {startType ?? "a new setting"}",
                 $"Windows may lose {provides} at the next start.", Kinds["core-service"].WayBack)
-            : Make("driver", $"{name.Trim()}, a driver Windows loads while it starts, set to {startType ?? "a new setting"}");
+            : filter
+                ? Make("driver", $"Filter driver {name.Trim()} set to {startType ?? "a new setting"}")
+                : Make("driver", $"{name.Trim()}, a driver Windows loads while it starts, set to {startType ?? "a new setting"}");
     }
 
     private static int Rank(string? startType) =>

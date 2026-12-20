@@ -103,6 +103,7 @@ public sealed class ProtectedKeyCommandTests : IDisposable
     [InlineData(@"HKLM\SYSTEM\ControlSet001\Control", "boot")]
     [InlineData(@"HKLM\SYSTEM\ControlSet002\Services", "security")]
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Control\Class", "driver")]
+    [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Enum", "driver")]
     [InlineData(@"HKLM\SOFTWARE", "sign-in")]
     [InlineData(@"HKLM\SOFTWARE\WOW6432Node", "sign-in")]
     [InlineData(@"HKLM\SOFTWARE\Policies\Microsoft\Windows", "security")]

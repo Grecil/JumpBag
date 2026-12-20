@@ -434,6 +434,11 @@ internal sealed class DefenderArea : ICheckpointArea
     {
         if (AreaFile.Read<List<DefenderExclusion>>(folder, FileName) is not { } old || Read(notes) is not { } now)
             return [];
+        return Compare(old, now);
+    }
+
+    internal static List<Change> Compare(List<DefenderExclusion> old, List<DefenderExclusion> now)
+    {
         var changes = new List<Change>();
         foreach (var gone in old.Except(now))
             changes.Add(Make("removed", gone, gone.Value, null));
@@ -450,6 +455,7 @@ internal sealed class DefenderArea : ICheckpointArea
         Before = before,
         After = after,
         NeedsAdmin = true,
+        Hazard = what == "removed" ? Hazards.Script($"Add-MpPreference -{exclusion.Kind}").FirstOrDefault() : null,
         Key = exclusion,
     };
 

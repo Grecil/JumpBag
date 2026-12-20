@@ -8,8 +8,26 @@ using Microsoft.Win32;
 
 namespace JumpBag.Engine.Checkpoints;
 
-/// <summary>A registry value as saved: its kind and its data as text (numbers in decimal, multi-strings joined by NUL, bytes in base64).</summary>
+/// <summary>
+/// A registry value as saved: its kind and its data as text (numbers in decimal, multi-strings joined by NUL, bytes in
+/// base64). A number of the wrong size, or a type .NET has no name for, has the kind "Raw:" and its Win32 type, and its bytes.
+/// </summary>
 internal sealed record RegValue([property: JsonPropertyName("k")] string Kind, [property: JsonPropertyName("d")] string Data);
+
+internal sealed record RegValueRef(string Key, string Name);
+
+internal sealed record ServiceInfo(Dictionary<string, RegValue> Values, string? ServiceDll, bool ParametersUnreadable);
+
+internal sealed record RegistryEnvironment(
+    Func<string, bool> FileExists,
+    string WindowsDirectory,
+    Func<string, ServiceInfo?> ReadLiveService)
+{
+    public static RegistryEnvironment Default { get; } = new(
+        File.Exists,
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+        RegistryArea.ReadLiveService);
+}
 
 internal sealed class RegistrySnapshot
 {
@@ -18,6 +36,9 @@ internal sealed class RegistrySnapshot
 
     /// <summary>Keys that couldn't be opened: their subtrees are left out of diff and rollback both times.</summary>
     public List<string> Unreadable { get; set; } = [];
+
+    /// <summary>Values that couldn't be read: left out of diff and rollback both times.</summary>
+    public List<RegValueRef> UnreadableValues { get; set; } = [];
 
     public void Normalize()
     {
@@ -137,9 +158,6 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\[^\\]+\\(OpenWithList|OpenWithProgids)",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(NcbService\\NCBKapiNlmCache|WmiApRpl\\Performance|DsmSvc\\State)",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore\\Volatile",
-        // Seen changing by themselves in a clean Windows 11 VM: feature usage reporting (the Overrides next to it
-        // are real feature toggles and stay), an isolation session's data, and Secure Boot servicing's record of
-        // the device.
         // What Windows writes as it registers a Store app for the user (a new account's first minutes, a Store
         // update): the app's contracts, packaged COM, background-task capabilities and Explorer's install list.
         @"HKCU\\Software\\Classes\\Extensions\\ContractId",
@@ -150,12 +168,23 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // Update's service cookies and per-category scan times, and Game Bar's error history.
         @"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\(ClientCache|Auto Update\\LastOnlineScanTimeForAppCategory)",
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR\\Debug",
+        // Seen changing by themselves in a clean Windows 11 VM: feature usage reporting (the Overrides next to it
+        // are real feature toggles and stay), an isolation session's data, and Secure Boot servicing's record of
+        // the device.
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\UsageSubscriptions",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\IsolationSession\\Data2",
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing\\DeviceAttributes",
         // A flag Windows sets for the boot in which it applied the SBAT update; seen added with nothing running in
         // the clean Windows 11 VM. (SBAT itself is value noise: everything but OptOut, below.)
         @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\SBInstalledInCurrentBootCycle",
+        // Seen changing by themselves within two days on a PC in use: Start's recommendation rules, the app list kept
+        // for a new PC, lock screen pictures, window positions, display state, time service status, the active networks.
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\(RulesEngine|AppListBackup|SoftLanding|WindowProperties)",
+        @"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\Creative",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Services\\(DisplayEnhancementService\\State|FDResPub\\ServiceData|W32Time\\Config\\Status|Dnscache\\Parameters\\DnsActiveIfs)",
+        @"HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\WhqlOnlyEvaluation",
+        // What one version of a Store app registered, under a key named for that version. An update replaces it.
+        @"HK(CU|LM)\\.+\\[^\\_]+_[0-9]+(\.[0-9]+){3}_[a-z0-9]+_[^\\_]*_[0-9a-z]{13}",
         @"HKLM\\SOFTWARE\\Microsoft\\Windows Search\\(CatalogNames|Gather|Gathering Manager|CrawlScopeManager|Databases|UsnNotifier|Applications|ProjectModel|FileChangeClientConfigs|Preferences\\Collector|SetupCompletedSuccessfully|VolumeInfoCache|Tri)",
     ];
 
@@ -164,7 +193,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
     /// <summary>Values that change by themselves inside keys that are otherwise kept.</summary>
     private static readonly Regex NoiseValue = new(
-        @"^(LastUsedTimeStart|LastUsedTimeStop|LastWriteTime|LastAccessTime|ShutdownTime|Epoch|LastBootSucceeded|LastAliveStamp|LastAliveUptime|DirtyShutdownCount|LastShutdownTime|DhcpIPAddress|DhcpSubnetMask|DhcpServer|Lease|LeaseObtainedTime|LeaseTerminatesTime|T1|T2|DhcpDefaultGateway|DhcpNameServer|DhcpDomain|DhcpInterfaceOptions|DhcpGatewayHardware|DhcpGatewayHardwareCount|LastBoot|CurrentMoveCount|IdleTime|LastScan.*|LastCheck.*|Last.*Time(Stamp)?|.*Timestamp|.*TimeStamp|MRUList(Ex)?|NextRunTime|StartTime|StopTime|PreviousShutdownTime|ScanTime|LastLogOffEndTimePerfCounter|LastTaskOperationHandle|TaskbarStateLastRun|ParseAutoexec|cmproxyd-.*|BootId|WaitForIdleState|Settings)$",
+        @"^(LastUsedTimeStart|LastUsedTimeStop|LastWriteTime|LastAccessTime|ShutdownTime|Epoch|LastBootSucceeded|LastAliveStamp|LastAliveUptime|DirtyShutdownCount|LastShutdownTime|DhcpIPAddress|DhcpSubnetMask|DhcpServer|Lease|LeaseObtainedTime|LeaseTerminatesTime|T1|T2|DhcpDefaultGateway|DhcpNameServer|DhcpDomain|DhcpInterfaceOptions|DhcpGatewayHardware|DhcpGatewayHardwareCount|LastBoot|CurrentMoveCount|IdleTime|LastScan.*|LastCheck.*|Last.*Time(Stamp)?|.*Timestamp|.*TimeStamp|MRUList(Ex)?|NextRunTime|StartTime|StopTime|PreviousShutdownTime|ScanTime|LastLogOffEndTimePerfCounter|LastTaskOperationHandle|[A-Za-z]+StateLastRun|PeriodicNotificationCount|ParseAutoexec|cmproxyd-.*|BootId|WaitForIdleState|Settings)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
@@ -197,11 +226,18 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // When Defender last failed to reach its cloud service; left after rollback in every clean-VM run.
         (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Spynet", "LastMAPSFailureTimeString"),
         // Search's revision stamps for the installed-app list.
-        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "InstalledPackagedAppsRevision|InstalledWin32AppsRevision"),
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search", "InstalledPackagedAppsRevision|InstalledWin32AppsRevision|BingFlightAssignments|SnrBundleVersion"),
+        // Seen changing by themselves within two days on a PC in use.
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Start", "Config|LaunchSessionId"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters", "Health"),
+        (@"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\UX Configuration", "AdvertiseLastScheduled|ToastOrSsoTrigger"),
+        (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", "PagefileUsage"),
         // When a feature toggle was last seen in use; the toggle itself stays.
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FeatureManagement\\Overrides\\[^\\]+\\[^\\]+", "ImpressionTime"),
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Srp\\Gp", "LastSmartlockerEnabled|RuleCount"),
         (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "KGLToGCSUpdatedRevision"),
+        // Requests Windows uses up at the next start: putting old ones back can rename or delete files that moved on.
+        (@"HKLM\\SYSTEM\\(CurrentControlSet|ControlSet\d{3})\\Control\\Session Manager", "PendingFileRenameOperations2?"),
         // SystemRestorePointCreationFrequency is a setting and stays.
         (@"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore", "LastIndex|RPSessionInterval|FirstRun"),
     ];
@@ -225,6 +261,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
         var snapshot = Read(info.RegistryRoots);
         if (snapshot.Unreadable.Count > 0)
             notes.Add($"registry: {snapshot.Unreadable.Count} key(s) couldn't be read{(info.Elevated ? "" : " without administrator rights")} and are left out.");
+        if (snapshot.UnreadableValues.Count > 0)
+            notes.Add($"registry: {snapshot.UnreadableValues.Count} value(s) couldn't be read and are left out.");
         CheckpointStore.WriteGzip(Path.Combine(folder, FileName), snapshot);
 
         // The firewall service doesn't reread its registry: rollback imports the saved policy instead.
@@ -244,6 +282,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
         old.Normalize();
         DropNoise(old);
         var now = Read(old.Roots);
+        if (now.UnreadableValues.Count > 0)
+            notes.Add($"registry: {now.UnreadableValues.Count} value(s) couldn't be read now and are left out.");
         return Compare(old, now, info);
     }
 
@@ -260,6 +300,22 @@ internal sealed partial class RegistryArea : ICheckpointArea
             foreach (var name in values.Keys.Where(n => IsNoiseValue(key, n)).ToList())
                 values.Remove(name);
         }
+
+        DropUserServiceInstances(snapshot);
+    }
+
+    /// <summary>
+    /// A per-user service's own key for one sign-in (CDPUserSvc_d3266): Windows makes new ones at each sign-in, from
+    /// the service's template, which stays.
+    /// </summary>
+    private static void DropUserServiceInstances(RegistrySnapshot snapshot)
+    {
+        const int userServiceInstance = 0x80;
+        var instances = snapshot.Keys
+            .Where(k => ServiceRoot().IsMatch(k.Key) && DWordValue(k.Value.GetValueOrDefault("Type")) is { } type && (type & userServiceInstance) != 0)
+            .Select(k => k.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in snapshot.Keys.Keys.Where(k => AncestorsAndSelf(k).Any(instances.Contains)).ToList())
+            snapshot.Keys.Remove(key);
     }
 
     private static IEnumerable<string> AncestorsAndSelf(string key)
@@ -268,22 +324,37 @@ internal sealed partial class RegistryArea : ICheckpointArea
             yield return current;
     }
 
-    internal static List<Change> Compare(RegistrySnapshot old, RegistrySnapshot now, CheckpointInfo info)
+    internal static List<Change> Compare(RegistrySnapshot old, RegistrySnapshot now, CheckpointInfo info, RegistryEnvironment? env = null)
     {
+        env ??= RegistryEnvironment.Default;
         var unreadable = old.Unreadable.Concat(now.Unreadable).ToList();
         bool Hidden(string key) => unreadable.Any(u => Under(key, u));
+        var unreadableValues = old.UnreadableValues.Concat(now.UnreadableValues)
+            .Select(v => (v.Key, v.Name))
+            .ToHashSet(ValueRefComparer);
+        bool HiddenValue(string key, string name) => unreadableValues.Contains((key, name));
 
         var changes = new List<Change>();
+        var filters = old.Keys.Concat(now.Keys).Where(k => FilterListKey().IsMatch(k.Key))
+            .SelectMany(k => FilterNames(k.Value.GetValueOrDefault("UpperFilters")).Concat(FilterNames(k.Value.GetValueOrDefault("LowerFilters"))))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        void Add(RegChange change, string? before, string? after, string? leftAlone) =>
+            changes.Add(Make(change, before, after, leftAlone, PutBackHazard(change, old, now, filters)));
         var removed = old.Keys.Keys.Where(k => !now.Keys.ContainsKey(k) && !Hidden(k)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = now.Keys.Keys.Where(k => !old.Keys.ContainsKey(k) && !Hidden(k)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var perUserApps = ComputePerUserApps(added, now, env);
 
         // Keys with no values anywhere under them are left out: Windows creates and drops empty ones by itself
         // (policy and IPsec stores, for one), and an empty key rarely changes how anything behaves.
         foreach (var key in removed.Where(k => !removed.Contains(Parent(k))).Order(StringComparer.OrdinalIgnoreCase))
         {
             var values = old.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
-            if (values > 0 && !IsAppRegistration(key, old))
-                changes.Add(Make(new RegChange(RegChangeKind.RemovedKey, key, null, null, null), $"key with {values} value(s)", null));
+            if (values <= 0 || IsAppRegistration(key, old))
+                continue;
+            var leftAlone = RunOnceLeftAlone(RegChangeKind.RemovedKey, key)
+                ?? (PerUserUninstallKey().IsMatch(key) ? "an app uninstalled since the checkpoint. Rollback doesn't install it again" : null)
+                ?? MissingRemovedKeyReason(key, old, now, env);
+            Add(new RegChange(RegChangeKind.RemovedKey, key, null, null, null), $"key with {values} value(s)", null, leftAlone);
         }
 
         foreach (var key in added.Where(k => !added.Contains(Parent(k))).Order(StringComparer.OrdinalIgnoreCase))
@@ -291,42 +362,506 @@ internal sealed partial class RegistryArea : ICheckpointArea
             var values = now.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
             if (values == 0 || IsAppRegistration(key, now))
                 continue;
-            var leftAlone = InstalledSince(key);
-            changes.Add(Make(new RegChange(RegChangeKind.AddedKey, key, null, null, null), null, $"key with {values} value(s)", leftAlone));
+            var leftAlone = InstalledSince(key, perUserApps);
+            Add(new RegChange(RegChangeKind.AddedKey, key, null, null, null), null, $"key with {values} value(s)", leftAlone);
         }
 
         foreach (var (key, oldValues) in old.Keys.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (!now.Keys.TryGetValue(key, out var newValues))
                 continue;
+            var updated = PerUserUninstallKey().IsMatch(key) && oldValues.GetValueOrDefault("DisplayVersion") != newValues.GetValueOrDefault("DisplayVersion")
+                ? "the app was updated since the checkpoint. Rollback leaves its entry alone"
+                : null;
             foreach (var (name, value) in oldValues.OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
             {
+                if (HiddenValue(key, name))
+                    continue;
                 if (!newValues.TryGetValue(name, out var current))
                 {
                     // Windows' rules for a Store app come and go with the app; one changed since still shows.
                     if (!IsStoreAppRuleValue(key, name) && !SecureBootRequestsOnlyCleared(key, name, value, null))
-                        changes.Add(Make(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null, SecureBootLeftAlone(key, name)));
+                    {
+                        var leftAlone = updated ?? SecureBootLeftAlone(key, name)
+                            ?? RunOnceLeftAlone(RegChangeKind.RemovedValue, key)
+                            ?? MissingFilterReasonIfFilter(key, name, value, null, old, now, env);
+                        Add(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null, leftAlone);
+                    }
                 }
                 else if (current != value && !SameText(key, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current))
                 {
-                    changes.Add(Make(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value), SecureBootLeftAlone(key, name)));
+                    var leftAlone = updated ?? SecureBootLeftAlone(key, name)
+                        ?? RunOnceLeftAlone(RegChangeKind.ChangedValue, key)
+                        ?? FileGoneSince(key, name, value, current, env)
+                        ?? MissingFilterReasonIfFilter(key, name, value, current, old, now, env);
+                    Add(new RegChange(RegChangeKind.ChangedValue, key, name, value, current), Show(value, current), Show(current, value), leftAlone);
                 }
             }
 
-            foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
-                changes.Add(Make(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value), SecureBootLeftAlone(key, name)));
+            foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !HiddenValue(key, v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? perUserApps.OpenWithLeftAlone(key, name);
+                Add(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value), leftAlone);
+            }
         }
 
         return changes;
     }
 
-    /// <summary>A service, driver or device key that appeared: something was installed. Rollback leaves it, as it leaves the program.</summary>
-    private static string? InstalledSince(string key)
+    private sealed class StringPairIgnoreCaseComparer : IEqualityComparer<(string Key, string Name)>
+    {
+        public bool Equals((string Key, string Name) x, (string Key, string Name) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.Key, y.Key) && StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name);
+
+        public int GetHashCode((string Key, string Name) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Key), StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Name));
+    }
+
+    private static readonly StringPairIgnoreCaseComparer ValueRefComparer = new();
+
+    /// <summary>A service, driver, device or per-user app key that appeared: something was installed. Rollback leaves it, as it leaves the program.</summary>
+    private static string? InstalledSince(string key, PerUserAppState perUserApps)
     {
         if (ServiceRoot().IsMatch(key))
             return "a service or driver installed since; rollback doesn't remove it (uninstall what added it)";
         if (DeviceInstance().IsMatch(key))
             return "a device installed since; rollback doesn't remove it";
+        if (PerUserUninstallKey().IsMatch(key))
+            return "an app installed for this user since the checkpoint. Rollback leaves it alone (uninstall it if you don't want it)";
+        if (PerUserAppPathsKey().IsMatch(key))
+            return "an app path added since the checkpoint. Rollback leaves it alone (uninstall the app that added it)";
+        if (perUserApps.ClassKeys.Contains(key))
+            return "a file type or handler for an app installed since the checkpoint. Rollback leaves it alone (uninstall the app that added it)";
+        return null;
+    }
+
+    private sealed record PerUserAppState(HashSet<string> ClassKeys, HashSet<string> ProgIds)
+    {
+        public static PerUserAppState Empty { get; } = new(new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase));
+
+        public string? OpenWithLeftAlone(string key, string name) =>
+            ExtensionOpenWithKey().IsMatch(key) && ProgIds.Contains(name)
+                ? "an Open With entry for an app installed since the checkpoint. Rollback leaves it alone"
+                : null;
+    }
+
+    private static readonly HashSet<string> ClassesContainers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        @"HKCU\Software\Classes",
+        @"HKCU\Software\Classes\CLSID",
+        @"HKCU\Software\Classes\WOW6432Node",
+        @"HKCU\Software\Classes\WOW6432Node\CLSID",
+        @"HKCU\Software\Classes\Interface",
+        @"HKCU\Software\Classes\TypeLib",
+        @"HKCU\Software\Classes\Directory",
+        @"HKCU\Software\Classes\Directory\shell",
+        @"HKCU\Software\Classes\*",
+        @"HKCU\Software\Classes\*\shell",
+    };
+
+    private static PerUserAppState ComputePerUserApps(HashSet<string> added, RegistrySnapshot now, RegistryEnvironment env)
+    {
+        var installFolders = new List<string>();
+        foreach (var key in added.Where(k => PerUserUninstallKey().IsMatch(k)))
+        {
+            if (now.Keys.TryGetValue(key, out var values))
+                AddInstallFolders(values, env, installFolders);
+        }
+
+        if (installFolders.Count == 0)
+            return PerUserAppState.Empty;
+
+        var topAddedClasses = added
+            .Where(k => Under(k, @"HKCU\Software\Classes") && !added.Contains(Parent(k)) && !ClassesContainers.Contains(k))
+            .ToList();
+        var classKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var progIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var classKey in topAddedClasses)
+        {
+            if (!PointsInsideInstallFolder(classKey, now, installFolders, env))
+                continue;
+            classKeys.Add(classKey);
+            if (ClassesChild().IsMatch(classKey))
+                progIds.Add(classKey[@"HKCU\Software\Classes\".Length..]);
+        }
+
+        if (progIds.Count > 0)
+        {
+            foreach (var classKey in topAddedClasses.Where(k => !classKeys.Contains(k)))
+            {
+                if (ExtensionKey().IsMatch(classKey) && ExtensionPointsToProgId(classKey, now, progIds))
+                    classKeys.Add(classKey);
+                else if (ExtensionOpenWithKey().IsMatch(classKey) && OpenWithAllMatchProgIds(classKey, now, progIds))
+                    classKeys.Add(classKey);
+            }
+        }
+
+        return new PerUserAppState(classKeys, progIds);
+    }
+
+    private static void AddInstallFolders(Dictionary<string, RegValue> values, RegistryEnvironment env, List<string> installFolders)
+    {
+        if (values.TryGetValue("InstallLocation", out var location) && location is { Kind: "String" or "ExpandString" })
+        {
+            if (NormalizeInstallFolder(location.Data, env) is { } folder)
+            {
+                installFolders.Add(folder);
+                return;
+            }
+        }
+
+        foreach (var name in new[] { "DisplayIcon", "UninstallString", "QuietUninstallString" })
+        {
+            if (!values.TryGetValue(name, out var entry) || entry is not { Kind: "String" or "ExpandString" })
+                continue;
+            foreach (var candidate in ExtractPathCandidates(entry.Data))
+            {
+                if (Path.GetDirectoryName(candidate) is { } dir && NormalizeInstallFolder(dir, env) is { } folder)
+                    installFolders.Add(folder);
+            }
+        }
+    }
+
+    private static string? NormalizeInstallFolder(string raw, RegistryEnvironment env)
+    {
+        var expanded = Environment.ExpandEnvironmentVariables(raw).Trim().Trim('"');
+        if (expanded.Length < 3 || !Path.IsPathRooted(expanded) || expanded.StartsWith('\\') && !expanded.StartsWith(@"\\", StringComparison.Ordinal))
+            return null;
+        string full;
+        try
+        {
+            full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(expanded));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        if (Path.GetDirectoryName(full) is null || IsTooBroadInstallFolder(full, env.WindowsDirectory))
+            return null;
+        return full;
+    }
+
+    private static bool IsTooBroadInstallFolder(string full, string windowsDir)
+    {
+        if (windowsDir.Length > 0 && Under(full, Path.TrimEndingDirectorySeparator(windowsDir)))
+            return true;
+        string[] broadRoots =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            Path.GetTempPath(),
+        ];
+        return broadRoots.Where(r => r.Length > 0).Any(r => Under(Path.TrimEndingDirectorySeparator(r), full));
+    }
+
+    private static bool PointsInsideInstallFolder(string classKey, RegistrySnapshot now, List<string> installFolders, RegistryEnvironment env)
+    {
+        foreach (var (_, values) in now.Keys.Where(k => Under(k.Key, classKey)))
+        {
+            foreach (var value in values.Values)
+            {
+                if (value is not { Kind: "String" or "ExpandString" } || value.Data.Length == 0)
+                    continue;
+                foreach (var candidate in ExtractPathCandidates(value.Data))
+                {
+                    if (installFolders.Any(dir => Under(candidate, dir)) && env.FileExists(candidate))
+                        return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> ExtractPathCandidates(string raw)
+    {
+        var text = Environment.ExpandEnvironmentVariables(raw).Trim();
+        if (text.StartsWith('@'))
+            text = text[1..].TrimStart();
+        if (text.Length == 0)
+            yield break;
+
+        foreach (Match match in QuotedDrivePath().Matches(text))
+        {
+            if (TryFullPath(match.Groups[1].Value) is { } quoted)
+                yield return quoted;
+        }
+
+        if (text.Length >= 3 && char.IsAsciiLetter(text[0]) && text[1] == ':' && text[2] == '\\')
+        {
+            var trimmed = IconIndexSuffix().Replace(text, "");
+            if (TryFullPath(trimmed) is { } full)
+                yield return full;
+            for (var index = trimmed.LastIndexOf(' '); index > 2; index = trimmed.LastIndexOf(' ', index - 1))
+            {
+                if (TryFullPath(trimmed[..index]) is { } prefix)
+                    yield return prefix;
+            }
+        }
+    }
+
+    private static string? TryFullPath(string path)
+    {
+        try
+        {
+            var trimmed = path.Trim().Trim('"');
+            if (trimmed.Length < 3 || !char.IsAsciiLetter(trimmed[0]) || trimmed[1] != ':' || trimmed[2] != '\\')
+                return null;
+            return Path.GetFullPath(trimmed);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    private static bool ExtensionPointsToProgId(string extKey, RegistrySnapshot now, HashSet<string> progIds)
+    {
+        if (now.Keys.TryGetValue(extKey, out var values)
+            && values.TryGetValue("", out var defaultVal)
+            && defaultVal is { Kind: "String" or "ExpandString" }
+            && defaultVal.Data.Trim() is { Length: > 0 } progId)
+            return progIds.Contains(progId);
+        return OpenWithAllMatchProgIds(extKey + @"\OpenWithProgids", now, progIds);
+    }
+
+    private static bool OpenWithAllMatchProgIds(string openWithKey, RegistrySnapshot now, HashSet<string> progIds) =>
+        now.Keys.TryGetValue(openWithKey, out var values) && values.Count > 0 && values.Keys.All(progIds.Contains);
+
+    private static string? RunOnceLeftAlone(RegChangeKind kind, string key) =>
+        kind is RegChangeKind.RemovedKey or RegChangeKind.RemovedValue or RegChangeKind.ChangedValue && RunOnceKey().IsMatch(key)
+            ? "RunOnce commands are used up when they run, so rollback doesn't put them back"
+            : null;
+
+    /// <summary>
+    /// Resolves a service ImagePath or ServiceDll, including kernel forms (\SystemRoot\, system32\..., \??\, \??\UNC\),
+    /// environment variables, quotes and unquoted paths with spaces.
+    /// </summary>
+    internal static (string Path, bool Exists) ResolveServiceFile(string raw, string windowsDir, Func<string, bool> fileExists, bool bareInSystem32 = false)
+    {
+        var expanded = Environment.ExpandEnvironmentVariables(raw).Trim();
+        if (expanded.Length == 0)
+            return ("", false);
+
+        if (expanded.StartsWith('"'))
+        {
+            var close = expanded.IndexOf('"', 1);
+            var inner = close > 1 ? expanded[1..close] : expanded.Trim('"');
+            if (NormalizeServicePath(inner, windowsDir, bareInSystem32) is not { } normalized)
+                return (inner, false);
+            return CheckWithExeFallback(normalized, fileExists, !bareInSystem32);
+        }
+
+        if (NormalizeServicePath(expanded, windowsDir, bareInSystem32) is not { } candidate)
+            return (expanded, false);
+
+        if (CheckWithExeFallback(candidate, fileExists, !bareInSystem32) is { Exists: true } fullMatch)
+            return fullMatch;
+
+        // Unquoted ImagePath can hold arguments after the executable, or spaces inside the path.
+        for (var index = candidate.LastIndexOf(' '); index > 0; index = candidate.LastIndexOf(' ', index - 1))
+        {
+            if (CheckWithExeFallback(candidate[..index].TrimEnd(), fileExists, !bareInSystem32) is { Exists: true } prefixMatch)
+                return prefixMatch;
+        }
+
+        var firstSpace = candidate.IndexOf(' ');
+        return (firstSpace > 0 ? candidate[..firstSpace] : candidate, false);
+    }
+
+    private static string? NormalizeServicePath(string path, string windowsDir, bool bareInSystem32)
+    {
+        var text = path.Trim();
+        if (text.StartsWith(@"\??\UNC\", StringComparison.OrdinalIgnoreCase))
+            return @"\\" + text[@"\??\UNC\".Length..];
+        if (text.StartsWith(@"\??\", StringComparison.OrdinalIgnoreCase))
+            return text[@"\??\".Length..];
+        if (text.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(windowsDir, text[@"\SystemRoot\".Length..]);
+        if (text.StartsWith('\\') && !text.StartsWith(@"\\", StringComparison.Ordinal))
+            return null; // an NT object path such as \Device\... that File.Exists can't verify
+        if (Path.IsPathRooted(text))
+            return text;
+        return bareInSystem32 && !text.Contains('\\', StringComparison.Ordinal)
+            ? Path.Combine(windowsDir, "System32", text)
+            : Path.Combine(windowsDir, text);
+    }
+
+    private static (string Path, bool Exists) CheckWithExeFallback(string path, Func<string, bool> fileExists, bool tryExe)
+    {
+        if (fileExists(path))
+            return (path, true);
+        if (tryExe && Path.GetExtension(path).Length == 0 && fileExists(path + ".exe"))
+            return (path + ".exe", true);
+        return (path, false);
+    }
+
+    private static ServiceInfo ServiceInfoFromSnapshot(string serviceKey, RegistrySnapshot snapshot)
+    {
+        var values = snapshot.Keys.GetValueOrDefault(serviceKey) ?? new(StringComparer.OrdinalIgnoreCase);
+        var paramsKey = serviceKey + @"\Parameters";
+        var paramsUnreadable = snapshot.Unreadable.Any(u => Under(paramsKey, u));
+        string? serviceDll = null;
+        if (snapshot.Keys.TryGetValue(paramsKey, out var paramValues) && paramValues.TryGetValue("ServiceDll", out var dll) && dll is { Kind: "String" or "ExpandString" })
+            serviceDll = dll.Data;
+        else if (values.TryGetValue("ServiceDll", out var rootDll) && rootDll is { Kind: "String" or "ExpandString" })
+            serviceDll = rootDll.Data;
+        return new ServiceInfo(values, serviceDll, paramsUnreadable);
+    }
+
+    internal static ServiceInfo? ReadLiveService(string serviceKey)
+    {
+        try
+        {
+            using var key = Open(serviceKey, create: false);
+            if (key is null)
+                return null;
+            var values = new Dictionary<string, RegValue>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in key.GetValueNames())
+            {
+                try
+                {
+                    if (Encode(key, name) is { } encoded)
+                        values[name] = encoded;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidCastException or FormatException or ArgumentException)
+                {
+                }
+            }
+
+            string? serviceDll = null;
+            var paramsUnreadable = false;
+            try
+            {
+                using var parameters = key.OpenSubKey("Parameters", writable: false);
+                if (parameters?.GetValue("ServiceDll", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string dll)
+                    serviceDll = dll;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                paramsUnreadable = true;
+            }
+
+            if (serviceDll is null && values.TryGetValue("ServiceDll", out var rootDll) && rootDll is { Kind: "String" or "ExpandString" })
+                serviceDll = rootDll.Data;
+            return new ServiceInfo(values, serviceDll, paramsUnreadable);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static string? MissingServiceFileReason(string serviceKey, ServiceInfo service, string serviceName, RegistryEnvironment env)
+    {
+        if (service.Values.TryGetValue("ImagePath", out var image))
+        {
+            if (image is not { Kind: "String" or "ExpandString" } || image.Data.Trim().Length == 0)
+                return $"its ImagePath is empty or unreadable, so rollback leaves {serviceName} out";
+            var (resolved, exists) = ResolveServiceFile(image.Data, env.WindowsDirectory, env.FileExists);
+            if (!exists)
+                return $"its file ({resolved}) is gone, so rollback leaves {serviceName} out";
+            if (Path.GetFileName(resolved).Equals("svchost.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                if (service.ServiceDll is null || service.ServiceDll.Trim().Length == 0)
+                    return service.ParametersUnreadable ? null : $"its ServiceDll is missing, so rollback leaves {serviceName} out";
+                var (dllPath, dllExists) = ResolveServiceFile(service.ServiceDll, env.WindowsDirectory, env.FileExists, bareInSystem32: true);
+                if (!dllExists)
+                    return $"its ServiceDll ({dllPath}) is gone, so rollback leaves {serviceName} out";
+            }
+
+            return null;
+        }
+
+        if (service.Values.TryGetValue("Type", out var typeVal) && DWordValue(typeVal) is 1 or 2 or 8)
+        {
+            var defaultSys = Path.Combine(env.WindowsDirectory, "System32", "drivers", serviceName + ".sys");
+            return env.FileExists(defaultSys) ? null : $"its driver file ({defaultSys}) is gone, so rollback leaves {serviceName} out";
+        }
+
+        if (service.Values.ContainsKey("Type") || service.Values.ContainsKey("Start"))
+            return $"its ImagePath is missing, so rollback leaves {serviceName} out";
+        return null;
+    }
+
+    private static string? MissingRemovedKeyReason(string key, RegistrySnapshot old, RegistrySnapshot? now, RegistryEnvironment env, bool requireLiveFilters = false)
+    {
+        if (ServiceRoot().Match(key) is { Success: true } svc)
+        {
+            if (MissingServiceFileReason(key, ServiceInfoFromSnapshot(key, old), svc.Groups["name"].Value, env) is { } reason)
+                return reason;
+        }
+        else if (ServiceParametersKey().Match(key) is { Success: true } paramSvc
+            && old.Keys.TryGetValue(key, out var paramValues)
+            && paramValues.TryGetValue("ServiceDll", out var dll)
+            && dll is { Kind: "String" or "ExpandString" })
+        {
+            var (dllPath, dllExists) = ResolveServiceFile(dll.Data, env.WindowsDirectory, env.FileExists, bareInSystem32: true);
+            if (!dllExists)
+                return $"its ServiceDll ({dllPath}) is gone, so rollback leaves {paramSvc.Groups["name"].Value}'s Parameters key out";
+        }
+
+        foreach (var (filterKey, values) in old.Keys.Where(k => Under(k.Key, key) && FilterListKey().IsMatch(k.Key)))
+        {
+            foreach (var name in new[] { "UpperFilters", "LowerFilters" })
+            {
+                if (values.TryGetValue(name, out var filterValue)
+                    && MissingFilterReason(filterKey, name, filterValue, null, requireLiveFilters ? null : old, requireLiveFilters ? null : now, env) is { } filterReason)
+                    return filterReason;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsFilterListValue(string key, string? name) =>
+        name is not null
+        && (name.Equals("UpperFilters", StringComparison.OrdinalIgnoreCase) || name.Equals("LowerFilters", StringComparison.OrdinalIgnoreCase))
+        && FilterListKey().IsMatch(key);
+
+    private static string[] FilterNames(RegValue? value) => value switch
+    {
+        { Kind: "MultiString" } => value.Data.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+        { Kind: "String" or "ExpandString" } when value.Data.Trim() is { Length: > 0 } single => [single],
+        _ => [],
+    };
+
+    private static string? MissingFilterReasonIfFilter(string key, string name, RegValue? oldValue, RegValue? nowValue, RegistrySnapshot old, RegistrySnapshot now, RegistryEnvironment env) =>
+        IsFilterListValue(key, name) ? MissingFilterReason(key, name, oldValue, nowValue, old, now, env) : null;
+
+    private static string? MissingFilterReason(string filterKey, string valueName, RegValue? oldValue, RegValue? nowValue, RegistrySnapshot? old, RegistrySnapshot? now, RegistryEnvironment env)
+    {
+        var existing = FilterNames(nowValue).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var toRestore = FilterNames(oldValue).Where(n => !existing.Contains(n));
+        var controlSet = FilterListKey().Match(filterKey).Groups["set"].Value;
+        foreach (var filterName in toRestore)
+        {
+            var serviceKey = $@"HKLM\SYSTEM\{controlSet}\Services\{filterName}";
+            ServiceInfo? service = null;
+            if (now is not null && now.Keys.ContainsKey(serviceKey))
+                service = ServiceInfoFromSnapshot(serviceKey, now);
+            else if (old is not null && old.Keys.ContainsKey(serviceKey)
+                && !old.Unreadable.Concat(now?.Unreadable ?? []).Any(u => Under(serviceKey, u))
+                && old.Roots.Any(r => Under(serviceKey, r)))
+                service = ServiceInfoFromSnapshot(serviceKey, old);
+            else
+                service = env.ReadLiveService(serviceKey);
+
+            if (service is null)
+                return $"filter driver '{filterName}' has no service key, so rollback leaves {valueName} alone";
+            if (!service.Values.ContainsKey("ImagePath") && !service.Values.ContainsKey("Type") && !service.Values.ContainsKey("Start"))
+                return $"filter driver '{filterName}' has no ImagePath, Type or Start, so rollback leaves {valueName} alone";
+            if (MissingServiceFileReason(serviceKey, service, filterName, env) is { } fileReason)
+                return $"filter driver '{filterName}' can't load ({fileReason}), so rollback leaves {valueName} alone";
+        }
+
         return null;
     }
 
@@ -343,6 +878,9 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
     private static bool IsSecureBootRequests(string key, string? name) =>
         key.Equals(SecureBoot, StringComparison.OrdinalIgnoreCase) && SecureBootRequests.Equals(name, StringComparison.OrdinalIgnoreCase);
+
+    private static int? DWordValue(RegValue? value) =>
+        value is { Kind: "DWord" } && int.TryParse(value.Data, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     private static uint? Bits(RegValue? value) =>
         value is { Kind: "DWord" } && long.TryParse(value.Data, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? unchecked((uint)number) : null;
@@ -398,7 +936,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
     [GeneratedRegex(@"^HKCU\\Software\\Classes\\[^\\]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ClassesChild();
 
-    private static Change Make(RegChange change, string? before, string? after, string? cantPutBack = null)
+    private static Change Make(RegChange change, string? before, string? after, string? cantPutBack = null, Hazard? hazard = null)
     {
         var (area, item, friendlyBefore, friendlyAfter) = Describe(change, before, after);
         return new Change
@@ -415,18 +953,32 @@ internal sealed partial class RegistryArea : ICheckpointArea
             After = friendlyAfter,
             CantPutBack = cantPutBack,
             NeedsAdmin = change.KeyPath.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase),
-            Hazard = PutBackHazard(change),
+            Hazard = hazard,
             Key = change,
         };
     }
 
-    /// <summary>Putting it back is a hazard when writing the saved value (or deleting what was added) is one.</summary>
-    private static Hazard? PutBackHazard(RegChange change) => change.Kind switch
+    /// <summary>
+    /// Putting it back is a hazard when writing the saved value (or deleting what was added) is one. A driver that was
+    /// removed isn't in this PC's registry any more: the snapshots say whether it starts with Windows or is a filter.
+    /// </summary>
+    private static Hazard? PutBackHazard(RegChange change, RegistrySnapshot old, RegistrySnapshot now, HashSet<string> filters)
     {
-        RegChangeKind.ChangedValue or RegChangeKind.RemovedValue => Hazards.Registry(change.KeyPath, change.ValueName, change.Old?.Kind is "DWord" ? change.Old.Data : null),
-        RegChangeKind.AddedValue => Hazards.Registry(change.KeyPath, change.ValueName),
-        _ => Hazards.Registry(change.KeyPath, null),
-    };
+        var live = change.Kind switch
+        {
+            RegChangeKind.ChangedValue or RegChangeKind.RemovedValue => Hazards.Registry(change.KeyPath, change.ValueName, change.Old is { Kind: "DWord" } ? change.Old.Data : null),
+            RegChangeKind.AddedValue => Hazards.Registry(change.KeyPath, change.ValueName),
+            _ => Hazards.Registry(change.KeyPath, null) ?? Hazards.CoversProtectedKey(change.KeyPath),
+        };
+        if (live is not null || change.Kind is not (RegChangeKind.RemovedKey or RegChangeKind.AddedKey) || ServiceRoot().Match(change.KeyPath) is not { Success: true } service)
+            return live;
+
+        var name = service.Groups["name"].Value;
+        var values = (change.Kind == RegChangeKind.AddedKey ? now : old).Keys.GetValueOrDefault(change.KeyPath);
+        return DWordValue(values?.GetValueOrDefault("Start")) is 0 or 1 ? Hazards.Driver($"{name}, a driver Windows loads while it starts: {change.KeyPath}")
+            : filters.Contains(name) ? Hazards.Driver($"Filter driver {name}, which Windows loads for a device class or device: {change.KeyPath}")
+            : null;
+    }
 
     private static (string Area, string Item, string? Before, string? After) Describe(RegChange change, string? before, string? after)
     {
@@ -473,7 +1025,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         return "registry";
     }
 
-    private static string? StartName(RegValue? value) => value is null ? null : value.Data switch
+    private static string? StartName(RegValue? value) => value is null ? null : value.Kind != "DWord" ? Show(value) : value.Data switch
     {
         "0" => "Boot (0)",
         "1" => "System (1)",
@@ -502,6 +1054,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static string Hex(string base64)
     {
         var bytes = Convert.FromBase64String(base64);
+        if (bytes.Length == 0)
+            return "(empty)";
         var hex = Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 24)));
         return bytes.Length > 24 ? $"{hex}... ({bytes.Length} bytes)" : hex;
     }
@@ -516,34 +1070,16 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // saved values are then written too, since the import stores some of them differently (a log path's type).
         var firewall = todo.Where(c => c.Area == "firewall").ToList();
         var policy = Path.Combine(folder, FirewallFile);
-        // Unless Windows made rules for Store apps since (registering them for a new account, a Store update): the
-        // import would drop those and cut the apps off. The saved values are written instead, below, and apply after
-        // a restart.
+        // Unless Windows made rules for Store apps since (the import would drop them), or no saved policy exists:
+        // write the saved values to the registry and tell the person they apply after a restart.
         var rules = Firewall + @"\FirewallRules";
         var appRulesSince = firewall.Count > 0 && StoreAppRulesAddedSince(old.Keys.GetValueOrDefault(rules)?.Keys.ToList() ?? [], LiveValueNames(rules));
-        if (appRulesSince)
+        if (firewall.Count > 0 && (appRulesSince || !File.Exists(policy)))
         {
-            var written = 0;
-            foreach (var change in firewall)
-            {
-                var reg = (RegChange)change.Key!;
-                try
-                {
-                    log.Record(change, true, $"{Write(reg, old)}; applies after a restart (importing the saved policy would drop the rules Windows made for Store apps since)");
-                    written++;
-                }
-                catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or ArgumentException)
-                {
-                    log.Record(change, false, ex.Message);
-                }
-            }
-
-            // The verifying diff reads the registry, so it finds nothing left: the person must hear it from here.
-            if (written > 0)
-                log.Notes.Add("firewall: the firewall rules were written back, but Windows applies them after a restart; until then the rules changed since stay in force. (The saved policy wasn't imported: that would drop the rules Windows made for Store apps since.)");
+            RestoreFirewallToRegistry(firewall, old, appRulesSince, log, Write);
             todo = todo.Except(firewall).ToList();
         }
-        else if (firewall.Count > 0 && File.Exists(policy))
+        else if (firewall.Count > 0)
         {
             var result = ProcessRunner.Run(System32("netsh.exe"), ["advfirewall", "import", policy], TimeSpan.FromSeconds(120));
             if (result is { Succeeded: true })
@@ -576,8 +1112,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
         {
             var name = ServiceRoot().Match(group.Key).Groups["name"].Value;
             old.Keys.TryGetValue(group.Key, out var saved);
-            var start = saved?.GetValueOrDefault("Start")?.Data;
-            var delayed = saved?.GetValueOrDefault("DelayedAutoStart")?.Data == "1";
+            var start = saved?.GetValueOrDefault("Start") is { Kind: "DWord" } startVal ? startVal.Data : null;
+            var delayed = saved?.GetValueOrDefault("DelayedAutoStart") is { Kind: "DWord" } delayedVal && delayedVal.Data == "1";
             var mode = start switch
             {
                 "0" => "boot",
@@ -600,7 +1136,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         }
 
         // Hibernation through powercfg, which also makes or removes hiberfil.sys. Power plans are the power area's.
-        foreach (var change in todo.Where(c => ((RegChange)c.Key!) is { ValueName: "HibernateEnabled", Old: { } } reg && reg.KeyPath.Equals(@"HKLM\SYSTEM\CurrentControlSet\Control\Power", StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var change in todo.Where(c => ((RegChange)c.Key!) is { ValueName: "HibernateEnabled", Old: { Kind: "DWord" } } reg && reg.KeyPath.Equals(@"HKLM\SYSTEM\CurrentControlSet\Control\Power", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             var on = ((RegChange)change.Key!).Old!.Data != "0";
             var result = ProcessRunner.Run(System32("powercfg.exe"), ["/hibernate", on ? "on" : "off"], TimeSpan.FromSeconds(60));
@@ -611,11 +1147,18 @@ internal sealed partial class RegistryArea : ICheckpointArea
             }
         }
 
-        // Everything else is written to the registry: removed keys first (parents before children), then values, then
-        // added keys.
+        // Everything else is written to the registry: removed service keys first, then other removed keys, values,
+        // filter lists, and finally added keys.
         foreach (var change in todo.OrderBy(c => Order((RegChange)c.Key!)).ThenBy(c => ((RegChange)c.Key!).KeyPath.Length))
         {
             var reg = (RegChange)change.Key!;
+            if (RestoreSafetyRefusal(reg, old) is { } refusal)
+            {
+                log.Record(change, false, refusal);
+                log.Notes.Add($"{change.Item}: {refusal}");
+                continue;
+            }
+
             try
             {
                 log.Record(change, true, Write(reg, old));
@@ -630,6 +1173,64 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
         if (changes.Any(c => c.Area == "environment"))
             BroadcastEnvironment();
+    }
+
+    internal static void RestoreFirewallToRegistry(IReadOnlyList<Change> firewall, RegistrySnapshot old, bool appRulesSince, RestoreLog log, Func<RegChange, RegistrySnapshot, string> write)
+    {
+        var reason = appRulesSince
+            ? "importing the saved policy would drop the rules Windows made for Store apps since"
+            : "no saved firewall policy was found";
+        var written = 0;
+        foreach (var change in firewall.OrderBy(c => Order((RegChange)c.Key!)).ThenBy(c => ((RegChange)c.Key!).KeyPath.Length))
+        {
+            var reg = (RegChange)change.Key!;
+            try
+            {
+                log.Record(change, true, $"{write(reg, old)}. Applies after a restart ({reason})");
+                written++;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or ArgumentException)
+            {
+                log.Record(change, false, ex.Message);
+            }
+        }
+
+        // The verifying diff reads the registry, so it finds nothing left: the person must hear it from here.
+        if (written > 0)
+        {
+            log.Notes.Add(appRulesSince
+                ? "firewall: the firewall rules were written back, but Windows applies them after a restart. Until then, the rules changed since stay in force. The saved policy wasn't imported because that would drop the rules Windows made for Store apps since."
+                : "firewall: no saved policy was found, so the firewall rules were written to the registry. They apply after a restart. Until then, the rules changed since stay in force.");
+        }
+    }
+
+    /// <summary>Re-checks safety right before writing, in case a file disappeared or a service wasn't put back.</summary>
+    private static string? RestoreSafetyRefusal(RegChange reg, RegistrySnapshot old)
+    {
+        if (RunOnceLeftAlone(reg.Kind, reg.KeyPath) is { } runOnce)
+            return runOnce;
+        if (reg.Kind == RegChangeKind.RemovedKey)
+            return MissingRemovedKeyReason(reg.KeyPath, old, now: null, RegistryEnvironment.Default, requireLiveFilters: true);
+        if (reg.Kind is RegChangeKind.RemovedValue or RegChangeKind.ChangedValue && IsFilterListValue(reg.KeyPath, reg.ValueName))
+        {
+            var liveValue = ReadLiveValue(reg.KeyPath, reg.ValueName!);
+            return MissingFilterReason(reg.KeyPath, reg.ValueName!, reg.Old, liveValue, old: null, now: null, RegistryEnvironment.Default);
+        }
+
+        return null;
+    }
+
+    private static RegValue? ReadLiveValue(string keyPath, string valueName)
+    {
+        try
+        {
+            using var key = Open(keyPath, create: false);
+            return key is null ? null : Encode(key, valueName);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Puts one change back in the registry as the checkpoint saved it; returns what it did.</summary>
@@ -666,19 +1267,59 @@ internal sealed partial class RegistryArea : ICheckpointArea
     }
 
     /// <summary>
-    /// The firewall's policy import rewrites some strings as String where they were ExpandString, same text: the
-    /// firewall service expands them either way, so that isn't a change.
+    /// The same setting written differently. The firewall's policy import rewrites some strings as String where they
+    /// were ExpandString, which the firewall service reads the same. A Store app's update writes its new version into
+    /// every path and name Windows keeps for it, and the old version is gone. And checkpoints from before 0.1.0-beta.3
+    /// saved a type .NET has no name for as an empty None.
     /// </summary>
-    private static bool SameText(string key, RegValue old, RegValue now) =>
-        Under(key, Firewall) && old.Data == now.Data && old.Kind is "String" or "ExpandString" && now.Kind is "String" or "ExpandString";
+    private static bool SameText(string key, RegValue old, RegValue now)
+    {
+        if (old is { Kind: "None", Data: "" } && now.Kind.StartsWith(Raw, StringComparison.Ordinal))
+            return true;
+        if (old.Kind is not ("String" or "ExpandString" or "MultiString") || now.Kind is not ("String" or "ExpandString" or "MultiString"))
+            return false;
+        return (old.Data == now.Data && Under(key, Firewall))
+            || (old.Kind == now.Kind && StoreVersion().IsMatch(old.Data) && StoreVersion().Replace(old.Data, "") == StoreVersion().Replace(now.Data, ""));
+    }
+
+    /// <summary>The version in a Store app's full name: Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe.</summary>
+    [GeneratedRegex(@"(?<=[^\\_]_)[0-9]+(\.[0-9]+){3}(?=_[a-z0-9]+_[^\\_]*_[0-9a-z]{13})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StoreVersion();
+
+    /// <summary>
+    /// The old value names a file or folder that is gone, and the new one names something that is there: a program
+    /// updated itself. Putting the old path back would break it.
+    /// </summary>
+    private static string? FileGoneSince(string key, string name, RegValue old, RegValue now, RegistryEnvironment env)
+    {
+        if (old.Kind is not ("String" or "ExpandString") || now.Kind is not ("String" or "ExpandString"))
+            return null;
+
+        var service = ServiceKeyAny().IsMatch(key) && (name.Equals("ImagePath", StringComparison.OrdinalIgnoreCase) || name.Equals("ServiceDll", StringComparison.OrdinalIgnoreCase));
+        var (was, stillThere) = Named(old.Data);
+        return was is not null && !stillThere && Named(now.Data).Exists
+            ? $"the old value names {was}, which is gone. Rollback leaves the new one"
+            : null;
+
+        (string? Path, bool Exists) Named(string data)
+        {
+            if (service)
+                return ResolveServiceFile(data, env.WindowsDirectory, env.FileExists, bareInSystem32: name.Equals("ServiceDll", StringComparison.OrdinalIgnoreCase));
+            var paths = ExtractPathCandidates(data).ToList();
+            return paths.Count == 0 ? (null, false) : (paths[0], Directory.Exists(paths[0]) || paths.Any(env.FileExists));
+        }
+    }
 
     private static bool IsStart(string? valueName) => "Start".Equals(valueName, StringComparison.OrdinalIgnoreCase);
 
-    private static int Order(RegChange change) => change.Kind switch
+    // Removed driver/service keys go before filter lists that name them, so a filter never points at a missing service.
+    internal static int Order(RegChange change) => change.Kind switch
     {
-        RegChangeKind.RemovedKey => 0,
-        RegChangeKind.AddedKey => 2,
-        _ => 1,
+        RegChangeKind.RemovedKey when ServiceKeyAny().IsMatch(change.KeyPath) => 0,
+        RegChangeKind.RemovedKey => 1,
+        RegChangeKind.AddedKey => 4,
+        _ when IsFilterListValue(change.KeyPath, change.ValueName) => 3,
+        _ => 2,
     };
 
     private static string Output(ProcessResult? result) =>
@@ -695,36 +1336,39 @@ internal sealed partial class RegistryArea : ICheckpointArea
         normalized = normalized.Where(r => !normalized.Any(other => !other.Equals(r, StringComparison.OrdinalIgnoreCase) && Under(r, other))).ToList();
 
         var snapshot = new RegistrySnapshot { Roots = normalized };
-        var parts = new (Dictionary<string, Dictionary<string, RegValue>> Keys, List<string> Unreadable)[normalized.Count];
+        var parts = new (Dictionary<string, Dictionary<string, RegValue>> Keys, List<string> Unreadable, List<RegValueRef> UnreadableValues)[normalized.Count];
         Parallel.For(0, normalized.Count, i =>
         {
             var keys = new Dictionary<string, Dictionary<string, RegValue>>(StringComparer.OrdinalIgnoreCase);
             var unreadable = new List<string>();
+            var unreadableValues = new List<RegValueRef>();
             try
             {
                 using var key = Open(normalized[i], create: false);
                 if (key is not null)
-                    Walk(key, normalized[i], keys, unreadable, 0);
+                    Walk(key, normalized[i], keys, unreadable, unreadableValues, 0);
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException)
             {
                 unreadable.Add(normalized[i]);
             }
 
-            parts[i] = (keys, unreadable);
+            parts[i] = (keys, unreadable, unreadableValues);
         });
 
-        foreach (var (keys, unreadable) in parts)
+        foreach (var (keys, unreadable, unreadableValues) in parts)
         {
             foreach (var (path, values) in keys)
                 snapshot.Keys[path] = values;
             snapshot.Unreadable.AddRange(unreadable);
+            snapshot.UnreadableValues.AddRange(unreadableValues);
         }
 
+        DropUserServiceInstances(snapshot);
         return snapshot;
     }
 
-    private static void Walk(RegistryKey key, string path, Dictionary<string, Dictionary<string, RegValue>> keys, List<string> unreadable, int depth)
+    private static void Walk(RegistryKey key, string path, Dictionary<string, Dictionary<string, RegValue>> keys, List<string> unreadable, List<RegValueRef> unreadableValues, int depth)
     {
         if (depth > 64 || IsNoise(path))
             return;
@@ -735,7 +1379,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         {
             names = key.GetValueNames();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             unreadable.Add(path);
             return;
@@ -750,13 +1394,25 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 if (Encode(key, name) is { } value)
                     values[name] = value;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidCastException or FormatException or ArgumentException)
             {
+                unreadableValues.Add(new RegValueRef(path, name));
             }
         }
 
         keys[path] = values;
-        foreach (var name in key.GetSubKeyNames())
+        string[] subKeyNames;
+        try
+        {
+            subKeyNames = key.GetSubKeyNames();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            unreadable.Add(path);
+            return;
+        }
+
+        foreach (var name in subKeyNames)
         {
             var child = $@"{path}\{name}";
             if (IsNoise(child))
@@ -765,7 +1421,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
             {
                 using var sub = key.OpenSubKey(name);
                 if (sub is not null)
-                    Walk(sub, child, keys, unreadable, depth + 1);
+                    Walk(sub, child, keys, unreadable, unreadableValues, depth + 1);
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
             {
@@ -774,23 +1430,33 @@ internal sealed partial class RegistryArea : ICheckpointArea
         }
     }
 
+    private const string Raw = "Raw:";
+
     internal static RegValue? Encode(RegistryKey key, string name)
     {
         var kind = key.GetValueKind(name);
         var raw = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         return kind switch
         {
-            RegistryValueKind.String or RegistryValueKind.ExpandString => new RegValue(kind.ToString(), raw as string ?? ""),
-            RegistryValueKind.DWord => new RegValue("DWord", Convert.ToInt32(raw, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
-            RegistryValueKind.QWord => new RegValue("QWord", Convert.ToInt64(raw, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
-            RegistryValueKind.MultiString => new RegValue("MultiString", string.Join('\0', raw as string[] ?? [])),
-            RegistryValueKind.Binary => new RegValue("Binary", Convert.ToBase64String(raw as byte[] ?? [])),
-            _ => new RegValue("None", Convert.ToBase64String(raw as byte[] ?? [])),
+            RegistryValueKind.String or RegistryValueKind.ExpandString when raw is string text => new RegValue(kind.ToString(), text),
+            RegistryValueKind.DWord when raw is int number => new RegValue("DWord", number.ToString(CultureInfo.InvariantCulture)),
+            RegistryValueKind.QWord when raw is long number => new RegValue("QWord", number.ToString(CultureInfo.InvariantCulture)),
+            RegistryValueKind.MultiString when raw is string[] lines => new RegValue("MultiString", string.Join('\0', lines)),
+            RegistryValueKind.Binary when raw is byte[] bytes => new RegValue("Binary", Convert.ToBase64String(bytes)),
+            RegistryValueKind.None when raw is byte[] bytes => new RegValue("None", Convert.ToBase64String(bytes)),
+            _ when RegistryWriter.QueryRaw(key, name) is (var type, var bytes) => new RegValue(Raw + type.ToString(CultureInfo.InvariantCulture), Convert.ToBase64String(bytes)),
+            _ => null,
         };
     }
 
     internal static void SetValue(RegistryKey key, string name, RegValue value)
     {
+        if (value.Kind.StartsWith(Raw, StringComparison.Ordinal))
+        {
+            RegistryWriter.SetRawValue(key, name, uint.Parse(value.Kind[Raw.Length..], CultureInfo.InvariantCulture), Convert.FromBase64String(value.Data));
+            return;
+        }
+
         switch (value.Kind)
         {
             case "String":
@@ -811,9 +1477,12 @@ internal sealed partial class RegistryArea : ICheckpointArea
             case "Binary":
                 key.SetValue(name, Convert.FromBase64String(value.Data), RegistryValueKind.Binary);
                 break;
-            default:
-                key.SetValue(name, Convert.FromBase64String(value.Data), RegistryValueKind.None);
+            case "None":
+                // .NET's number for this kind is -1, which Windows doesn't know.
+                RegistryWriter.SetRawValue(key, name, 0, Convert.FromBase64String(value.Data));
                 break;
+            default:
+                throw new ArgumentException($"Unsupported registry kind '{value.Kind}'.");
         }
     }
 
@@ -856,8 +1525,38 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
     private static string Parent(string key) => key[..Math.Max(key.LastIndexOf('\\'), 0)];
 
-    [GeneratedRegex(@"^HKLM\\SYSTEM\\CurrentControlSet\\Services\\(?<name>[^\\]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(?<set>CurrentControlSet|ControlSet\d{3})\\Services\\(?<name>[^\\]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ServiceRoot();
+
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(?<set>CurrentControlSet|ControlSet\d{3})\\Services\\(?<name>[^\\]+)\\Parameters$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ServiceParametersKey();
+
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(?<set>CurrentControlSet|ControlSet\d{3})\\Services\\(?<name>[^\\]+)(\\Parameters)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ServiceKeyAny();
+
+    [GeneratedRegex(@"^HKLM\\SYSTEM\\(?<set>CurrentControlSet|ControlSet\d{3})\\(Control\\Class\\\{[0-9A-F-]+\}(\\[0-9]{4})?|Enum\\.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FilterListKey();
+
+    [GeneratedRegex(@"^HK(LM|CU)\\SOFTWARE\\(WOW6432Node\\)?Microsoft\\Windows\\CurrentVersion\\RunOnce(\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RunOnceKey();
+
+    [GeneratedRegex(@"^HKCU\\Software\\(WOW6432Node\\)?Microsoft\\Windows\\CurrentVersion\\Uninstall\\[^\\]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PerUserUninstallKey();
+
+    [GeneratedRegex(@"^HKCU\\Software\\(WOW6432Node\\)?Microsoft\\Windows\\CurrentVersion\\App Paths\\[^\\]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PerUserAppPathsKey();
+
+    [GeneratedRegex(@"^HKCU\\Software\\Classes\\.[^\\]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExtensionKey();
+
+    [GeneratedRegex(@"^HKCU\\Software\\Classes\\.[^\\]+\\OpenWithProgids$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExtensionOpenWithKey();
+
+    [GeneratedRegex(@"""([A-Za-z]:\\[^""]+)""", RegexOptions.CultureInvariant)]
+    private static partial Regex QuotedDrivePath();
+
+    [GeneratedRegex(@",\s*-?\d+$", RegexOptions.CultureInvariant)]
+    private static partial Regex IconIndexSuffix();
 
     [GeneratedRegex(@"^HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\\{[^\\]+\}\\[0-9]{4}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DeviceInstance();
