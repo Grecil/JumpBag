@@ -280,6 +280,15 @@ public sealed partial class ExecRunner(Journal journal)
         }
     }
 
+    private static bool IsParameterPrefix(string argument, string full, int minLength) =>
+        argument.StartsWith('-') && argument.Length - 1 >= minLength && argument.Length - 1 <= full.Length
+        && full.StartsWith(argument[1..], StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSetServiceSwitch(string argument) =>
+        IsParameterPrefix(argument, "PassThru", 2) || IsParameterPrefix(argument, "Verbose", 1)
+        || IsParameterPrefix(argument, "Debug", 2) || IsParameterPrefix(argument, "WhatIf", 1)
+        || IsParameterPrefix(argument, "Confirm", 2);
+
     /// <summary>Set-Service [-Name] X -StartupType Y: a core service or boot driver turned down is a hazard, as with sc.</summary>
     private static List<Hazard> SetService(IReadOnlyList<string> arguments)
     {
@@ -287,12 +296,18 @@ public sealed partial class ExecRunner(Journal journal)
         for (var i = 0; i < arguments.Count; i++)
         {
             var argument = arguments[i];
-            if (argument.Equals("-Name", StringComparison.OrdinalIgnoreCase) && i + 1 < arguments.Count)
+            if (IsParameterPrefix(argument, "Name", 1) && i + 1 < arguments.Count)
                 name = arguments[++i];
-            else if (argument.Equals("-StartupType", StringComparison.OrdinalIgnoreCase) && i + 1 < arguments.Count)
+            else if (IsParameterPrefix(argument, "StartupType", 4) && i + 1 < arguments.Count)
                 startup = arguments[++i];
+            else if (IsSetServiceSwitch(argument))
+            {
+                // A colon-bound switch (-PassThru:$false) was split into two items by Texts; skip only that boolean.
+                if (i + 1 < arguments.Count && arguments[i + 1].ToLowerInvariant() is "$true" or "$false" or "true" or "false" or "0" or "1")
+                    i++;
+            }
             else if (argument.StartsWith('-') && i + 1 < arguments.Count && !arguments[i + 1].StartsWith('-'))
-                i++; // another parameter and its value (a switch, such as -PassThru, has none)
+                i++; // another parameter and its value
             else if (argument.StartsWith('-'))
                 continue;
             else

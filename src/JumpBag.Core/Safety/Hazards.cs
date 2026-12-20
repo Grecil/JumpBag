@@ -13,8 +13,8 @@ public sealed record Hazard(string Kind, string What, string Risk, string WayBac
 }
 
 /// <summary>
-/// Which changes are hazards: registry locations, services and script operations. This replaces the old refusal
-/// lists (the Never list, protected registry keys and protected services) with warnings that ask for approval.
+/// Which changes are hazards: registry locations, services and script operations. Each match returns a warning that
+/// asks for approval.
 /// </summary>
 public static partial class Hazards
 {
@@ -335,19 +335,20 @@ public static partial class Hazards
         new("boot", "Editing the boot configuration with bcdedit", new Regex(@"\bbcdedit(\.exe)?\b(?!\s+/(enum|timeout)\b)", Options), ["bcdedit"]),
         new("boot-trial", "Changing the boot entry, tried once first", new Regex(@"^Start-BootTrial\b", Options), ["Start-BootTrial"]),
         new("security", "Turning off Microsoft Defender protection",
-            new Regex(@"Set-MpPreference\b.*-Disable\w+\s+(\$true|1)\b|" + RegistryWrite + @"\b(DisableAntiSpyware|DisableRealtimeMonitoring)\b", Options),
+            new Regex(@"Set-MpPreference\b.*\s-Disable\w+(?:\s+|:)['""]?(\$true|true|1)\b|" + RegistryWrite + @"\b(DisableAntiSpyware|DisableRealtimeMonitoring)\b", Options),
             ["Set-MpPreference", "Set-ItemProperty", "New-ItemProperty", "reg"]),
         new("security", "Excluding files, folders or programs from Microsoft Defender scanning",
-            new Regex(@"^(Add|Set)-MpPreference\b.*-Exclusion(Path|Process|Extension|IpAddress)\b", Options), ["Add-MpPreference", "Set-MpPreference"]),
+            new Regex(@"^(Add|Set)-MpPreference\b.*\s-Exclusion(Pa|Pr|E|I)\w*\b", Options), ["Add-MpPreference", "Set-MpPreference"]),
         new("security", "Changing Tamper Protection", new Regex(RegistryWrite + "TamperProtection", Options), ["Set-ItemProperty", "New-ItemProperty", "reg"]),
         new("security", "Changing User Account Control (EnableLUA)", new Regex(RegistryWrite + @"\bEnableLUA\b", Options), ["Set-ItemProperty", "New-ItemProperty", "reg"]),
         new("security", "Turning off Windows Firewall",
-            new Regex(@"advfirewall\s+set\s+\S+\s+state\s+off\b|Set-NetFirewallProfile\b.*-Enabled\s+(\$false|false|0)\b", Options),
+            new Regex(@"advfirewall\s+set\s+\S+\s+state\s+off\b|Set-NetFirewallProfile\b.*\s-Enabled(?:\s+|:)['""]?(\$false|false|0)\b", Options),
             ["netsh", "Set-NetFirewallProfile"]),
         new("system-files", "Deleting, moving or overwriting files in System32 or SysWOW64",
             new Regex(@"\b(Remove-Item|Move-Item|Rename-Item|Set-Content|Add-Content|Clear-Content|Out-File|del|rmdir|rd|erase|move|ren)\b.*\\(System32|SysWOW64)\b", Options),
             ["Remove-Item", "Move-Item", "Rename-Item", "Set-Content", "Add-Content", "Clear-Content", "Out-File", "cmd"]),
-        new("protected-key", "Taking ownership of a registry key Windows protects", new Regex(@"^Set-RegistryKeySecurity\b.*-TakeOwnership\b", Options), ["Set-RegistryKeySecurity"]),
+        new("protected-key", "Taking ownership of a registry key Windows protects",
+            new Regex(@"^Set-RegistryKeySecurity\b.*\s-t[a-z]*\b(?!:(?:\$false|false|0)\b)", Options), ["Set-RegistryKeySecurity"]),
         new("disk", "Wiping a disk or volume (Format-Volume, Clear-Disk, Remove-Partition)",
             new Regex(@"^(Format-Volume|Clear-Disk|Remove-Partition)\b", Options), ["Format-Volume", "Clear-Disk", "Remove-Partition"]),
         new("disk", "Running diskpart, which can wipe disks and partitions", new Regex(@"^diskpart\b", Options), ["diskpart"]),

@@ -1,4 +1,6 @@
 using System.Text;
+using JumpBag.Core.Safety;
+using JumpBag.Engine;
 using JumpBag.Engine.Session;
 
 namespace JumpBag.Core.Tests;
@@ -88,5 +90,79 @@ public sealed class CommandHazardsTests : IDisposable
     public void UnknownOptionStopsOptionParsingLikePowerShell()
     {
         Assert.Equal("-UnknownOpt bcdedit /enum", ExecRunner.PowerShellScript(["-NoProfile", "-UnknownOpt", "bcdedit", "/enum"]));
+    }
+
+    [Theory]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:$true", "security")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:1", "security")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:true", "security")]
+    [InlineData("Set-MpPreference -DisableRea:$true", "security")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:'true'", "security")]
+    [InlineData("Add-MpPreference -ExclusionPath:C:\\Code", "security")]
+    [InlineData("Add-MpPreference -ExclusionPa:C:\\Code", "security")]
+    [InlineData("Add-MpPreference -ExclusionPr:cl.exe", "security")]
+    [InlineData("Add-MpPreference -ExclusionE:.tmp", "security")]
+    [InlineData("Add-MpPreference -ExclusionI:1.2.3.4", "security")]
+    [InlineData("Set-MpPreference -ExclusionPa C:\\Code", "security")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:False", "security")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:$false", "security")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:0", "security")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:'False'", "security")]
+    [InlineData("Set-RegistryKeySecurity -Path HKLM:\\SOFTWARE\\X -t", "protected-key")]
+    [InlineData("Set-RegistryKeySecurity -Path HKLM:\\SOFTWARE\\X -TakeO", "protected-key")]
+    [InlineData("Set-ItemProperty -Path:HKLM:\\SOFTWARE\\X -N:EnableLUA -V:0", "security")]
+    [InlineData("Set-ItemProperty -Path:HKLM:\\SOFTWARE\\X -N:TamperProtection -V:0", "security")]
+    [InlineData("Set-ItemProperty -Path:HKLM:\\SOFTWARE\\X -N:DisableRealtimeMonitoring -V:1", "security")]
+    public void ColonBoundAndShortenedParametersAreHazards(string command, string kind) =>
+        Assert.Contains(Hazards.Script(command), h => h.Kind == kind);
+
+    [Theory]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:$false")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:0")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:false")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:True")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:$true")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:1")]
+    [InlineData("Set-RegistryKeySecurity -Path HKLM:\\SOFTWARE\\X -TakeOwnership:$false")]
+    [InlineData("Set-RegistryKeySecurity -Path C:\\my-tool -Sddl 'O:BA'")]
+    public void HarmlessColonBoundAndShortenedParametersAreNot(string command) =>
+        Assert.Empty(Hazards.Script(command));
+
+    [Theory]
+    [InlineData("Set-Service -N:RpcSs -Start:Disabled", "core-service")]
+    [InlineData("Set-Service -Na RpcSs -Startup Disabled", "core-service")]
+    [InlineData("Set-Service -Name RpcSs -StartupType:Disabled", "core-service")]
+    [InlineData("Set-Service -StartupType Disabled -PassThru RpcSs", "core-service")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:$true", "security")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:False", "security")]
+    [InlineData("Add-MpPreference -ExclusionPa:C:\\Code", "security")]
+    public void FindsColonBoundAndShortenedParametersThroughExec(string script, string kind) =>
+        Assert.Contains(ExecRunner.FindHazards("powershell.exe", ["-Command", script]), h => h.Kind == kind);
+
+    [Theory]
+    [InlineData("Set-Service -Name RpcSs -Status Stopped")]
+    [InlineData("Set-Service -Name RpcSs -Sta Disabled")]
+    [InlineData("Set-Service -Name:Fax -Start:Disabled")]
+    [InlineData("Set-Service -N:RpcSs -Start:Automatic")]
+    [InlineData("Set-MpPreference -DisableRealtimeMonitoring:$false")]
+    [InlineData("Set-NetFirewallProfile -Profile Domain -Enabled:True")]
+    public void LeavesHarmlessExecParametersAlone(string script) =>
+        Assert.Empty(ExecRunner.FindHazards("powershell.exe", ["-Command", script]));
+
+    [Fact]
+    public void FindsColonBoundAndShortenedParametersInScriptFiles()
+    {
+        var path = Path.Combine(scratch, "probe.ps1");
+        File.WriteAllText(path, """
+            function Test-It {
+                Set-MpPreference -DisableRealtimeMonitoring:$true
+                Set-NetFirewallProfile -Enabled:False
+                Add-MpPreference -ExclusionPa:C:\Code
+                Set-MpPreference -DisableBehaviorMonitoring:$false
+            }
+            """);
+
+        var found = ScriptHazards.Find(path);
+        Assert.Equal(3, found.Count);
     }
 }
