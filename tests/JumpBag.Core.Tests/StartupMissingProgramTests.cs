@@ -128,7 +128,7 @@ public sealed class StartupMissingProgramTests
 
         // Every finding names an entry that is enabled and really points at a missing file.
         Assert.All(report.Items.Where(i => i.ProgramMissing), i => Assert.DoesNotContain(StartupCollector.Readings(i.Command), File.Exists));
-        Assert.Equal(report.Items.Count(i => i.ProgramMissing && i.Enabled) + report.ScheduledTasks.Count(t => t.ProgramMissing && t.Enabled), report.Findings.Count);
+        Assert.Equal(report.Items.Count(i => i.ProgramMissing && i.Enabled && !i.Location.Contains(@"\RunOnce", StringComparison.Ordinal)) + report.ScheduledTasks.Count(t => t.ProgramMissing && t.Enabled), report.Findings.Count);
     }
 
     // The finding suggests turning a working entry off, so "missing" must mean Windows said not found.

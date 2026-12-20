@@ -248,6 +248,7 @@ public static class PowerCollector
     private static List<string> WakeTasks(List<string> notes)
     {
         var found = new List<string>();
+        var incomplete = false;
         try
         {
             var type = Type.GetTypeFromProgID("Schedule.Service");
@@ -255,31 +256,20 @@ public static class PowerCollector
                 return found;
             dynamic service = Activator.CreateInstance(type)!;
             service.Connect();
-            void Walk(dynamic folder)
+            TaskFolders.Walk((object)service.GetFolder(@"\"), registered =>
             {
-                foreach (dynamic task in folder.GetTasks(1 /* include hidden */))
-                {
-                    try
-                    {
-                        if (task.Enabled && task.Definition.Settings.WakeToRun)
-                            found.Add((string)task.Path);
-                    }
-                    catch (COMException)
-                    {
-                    }
-                }
-
-                foreach (dynamic child in folder.GetFolders(0))
-                    Walk(child);
-            }
-
-            Walk(service.GetFolder(@"\"));
+                dynamic task = registered;
+                if (task.Enabled && task.Definition.Settings.WakeToRun)
+                    found.Add((string)task.Path);
+            }, (_, _) => incomplete = true);
         }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
-            notes.Add("Scheduled tasks couldn't all be read; some that wake the PC may be missing.");
+            incomplete = true;
         }
 
+        if (incomplete)
+            notes.Add("Scheduled tasks couldn't all be read; some that wake the PC may be missing.");
         return found.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 

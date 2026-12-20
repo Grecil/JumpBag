@@ -264,55 +264,38 @@ public static class StartupCollector
             }
 
             service.Connect();
-            WalkFolder(service.GetFolder("\\"), tasks);
+            // Windows' own tasks live under \Microsoft\Windows; other Microsoft products (Office, Visual Studio)
+            // keep theirs elsewhere under \Microsoft and count like any other app's.
+            TaskFolders.Walk((object)service.GetFolder("\\"), Read, (path, problem) =>
+            {
+                if (problem is FileNotFoundException) // folders we may not read are skipped
+                    notes.Add($"Scheduled tasks: those in {path} changed while they were read, so some may be missing.");
+            }, IsWindowsTaskFolder);
         }
-        catch (COMException ex)
+        catch (Exception ex) when (ex is COMException or IOException)
         {
             notes.Add($"Scheduled tasks: could not be read (0x{ex.HResult:X8}).");
         }
 
         return tasks;
+
+        void Read(object registered)
+        {
+            dynamic task = registered;
+            dynamic definition = task.Definition;
+            string? trigger = StartupTrigger(definition.Triggers);
+            if (trigger is null)
+                return;
+
+            string path = task.Path;
+            bool enabled = task.Enabled;
+            string? command = FirstCommand(definition.Actions);
+            tasks.Add(new StartupTask(path, trigger, enabled, command));
+        }
     }
 
     internal static bool IsWindowsTaskFolder(string path) =>
         path.Equals(@"\Microsoft\Windows", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"\Microsoft\Windows\", StringComparison.OrdinalIgnoreCase);
-
-    private static void WalkFolder(dynamic folder, List<StartupTask> tasks)
-    {
-        // Windows' own tasks live under \Microsoft\Windows; other Microsoft products (Office, Visual Studio)
-        // keep theirs elsewhere under \Microsoft and count like any other app's.
-        string folderPath = folder.Path;
-        if (IsWindowsTaskFolder(folderPath))
-            return;
-
-        try
-        {
-            dynamic registered = folder.GetTasks(1); // include hidden tasks
-            int count = registered.Count;
-            for (var i = 1; i <= count; i++)
-            {
-                dynamic task = registered[i];
-                dynamic definition = task.Definition;
-                string? trigger = StartupTrigger(definition.Triggers);
-                if (trigger is null)
-                    continue;
-
-                string path = task.Path;
-                bool enabled = task.Enabled;
-                string? command = FirstCommand(definition.Actions);
-                tasks.Add(new StartupTask(path, trigger, enabled, command));
-            }
-
-            dynamic subfolders = folder.GetFolders(0);
-            int folderCount = subfolders.Count;
-            for (var i = 1; i <= folderCount; i++)
-                WalkFolder(subfolders[i], tasks);
-        }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
-        {
-            // Folders we may not read are skipped.
-        }
-    }
 
     private static string? StartupTrigger(dynamic triggers)
     {

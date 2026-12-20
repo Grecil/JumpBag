@@ -40,6 +40,7 @@ This version fixes the problems that two reviews of the whole program found. It 
 
 - **Turned-off network adapters were missing from the report.** The question that JumpBag asked Windows had a mistake in it, so it failed on every PC. Both earlier versions have this bug.
 - **A VPN, a network with a proxy, or encrypted DNS was reported as broken.** The network diagnosis now knows these, and suggests no fix for them.
+- The startup report could fail if a program changed its scheduled tasks while JumpBag read them. Now JumpBag reads them again.
 - One blue screen now counts once. The maker of every driver is looked up.
 - The checkup shows which protections are off, and lists what it couldn't check.
 - A startup program in a folder with spaces no longer counts as missing. The same goes for a program on a drive that isn't connected.
