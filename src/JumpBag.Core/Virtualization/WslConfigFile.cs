@@ -115,72 +115,49 @@ public static partial class WslConfigFile
         return (hash >= 0 ? value[..hash] : value).Trim();
     }
 
-    /// <summary>The value WSL would use for a setting: the last one in its section, or null when it isn't set.</summary>
+    /// <summary>The value WSL uses for a setting: the first one in any section of that name, or null when it isn't set.</summary>
     public static string? Get(string text, string section, string key) =>
-        Parse(text).LastOrDefault(e => e.Section.Equals(section, StringComparison.OrdinalIgnoreCase) && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Value;
+        Parse(text).Find(e => e.Section.Equals(section, StringComparison.OrdinalIgnoreCase) && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Value;
 
     /// <summary>
-    /// Sets (or with a null value, removes) one setting and returns the new text. The first line for the key in its
-    /// section is replaced and later duplicates are dropped; a missing key is added at the end of its section, and a
-    /// missing section at the end of the file. Every other line is kept as it was.
+    /// Sets (or with a null value, removes) one setting and returns the new text. The first line for the key, in any
+    /// section of that name, is replaced and the others are dropped. A missing key is added at the end of its first
+    /// section, and a missing section at the end of the file. Every other line is kept as it was.
     /// </summary>
     public static string Set(string text, string section, string key, string? value)
     {
         // Keep the file's own line endings; a new file gets Windows'.
         var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : text.Contains('\n', StringComparison.Ordinal) ? "\n" : Environment.NewLine;
         var lines = text.Length == 0 ? new List<string>() : text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').ToList();
-        var endsWithNewline = lines.Count > 0 && lines[^1].Length == 0;
-        if (endsWithNewline)
+        if (lines.Count > 0 && lines[^1].Length == 0)
             lines.RemoveAt(lines.Count - 1);
 
-        var canonicalKey = Find(section, key)?.Key ?? key;
-        var written = $"{canonicalKey}={value}";
-
-        int start = -1, end = lines.Count; // the section's body: lines (start, end)
+        var written = $"{Find(section, key)?.Key ?? key}={value}";
+        var matches = new List<int>();
+        int start = -1, end = -1; // the first section of that name: lines (start, end)
+        var inside = false;
         for (var i = 0; i < lines.Count; i++)
         {
-            if (IsComment(lines[i]) || SectionLine().Match(lines[i]) is not { Success: true } header)
+            if (IsComment(lines[i]))
                 continue;
-            if (start >= 0)
+            if (SectionLine().Match(lines[i]) is { Success: true } header)
             {
-                end = i;
-                break;
+                if (start >= 0 && end < 0)
+                    end = i;
+                inside = header.Groups["name"].Value.Equals(section, StringComparison.OrdinalIgnoreCase);
+                if (inside && start < 0)
+                    start = i;
             }
-
-            if (header.Groups["name"].Value.Equals(section, StringComparison.OrdinalIgnoreCase))
-                start = i;
-        }
-
-        if (start < 0)
-        {
-            if (value is null)
-                return text;
-            while (lines.Count > 0 && lines[^1].Trim().Length == 0)
-                lines.RemoveAt(lines.Count - 1);
-            if (lines.Count > 0)
-                lines.Add("");
-            lines.Add($"[{section}]");
-            lines.Add(written);
-            return string.Join(newline, lines) + newline;
-        }
-
-        var matches = new List<int>();
-        for (var i = start + 1; i < end; i++)
-        {
-            if (!IsComment(lines[i]) && KeyLine().Match(lines[i]) is { Success: true } kv && kv.Groups["key"].Value.Equals(key, StringComparison.OrdinalIgnoreCase))
+            else if (inside && KeyLine().Match(lines[i]) is { Success: true } kv && kv.Groups["key"].Value.Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
                 matches.Add(i);
+            }
         }
 
-        if (matches.Count == 0)
-        {
-            if (value is null)
-                return text;
-            var insertAt = end;
-            while (insertAt - 1 > start && lines[insertAt - 1].Trim().Length == 0)
-                insertAt--;
-            lines.Insert(insertAt, written);
-        }
-        else
+        if (matches.Count == 0 && value is null)
+            return text;
+
+        if (matches.Count > 0)
         {
             foreach (var i in matches.Skip(1).Reverse())
                 lines.RemoveAt(i);
@@ -189,8 +166,24 @@ public static partial class WslConfigFile
             else
                 lines[matches[0]] = written;
         }
+        else if (start >= 0)
+        {
+            var insertAt = end < 0 ? lines.Count : end;
+            while (insertAt - 1 > start && lines[insertAt - 1].Trim().Length == 0)
+                insertAt--;
+            lines.Insert(insertAt, written);
+        }
+        else
+        {
+            while (lines.Count > 0 && lines[^1].Trim().Length == 0)
+                lines.RemoveAt(lines.Count - 1);
+            if (lines.Count > 0)
+                lines.Add("");
+            lines.Add($"[{section}]");
+            lines.Add(written);
+        }
 
-        return string.Join(newline, lines) + (endsWithNewline || lines.Count > 0 ? newline : "");
+        return string.Join(newline, lines) + newline;
     }
 
     [GeneratedRegex(@"^\d+(\.\d+)?\s*(B|KB|MB|GB|TB)?$", RegexOptions.IgnoreCase)]
@@ -250,7 +243,7 @@ public static partial class WslConfigFile
         }
 
         foreach (var dup in Parse(text).GroupBy(e => (e.Section.ToLowerInvariant(), e.Key.ToLowerInvariant())).Where(g => g.Count() > 1))
-            problems.Add($"{dup.First().Key} is set {dup.Count()} times in [{dup.First().Section}]; the last one (line {dup.Last().Line}) wins.");
+            problems.Add($"{dup.First().Key} is set {dup.Count()} times in [{dup.First().Section}]; WSL uses the first one (line {dup.First().Line}) and ignores the rest.");
 
         return problems;
     }

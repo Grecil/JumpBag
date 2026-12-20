@@ -50,6 +50,20 @@ public class WslTests
     }
 
     [Fact]
+    public void TheFirstOfTwoValuesCountsAlsoInARepeatedSection()
+    {
+        // WSL keeps the first value it reads for a key, and warns about the others.
+        const string twice = "[wsl2]\nmemory=4GB\n[experimental]\nsparseVhd=true\n[WSL2]\nmemory=16GB\nswap=0\n";
+
+        Assert.Equal("4GB", WslConfigFile.Get(twice, "wsl2", "memory"));
+        Assert.Contains(WslConfigFile.Problems(twice), p => p.Contains("memory is set 2 times", StringComparison.Ordinal) && p.Contains("uses the first one (line 2)", StringComparison.Ordinal));
+
+        Assert.Equal("[wsl2]\nmemory=8GB\n[experimental]\nsparseVhd=true\n[WSL2]\nswap=0\n", WslConfigFile.Set(twice, "wsl2", "memory", "8GB"));
+        Assert.Equal("[wsl2]\n[experimental]\nsparseVhd=true\n[WSL2]\nswap=0\n", WslConfigFile.Set(twice, "wsl2", "memory", null));
+        Assert.Equal(twice.Replace("swap=0", "swap=2GB", StringComparison.Ordinal), WslConfigFile.Set(twice, "wsl2", "swap", "2GB")); // only in the second
+    }
+
+    [Fact]
     public void FindsWhatWslWouldSilentlyIgnore()
     {
         var problems = WslConfigFile.Problems("[wsl2]\nmemroy=4GB\nsparseVhd=true\nmemory=lots\nlocalhostForwarding=yes\n[experimental]\nautoMemoryReclaim=sometimes\n");
