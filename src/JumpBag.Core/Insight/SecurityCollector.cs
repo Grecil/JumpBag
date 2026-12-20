@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using JumpBag.Core.Accounts;
+using JumpBag.Core.Network;
+using JumpBag.Core.Sharing;
 using Microsoft.Win32;
 
 namespace JumpBag.Core.Insight;
@@ -16,6 +19,10 @@ public sealed record SecurityReport
     public bool UserIsAdministrator { get; init; }
     public List<AntivirusProduct> Antivirus { get; init; } = [];
     public DefenderStatus? Defender { get; init; }
+
+    /// <summary>Without its service the firewall is off, whatever its settings say.</summary>
+    public string? FirewallService { get; init; }
+
     public Dictionary<string, bool?> FirewallEnabled { get; init; } = [];
     public bool? SecureBoot { get; init; }
     public string? BitLockerSystemDrive { get; init; }
@@ -23,6 +30,7 @@ public sealed record SecurityReport
     public bool? UacEnabled { get; init; }
     public bool? RemoteDesktopEnabled { get; init; }
     public LastUpdate? LastWindowsUpdate { get; init; }
+    public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
 
@@ -32,13 +40,15 @@ public static class SecurityCollector
     public static SecurityReport Collect()
     {
         var notes = new List<string>();
-        return new SecurityReport
+        var firewall = FirewallRules.State(notes);
+        var report = new SecurityReport
         {
             RunningElevated = Elevation.IsElevated(),
             UserIsAdministrator = Elevation.UserIsAdministrator(),
             Antivirus = Antivirus(notes),
             Defender = Defender(notes),
-            FirewallEnabled = Firewall(),
+            FirewallService = firewall.Service,
+            FirewallEnabled = firewall.On,
             SecureBoot = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") switch
             {
                 1 => true,
@@ -49,11 +59,48 @@ public static class SecurityCollector
             TpmPresent = Tpm(notes),
             // EnableLUA is often absent; Windows treats a missing value as UAC on.
             UacEnabled = (Reg.Int(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA") ?? 1) != 0,
-            RemoteDesktopEnabled = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections") is { } deny ? deny == 0 : null,
+            RemoteDesktopEnabled = SharingCollector.RemoteDesktop().On,
             LastWindowsUpdate = LastUpdateInstalled(notes),
             Notes = notes.Distinct().ToList(),
         };
+        return report with { Findings = Findings(report, DateTime.Now) };
     }
+
+    /// <summary>Protections that Windows turns on and that are off now. What's a choice, such as no BitLocker, is only in the report.</summary>
+    internal static List<string> Findings(SecurityReport r, DateTime now)
+    {
+        var findings = new List<string>();
+
+        // Windows Server has no Security Center to list the products, so there Defender's own state counts.
+        var off = r.Antivirus.Count > 0 ? r.Antivirus.All(a => a.Enabled == false) : r.Defender?.RealTimeProtection == false;
+        if (off)
+            findings.Add($"No antivirus is on{(r.Antivirus.Count > 0 ? $" ({string.Join(", ", r.Antivirus.Select(a => a.Name))}: off)" : "")}. Turn real-time protection on in Windows Security > Virus & threat protection. If it turns off again, a policy or another program does that: get_policies.");
+
+        int? old = r.Defender is { RealTimeProtection: true, SignatureAgeDays: > 7 and var days } ? days : null;
+        foreach (var product in r.Antivirus.Where(a => a.Enabled == true && (a.UpToDate == false || (old is not null && IsDefender(a)))))
+            findings.Add($"{product.Name}'s virus definitions are out of date{(old is not null && IsDefender(product) ? $" ({old} days old)" : "")}, so it misses newer malware. Update them in the app itself{(IsDefender(product) ? " (Windows Security > Virus & threat protection > Protection updates)" : "")}.");
+        if (r.Defender is { RealTimeProtection: true, TamperProtected: false })
+            findings.Add("Tamper protection is off, so a program with administrator rights can turn Defender off. Windows Security > Virus & threat protection > Manage settings turns it on.");
+
+        var profiles = r.FirewallEnabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
+        if (r.FirewallService is "stopped" or "disabled")
+            findings.Add($"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (a hazard: the plan asks first), then restart.");
+        else if (profiles.Count > 0)
+            findings.Add($"Windows Firewall is off for {string.Join(" and ", profiles)} networks, so nothing there blocks connections to this PC. Windows Security > Firewall & network protection turns it on. Another firewall app can have turned it off to do the same job.");
+
+        if (r.UacEnabled == false)
+            findings.Add(AccountsCollector.UacOff);
+        if (r.SecureBoot == false)
+            findings.Add("Secure Boot is off. It stops malware that loads before Windows, and some games ask for it. It's a setting in the PC's firmware, for PCs that start Windows in UEFI mode.");
+        if (r.BitLockerSystemDrive == "suspended")
+            findings.Add("BitLocker is suspended on the system drive, so its encryption protects nothing until it resumes. After an update or a firmware change, a restart resumes it. Otherwise: Control Panel > BitLocker Drive Encryption > Resume protection.");
+        if (r.LastWindowsUpdate is { } last && (now - last.Installed).TotalDays is > 60 and var age)
+            findings.Add($"The last Windows update was installed {age:0} days ago ({last.Title}). Security fixes come every month: look in Settings > Windows Update, and get_repair_status explains failed ones.");
+
+        return findings;
+    }
+
+    private static bool IsDefender(AntivirusProduct product) => product.Name.Contains("Defender", StringComparison.OrdinalIgnoreCase);
 
     private static List<AntivirusProduct> Antivirus(List<string> notes) =>
         Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM AntiVirusProduct", notes, "Antivirus products")
@@ -83,24 +130,6 @@ public static class SecurityCollector
             Wmi.Bool(status, "IsTamperProtected"),
             Wmi.Int(status, "AntivirusSignatureAge"),
             quickScanAge is >= 0 and < 65535 ? quickScanAge : null);
-    }
-
-    private static Dictionary<string, bool?> Firewall()
-    {
-        const string policy = @"SOFTWARE\Policies\Microsoft\WindowsFirewall";
-        const string local = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
-        (string Label, string Key)[] profiles = [("domain", "DomainProfile"), ("private", "StandardProfile"), ("public", "PublicProfile")];
-
-        var result = new Dictionary<string, bool?>();
-        foreach (var (label, key) in profiles)
-        {
-            // Group Policy wins over the local setting when it is set.
-            var value = Reg.Int(RegistryHive.LocalMachine, $@"{policy}\{key}", "EnableFirewall")
-                ?? Reg.Int(RegistryHive.LocalMachine, $@"{local}\{key}", "EnableFirewall");
-            result[label] = value is null ? null : value == 1;
-        }
-
-        return result;
     }
 
     private static string? BitLocker(List<string> notes)

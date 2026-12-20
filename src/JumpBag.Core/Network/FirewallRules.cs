@@ -48,21 +48,36 @@ public static class FirewallRules
     private const string LocalPolicy = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
     private const string GroupPolicy = @"SOFTWARE\Policies\Microsoft\WindowsFirewall";
 
+    /// <summary>
+    /// The firewall's service ("running", "stopped" or "disabled", null when it can't be read), and whether the
+    /// firewall is on for each kind of network.
+    /// </summary>
+    internal static (string? Service, Dictionary<string, bool?> On) State(List<string> notes)
+    {
+        var service = Wmi.Query(Wmi.Cimv2, "SELECT State, StartMode FROM Win32_Service WHERE Name = 'mpssvc'", notes, "Firewall service")
+            .Select(s => Wmi.Str(s, "State") is { } state && state != "Stopped" ? state.ToLowerInvariant() : Wmi.Str(s, "StartMode") == "Disabled" ? "disabled" : "stopped")
+            .FirstOrDefault();
+        return (service, Profiles.ToDictionary(p => p.Label, p =>
+            On(service, Policy(p.PolicyKey, p.LocalKey, "EnableFirewall"), Reg.Int(RegistryHive.LocalMachine, $@"{LocalPolicy}\{p.LocalKey}", "EnableFirewall"))));
+    }
+
+    /// <summary>The settings keep saying "on" when the service is off, and then nothing is filtered. Group Policy wins over the local setting.</summary>
+    internal static bool? On(string? service, int? policy, int? local) =>
+        service is "stopped" or "disabled" ? false : (policy ?? local) is { } value ? value == 1 : null;
+
+    /// <summary>The older firewall policy calls the private profile StandardProfile, as the local settings do.</summary>
+    private static int? Policy(string key, string olderKey, string name) =>
+        Reg.Int(RegistryHive.LocalMachine, $@"{GroupPolicy}\{key}", name) ?? Reg.Int(RegistryHive.LocalMachine, $@"{GroupPolicy}\{olderKey}", name);
+
     public static FirewallReport Read()
     {
         var notes = new List<string>();
-        var enabled = new Dictionary<string, bool?>();
+        var (_, enabled) = State(notes);
         var blockByDefault = new List<string>();
         foreach (var (label, _, local, policy) in Profiles)
         {
-            // Group Policy wins over the local setting when it is set.
-            var on = Reg.Int(RegistryHive.LocalMachine, $@"{GroupPolicy}\{policy}", "EnableFirewall")
-                ?? Reg.Int(RegistryHive.LocalMachine, $@"{LocalPolicy}\{local}", "EnableFirewall");
-            enabled[label] = on is null ? null : on == 1;
-
-            var outbound = Reg.Int(RegistryHive.LocalMachine, $@"{GroupPolicy}\{policy}", "DefaultOutboundAction")
-                ?? Reg.Int(RegistryHive.LocalMachine, $@"{LocalPolicy}\{local}", "DefaultOutboundAction");
-            if (outbound == 1 && on != 0)
+            var outbound = Policy(policy, local, "DefaultOutboundAction") ?? Reg.Int(RegistryHive.LocalMachine, $@"{LocalPolicy}\{local}", "DefaultOutboundAction");
+            if (outbound == 1 && enabled[label] != false)
                 blockByDefault.Add(label);
         }
 

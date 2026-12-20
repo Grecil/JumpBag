@@ -1,4 +1,5 @@
 using JumpBag.Core.Insight;
+using JumpBag.Core.Network;
 using Microsoft.Win32;
 
 namespace JumpBag.Core.Sharing;
@@ -26,6 +27,10 @@ public sealed record RemoteDesktopInfo
 
     public string Edition { get; init; } = "";
     public bool Enabled { get; init; }
+
+    /// <summary>A policy decides whether it's on, and the setting on this PC doesn't count.</summary>
+    public bool SetByPolicy { get; init; }
+
     public bool NetworkLevelAuthentication { get; init; }
     public int Port { get; init; } = 3389;
     public string? Service { get; init; }
@@ -38,6 +43,10 @@ public sealed record RemoteDesktopInfo
 public sealed record SharingReport
 {
     public List<NetworkProfile> Networks { get; init; } = [];
+
+    /// <summary>Whether the firewall is on at all, for each kind of network. Where it's off, the rules block nothing.</summary>
+    public Dictionary<string, bool?> FirewallOn { get; init; } = [];
+
     public List<FirewallGroup> Firewall { get; init; } = [];
     public List<string> Services { get; init; } = [];
     public List<ShareInfo> Shares { get; init; } = [];
@@ -103,12 +112,15 @@ public static class SharingCollector
 
         var edition = Reg.Str(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID") ?? "";
         var guard = Wmi.Query(@"root\Microsoft\Windows\DeviceGuard", "SELECT SecurityServicesRunning FROM Win32_DeviceGuard", notes, "Device Guard").FirstOrDefault();
+        var (rdpOn, rdpByPolicy) = RemoteDesktop();
         var rdp = new RemoteDesktopInfo
         {
             Edition = edition,
             CanHost = !edition.StartsWith("Core", StringComparison.OrdinalIgnoreCase),
-            Enabled = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections") == 0,
-            NetworkLevelAuthentication = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "UserAuthentication") != 0,
+            Enabled = rdpOn == true,
+            SetByPolicy = rdpByPolicy,
+            NetworkLevelAuthentication = (Reg.Int(RegistryHive.LocalMachine, RdpPolicy, "UserAuthentication")
+                ?? Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "UserAuthentication")) != 0,
             Port = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "PortNumber") ?? 3389,
             Service = services.FirstOrDefault(s => s.StartsWith("TermService", StringComparison.OrdinalIgnoreCase)),
             Firewall = groups.FirstOrDefault(g => g.Name == "Remote Desktop"),
@@ -118,6 +130,7 @@ public static class SharingCollector
         var report = new SharingReport
         {
             Networks = networks,
+            FirewallOn = FirewallRules.State(notes).On,
             Firewall = groups,
             Services = services,
             Shares = shares,
@@ -129,13 +142,24 @@ public static class SharingCollector
         return report with { Findings = Findings(report) };
     }
 
+    private const string RdpPolicy = @"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services";
+
+    /// <summary>Whether this PC accepts Remote Desktop (null when Windows doesn't say), and whether a policy decides it.</summary>
+    internal static (bool? On, bool ByPolicy) RemoteDesktop() => RemoteDesktop(
+        Reg.Int(RegistryHive.LocalMachine, RdpPolicy, "fDenyTSConnections"),
+        Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections"));
+
+    internal static (bool? On, bool ByPolicy) RemoteDesktop(int? policy, int? local) =>
+        ((policy ?? local) is { } denied ? denied == 0 : null, policy is not null);
+
     private static bool Flag(string path, string name) => Reg.Int(RegistryHive.LocalMachine, path, name) == 1;
 
     private static bool? Policy(string path, string name) => Reg.Int(RegistryHive.LocalMachine, path, name) is { } v ? v == 1 : null;
 
     private static FirewallGroup Group(string name, string group, List<string> notes) =>
-        Group(name, Wmi.Query(StandardCimv2, $"SELECT InstanceID, Enabled, Profiles, Direction FROM MSFT_NetFirewallRule WHERE RuleGroup = '{group}'", notes, $"{name} firewall rules")
+        Group(name, Wmi.Query(StandardCimv2, $"SELECT InstanceID, Enabled, Profiles, Direction, Action FROM MSFT_NetFirewallRule WHERE RuleGroup = '{group}'", notes, $"{name} firewall rules")
             .Where(r => Wmi.Int(r, "Direction") == 1) // inbound
+            .Where(r => Wmi.Int(r, "Action") != 4) // a block rule opens nothing
             .Select(r => (Wmi.Str(r, "InstanceID"), Wmi.Int(r, "Enabled") == 1, Wmi.Int(r, "Profiles") ?? 0))
             .ToList());
 
@@ -176,10 +200,16 @@ public static class SharingCollector
         var findings = new List<string>();
         var current = r.Networks.Select(n => n.Category).Distinct().ToList();
         FirewallGroup? Find(string name) => r.Firewall.FirstOrDefault(g => g.Name == name);
-        bool OnFor(FirewallGroup? g, string profile) => g is not null && g.EnabledFor.Contains(profile);
+        bool Filtered(string category) => r.FirewallOn.GetValueOrDefault(category.ToLowerInvariant()) != false;
+        bool OnFor(FirewallGroup? g, string profile) => !Filtered(profile) || (g is not null && g.EnabledFor.Contains(profile));
 
-        foreach (var network in r.Networks.Where(n => n.Category == "Public" && r.Shares.Count > 0))
-            findings.Add($"{network.Adapter} is on a Public network, so this PC hides from other PCs and they can't reach its shares. On your own home or office network, sharing.network-profile.set adapter=\"{network.Adapter}\" category=Private; leave it Public on networks you don't trust.");
+        var unfiltered = r.Networks.Where(n => !Filtered(n.Category)).ToList();
+        var reachable = new[] { r.RemoteDesktop.Enabled ? "Remote Desktop" : null, r.Shares.Count > 0 ? $"the shared folders ({string.Join(", ", r.Shares.Select(s => s.Name))})" : null }.OfType<string>().ToList();
+        if (unfiltered.Count > 0 && reachable.Count > 0)
+            findings.Add($"Windows Firewall is off for {string.Join(" and ", unfiltered.Select(n => n.Category).Distinct())} networks, so other PCs on {string.Join(" and ", unfiltered.Select(n => n.Adapter))} can reach {string.Join(" and ", reachable)}, whatever the firewall's rules say. Windows Security > Firewall & network protection turns it on.");
+
+        foreach (var network in r.Networks.Where(n => n.Category == "Public" && r.Shares.Count > 0 && !OnFor(Find("File and Printer Sharing"), "Public")))
+            findings.Add($"{network.Adapter} is on a Public network, {(OnFor(Find("Network Discovery"), "Public") ? "where the firewall blocks File and Printer Sharing, so other PCs can't open its shares" : "so this PC hides from other PCs and they can't reach its shares")}. On your own home or office network, sharing.network-profile.set adapter=\"{network.Adapter}\" category=Private; leave it Public on networks you don't trust.");
 
         var onPrivate = current.Contains("Private");
         if (onPrivate && !OnFor(Find("Network Discovery"), "Private"))
@@ -201,11 +231,13 @@ public static class SharingCollector
             findings.Add($"{g.Name} is open on Public networks too, such as café or hotel Wi-Fi. {(g.Name == "Network Discovery" ? "sharing.discovery.enable" : "sharing.file-sharing.enable")} limits it to Private networks.");
 
         var rdp = r.RemoteDesktop;
+        if (rdp.SetByPolicy)
+            findings.Add($"A policy turns Remote Desktop {(rdp.Enabled ? "on" : "off")}, so Windows ignores the switch in Settings, which sharing.rdp.enable and sharing.rdp.disable change. get_policies shows who manages this PC.");
         if (rdp.Enabled)
         {
             if (!rdp.NetworkLevelAuthentication)
                 findings.Add("Remote Desktop accepts connections without Network Level Authentication, which lets anyone who reaches the port load the sign-in screen and probe it. Turn NLA on (sharing.rdp.enable keeps it on).");
-            if (rdp.Firewall is { } fw && fw.Enabled == 0)
+            if (rdp.Firewall is { } fw && fw.Enabled == 0 && (current.Count == 0 || current.Any(Filtered)))
                 findings.Add("Remote Desktop is on but its firewall rules are off, so connections time out: sharing.rdp.enable opens them for Private and Domain networks.");
             if (rdp.Firewall is { } open && open.EnabledFor.Contains("Public"))
                 findings.Add("Remote Desktop is open on Public networks too, such as café or hotel Wi-Fi. sharing.rdp.enable limits it to Private and Domain networks.");

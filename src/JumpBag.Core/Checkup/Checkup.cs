@@ -52,6 +52,7 @@ public static partial class Checkup
     public static readonly TimeSpan Overall = TimeSpan.FromSeconds(20);
 
     private const int MaxFindings = 30;
+    private const int MaxNotes = 12;
     private const int MaxText = 320;
 
     /// <summary>A check: its area, the tool that shows the detail, and how long it may take.</summary>
@@ -199,10 +200,13 @@ public static partial class Checkup
             CollectedAt = at,
             Seconds = Math.Round(seconds, 1),
             Findings = [.. causes, .. kept],
-            NotChecked = [.. notChecked.Distinct(StringComparer.Ordinal).Take(12), .. Excluded],
+            NotChecked = [.. Shortened(notChecked.Distinct(StringComparer.Ordinal).ToList()), .. Excluded],
             Omitted = ordered.Count - kept.Count,
         };
     }
+
+    private static IEnumerable<string> Shortened(List<string> notes) =>
+        notes.Count <= MaxNotes ? notes : notes.Take(MaxNotes).Append($"{notes.Count - MaxNotes} more notes like these. Each area's own tool has them.");
 
     private static int Rank(string severity) => severity switch { Problem => 0, Warning => 1, _ => 2 };
 
@@ -335,11 +339,11 @@ public static partial class Checkup
     }
 
     /// <summary>Wording that means something is broken now, not that it could be.</summary>
-    [GeneratedRegex(@"(can't|cannot|isn't running|is disabled|are disabled|is blocked|blocks (web|it|them|all)|damaged|no sound|nothing can|don't work|doesn't work|isn't working|is off for|failed with|keep failing|unexpected shutdown|\d+ blue screens?|stopped responding|has a (driver )?problem)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(can't|cannot|isn't running|is disabled|are disabled|is blocked|blocks (web|it|them|all)|damaged|no sound|nothing can|don't work|doesn't work|isn't working|is off for|failed with|keep failing|unexpected shutdown|\d+ blue screens?|no antivirus is on|stopped responding|has a (driver )?problem)", RegexOptions.IgnoreCase)]
     private static partial Regex ProblemWords();
 
     /// <summary>States worth knowing that nothing is broken by.</summary>
-    [GeneratedRegex(@"(right now|in use by|repeats \d+ folder|already listed|Windows recovered from|uses a driver from \d{4}|supports HDR, and it's off|keyboards are installed|woke the PC|wrote \d+ live kernel report)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(right now|Secure Boot is off|in use by|repeats \d+ folder|already listed|Windows recovered from|uses a driver from \d{4}|supports HDR, and it's off|keyboards are installed|woke the PC|wrote \d+ live kernel report)", RegexOptions.IgnoreCase)]
     private static partial Regex InfoWords();
 
     /// <summary>Pack names: an action id is pack.name[.more], and only real packs count.</summary>
