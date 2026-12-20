@@ -357,6 +357,7 @@ public sealed class PackActionTests : IDisposable
         var recent = Path.Combine(temp, "recent.tmp");
         File.WriteAllText(old, "old");
         File.WriteAllText(recent, "new");
+        File.SetCreationTime(old, DateTime.Now.AddDays(-3));
         File.SetLastWriteTime(old, DateTime.Now.AddDays(-3));
 
         var script = Path.Combine(RepositoryRoot(), @"packs\storage\actions\storage.ps1");

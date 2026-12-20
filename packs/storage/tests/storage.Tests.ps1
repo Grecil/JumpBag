@@ -15,6 +15,7 @@ Describe 'storage.temp.clear' {
         $new = Join-Path $Temp 'new.tmp'
         Set-Content -Path $old -Value 'old'
         Set-Content -Path $new -Value 'new'
+        (Get-Item $old).CreationTime = (Get-Date).AddDays(-3)
         (Get-Item $old).LastWriteTime = (Get-Date).AddDays(-3)
     }
 
@@ -25,6 +26,24 @@ Describe 'storage.temp.clear' {
         Test-Path $old | Should -BeFalse
         Test-Path (Join-Path $Temp 'old-folder') | Should -BeFalse
         Test-Path $new | Should -BeTrue
+        $result.filesDeleted | Should -Be 1
+    }
+
+    It 'keeps a newly unpacked file that preserves an old modified date' {
+        $unpacked = Join-Path $Temp 'unpacked.tmp'
+        Set-Content -LiteralPath $unpacked -Value 'fresh'
+        (Get-Item -LiteralPath $unpacked).LastWriteTime = (Get-Date).AddDays(-5)
+        $result = ClearUserTemp -Older_Than_Hours 24 -Path $Temp
+        Test-Path -LiteralPath $unpacked | Should -BeTrue
+        $result.filesDeleted | Should -Be 1
+    }
+
+    It 'keeps a recently modified file that has an old creation date' {
+        $edited = Join-Path $Temp 'edited.tmp'
+        Set-Content -LiteralPath $edited -Value 'fresh'
+        (Get-Item -LiteralPath $edited).CreationTime = (Get-Date).AddDays(-5)
+        $result = ClearUserTemp -Older_Than_Hours 24 -Path $Temp
+        Test-Path -LiteralPath $edited | Should -BeTrue
         $result.filesDeleted | Should -Be 1
     }
 
@@ -131,6 +150,43 @@ Describe 'storage.app-cache.clear' {
         ClearAppCache -App 'chrome' | Out-Null
         Test-Path -LiteralPath (Join-Path $chrome 'Bookmarks') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $chrome 'Cache\data_0') | Should -BeFalse
+    }
+
+    It 'keeps Spotify offline songs in Storage and clears only Data' {
+        $spotify = Join-Path $env:LOCALAPPDATA 'Spotify'
+        New-Item -ItemType Directory -Path (Join-Path $spotify 'Storage') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $spotify 'Data') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $spotify 'Storage\offline.bnk') -Value 'song'
+        Set-Content -LiteralPath (Join-Path $spotify 'Data\stream.file') -Value 'cache'
+        ClearAppCache -App 'spotify' | Out-Null
+        Test-Path -LiteralPath (Join-Path $spotify 'Storage\offline.bnk') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $spotify 'Data\stream.file') | Should -BeFalse
+    }
+
+    It 'keeps Steam and Epic cookie files while clearing their caches' {
+        $steam = Join-Path $env:LOCALAPPDATA 'Steam\htmlcache'
+        New-Item -ItemType Directory -Path (Join-Path $steam 'Cache') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $steam 'Network') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $steam 'Cookies') -Value 'session'
+        Set-Content -LiteralPath (Join-Path $steam 'Network\Cookies') -Value 'session'
+        Set-Content -LiteralPath (Join-Path $steam 'Cache\data_0') -Value 'cache'
+        ClearAppCache -App 'steam' | Out-Null
+        Test-Path -LiteralPath (Join-Path $steam 'Cookies') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $steam 'Network\Cookies') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $steam 'Cache\data_0') | Should -BeFalse
+
+        $epic = Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430'
+        New-Item -ItemType Directory -Path (Join-Path $epic 'Cache') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $epic 'Code Cache') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $epic 'Cookies') -Value 'session'
+        Set-Content -LiteralPath (Join-Path $epic 'Cookies-journal') -Value 'session'
+        Set-Content -LiteralPath (Join-Path $epic 'Cache\data_0') -Value 'cache'
+        Set-Content -LiteralPath (Join-Path $epic 'Code Cache\js') -Value 'cache'
+        ClearAppCache -App 'epic' | Out-Null
+        Test-Path -LiteralPath (Join-Path $epic 'Cookies') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $epic 'Cookies-journal') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $epic 'Cache\data_0') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $epic 'Code Cache\js') | Should -BeFalse
     }
 
     It 'refuses an app it does not know, and one that is running' {

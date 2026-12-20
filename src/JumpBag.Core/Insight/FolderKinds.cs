@@ -75,6 +75,7 @@ public sealed class FolderKinds
 
         foreach (var (id, relative) in DevCaches)
             fixedKinds[Path.Combine(this.profile, relative)] = new("cache", $"Package download cache: storage.dev-cache.clear cache={id}.", FolderStop.Always);
+        fixedKinds[Path.Combine(this.profile, @".m2\repository")] = new("cache", "Maven's packages: downloaded ones, and any you built yourself that are on no server. storage.maven-cache.clear asks first.", FolderStop.Always);
 
         foreach (var cache in Catalog)
         {
@@ -142,7 +143,7 @@ public sealed class FolderKinds
     private static readonly (string Id, string Relative)[] DevCaches =
     [
         ("npm", @"AppData\Local\npm-cache"), ("pip", @"AppData\Local\pip\Cache"), ("nuget", @".nuget\packages"), ("gradle", @".gradle\caches"),
-        ("maven", @".m2\repository"), ("cargo", @".cargo\registry"), ("go", @"go\pkg\mod"), ("yarn", @"AppData\Local\Yarn\Cache"), ("pnpm", @"AppData\Local\pnpm\store"),
+        ("cargo", @".cargo\registry"), ("go", @"go\pkg\mod"), ("yarn", @"AppData\Local\Yarn\Cache"), ("pnpm", @"AppData\Local\pnpm\store"),
     ];
 
     /// <summary>Places inside Windows worth naming in its total, and what frees them.</summary>

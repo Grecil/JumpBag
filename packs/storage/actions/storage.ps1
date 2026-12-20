@@ -21,12 +21,13 @@ function ClearUserTemp {
     $folder = Assert-UserTempFolder -Path $Path
     # Operators and cmdlets only, so the function reads the same in any PowerShell.
     $hours = if ($Older_Than_Hours -lt 1) { 1 } else { $Older_Than_Hours }
-    $cutoff = (Get-Date) - (New-TimeSpan -Hours $hours)
+    $cutoff = (Get-Date).ToUniversalTime() - (New-TimeSpan -Hours $hours)
     $deleted = 0; $freed = 0; $skipped = 0
 
-    # Files first. Files in use by running apps can't be deleted and are skipped.
+    # Check both creation and write times in UTC so unpacked files that keep old dates stay.
+    # Files in use by running apps can't be deleted and are skipped.
     $files = Get-ChildItem -LiteralPath $folder -Recurse -Force -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -lt $cutoff }
+        Where-Object { $_.CreationTimeUtc -lt $cutoff -and $_.LastWriteTimeUtc -lt $cutoff }
     foreach ($file in $files) {
         $size = $file.Length
         Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
@@ -95,6 +96,11 @@ function ClearDevCache {
         }
     }
     return @{ cache = $Cache; folder = $folder; bytesFreed = $freed; filesInUseSkipped = $skipped }
+}
+
+# Its own action: the folder also holds packages that the person built, so it asks first.
+function ClearMavenCache {
+    return ClearDevCache -Cache 'maven'
 }
 
 function TestDevCacheFolderKept {

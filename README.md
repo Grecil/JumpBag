@@ -4,7 +4,7 @@ JumpBag helps an AI agent find out what's wrong with a Windows PC, and fix it. I
 
 Windows keeps records of crashes, slow boots, failed updates and dropped connections, but they're hard to read. JumpBag gives your agent 39 tools that read them and look for the cause.
 
-It also has 116 actions that change things, from turning off a startup app to rolling back a driver. Most of them can be undone. They save the current state before they change anything, and check the result afterwards. If the change didn't work, JumpBag puts the old state back. If you change your mind later, `jumpbag undo` does the same.
+It also has 117 actions that change things, from turning off a startup app to rolling back a driver. Most of them can be undone. They save the current state before they change anything, and check the result afterwards. If the change didn't work, JumpBag puts the old state back. If you change your mind later, `jumpbag undo` does the same.
 
 Some changes don't come from JumpBag: a script you found online, an installer, a command the agent wrote itself. Take a checkpoint before you run one. Then `jumpbag diff` shows what it changed, and `jumpbag rollback` puts the settings back.
 

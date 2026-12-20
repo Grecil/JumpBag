@@ -5,15 +5,17 @@ description: >-
   Runs one of Windows' own Disk Cleanup categories (cleanmgr), the supported way to remove system
   files such as superseded updates (Update Cleanup), a previous Windows installation (Windows.old),
   Delivery Optimization files, crash dumps, setup logs, Microsoft Defender's scan history and Feedback
-  Hub archives. Categories that hold things worth keeping are not offered: File History versions,
+  Hub archives. Previous Installations deletes Windows.old, and Windows.old\Users can hold personal
+  files. Categories that hold other things worth keeping are not offered: File History versions,
   Downloads, old driver packages (driver rollback needs them) and the files Reset this PC uses.
   Reports the space freed.
 
 tier: confirm
 irreversible: true
 irreversible_reason: >-
-  Removed files can't be restored. Update Cleanup means older updates can no longer be uninstalled,
-  and Previous Installations means the last Windows upgrade can no longer be rolled back.
+  Removed files can't be restored. Update Cleanup means older updates can no longer be uninstalled.
+  Previous Installations deletes Windows.old, so the last Windows upgrade can no longer be rolled
+  back and any personal files inside Windows.old\Users are gone.
 elevation: required
 reboot: none
 applies: immediately

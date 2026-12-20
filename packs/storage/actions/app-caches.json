@@ -64,21 +64,33 @@
     },
     {
       "id": "spotify",
-      "name": "Spotify cache",
+      "name": "Spotify streaming cache",
       "processes": ["Spotify"],
-      "paths": ["%LOCALAPPDATA%\\Spotify\\Storage", "%LOCALAPPDATA%\\Spotify\\Data"]
+      "paths": ["%LOCALAPPDATA%\\Spotify\\Data"]
     },
     {
       "id": "steam",
       "name": "Steam web cache",
       "processes": ["steam", "steamwebhelper"],
-      "paths": ["%LOCALAPPDATA%\\Steam\\htmlcache"]
+      "paths": [
+        "%LOCALAPPDATA%\\Steam\\htmlcache\\Cache",
+        "%LOCALAPPDATA%\\Steam\\htmlcache\\Code Cache",
+        "%LOCALAPPDATA%\\Steam\\htmlcache\\GPUCache",
+        "%LOCALAPPDATA%\\Steam\\htmlcache\\Default\\Cache",
+        "%LOCALAPPDATA%\\Steam\\htmlcache\\Default\\Code Cache",
+        "%LOCALAPPDATA%\\Steam\\htmlcache\\Default\\GPUCache"
+      ]
     },
     {
       "id": "epic",
       "name": "Epic Games Launcher web cache and logs",
       "processes": ["EpicGamesLauncher"],
-      "paths": ["%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*", "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs"]
+      "paths": [
+        "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\Cache",
+        "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\Code Cache",
+        "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\GPUCache",
+        "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs"
+      ]
     },
     {
       "id": "jetbrains",
