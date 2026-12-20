@@ -19,7 +19,16 @@ namespace JumpBag.Engine.Session;
 /// </summary>
 public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journal journal, CheckpointStore checkpoints)
 {
+    /// <summary>The exit code of a broker that found another one still running (EX_TEMPFAIL).</summary>
+    public const int BusyExitCode = 75;
+
+    /// <summary>The exit code of a broker that got another account's rights: its pipe isn't one the caller may open.</summary>
+    public const int OtherAccountExitCode = 77;
+
     private readonly CancellationTokenSource stop = new();
+
+    internal Func<CheckpointRequest, CheckpointInfo>? CreateCheckpoint { get; init; }
+    internal Func<bool, NamedPipeServerStream> CreatePipe { get; init; } = NewPipe;
 
     public SessionState State { get; } = new();
 
@@ -32,7 +41,7 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
         try
         {
             if (!claim.WaitOne(0))
-                return 1;
+                return BusyExitCode;
         }
         catch (AbandonedMutexException)
         {
@@ -50,7 +59,7 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
         NamedPipeServerStream first;
         try
         {
-            first = NewPipe(firstInstance: true);
+            first = CreatePipe(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -64,12 +73,11 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
         // back what the session's commands changed. Requests wait for it.
         try
         {
-            var checkpoint = new TimeMachine(checkpoints, journal).Create(new CheckpointRequest($"session {State.Started.LocalDateTime:yyyy-MM-dd HH:mm}"));
-            State.Checkpoint = checkpoint.Id;
+            State.Checkpoint = (CreateCheckpoint ?? new TimeMachine(checkpoints, journal).Create)(new CheckpointRequest($"session {State.Started.LocalDateTime:yyyy-MM-dd HH:mm}")).Id;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) // whatever it is, the session still works, and its owner is told it has no checkpoint
         {
-            State.Error = $"The session's checkpoint couldn't be taken ({ex.Message}); jumpbag checkpoint takes one by hand.";
+            State.Error = $"The session's checkpoint couldn't be taken ({EngineException.Describe(ex)}). 'jumpbag checkpoint' takes one by hand.";
         }
 
         State.State = "ready";
@@ -114,7 +122,7 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
                     running.Add(Task.Run(() => Handle(connected)));
                 }
 
-                pipe = NewPipe(firstInstance: false);
+                pipe = CreatePipe(false);
             }
         }
         finally
@@ -131,6 +139,14 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
 
         return 0;
     }
+
+    /// <summary>What a broker's exit code says about a session that didn't start.</summary>
+    public static string WhyEnded(int exitCode) => exitCode switch
+    {
+        BusyExitCode => "Another session is still running, or still ending. 'jumpbag session status' shows it: wait for it to end, then try again.",
+        OtherAccountExitCode => "The UAC prompt was answered with another account's password, so the session would have belonged to that account. Nothing was started. A session needs an account that is an administrator itself.",
+        _ => $"The session stopped before it was ready (exit code {exitCode}).",
+    };
 
     /// <summary>
     /// A pipe instance only this account can open, never from the network. New instances can be made only by

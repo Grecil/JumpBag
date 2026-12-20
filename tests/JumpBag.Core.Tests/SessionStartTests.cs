@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using JumpBag.Engine;
+using JumpBag.Engine.Checkpoints;
+using JumpBag.Engine.Session;
+
+namespace JumpBag.Core.Tests;
+
+/// <summary>Session startup surfaces checkpoint errors, busy brokers, different accounts, and dead brokers immediately.</summary>
+[Collection(nameof(SessionStartTests))] // overrides static SessionState paths in-process
+public sealed class SessionStartTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "jumpbag-session-start", Guid.NewGuid().ToString("N"));
+    private readonly string pipeName = $"jumpbag-session-test-{Guid.NewGuid():N}";
+    private readonly string? previousFolder = SessionState.FolderOverride;
+    private readonly string? previousPipe = SessionState.PipeNameOverride;
+
+    public SessionStartTests()
+    {
+        Directory.CreateDirectory(root);
+        SessionState.FolderOverride = Path.Combine(root, "session");
+        SessionState.PipeNameOverride = pipeName;
+    }
+
+    public void Dispose()
+    {
+        SessionState.FolderOverride = previousFolder;
+        SessionState.PipeNameOverride = previousPipe;
+        if (Directory.Exists(root))
+            Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task CheckpointFailureReachesClientImmediatelyWithoutWaiting()
+    {
+        var journal = new Journal(Path.Combine(root, "journal"));
+        var checkpoints = new CheckpointStore(Path.Combine(root, "checkpoints"));
+        var self = ProcessTree.Identify(Environment.ProcessId)!;
+        var broker = new SessionBroker(self, TimeSpan.FromMinutes(1), journal, checkpoints)
+        {
+            CreateCheckpoint = _ => throw new AggregateException(new COMException("scheduler failed")),
+            // Production restricts extra pipe instances to Administrators; this test runs unelevated.
+            CreatePipe = first => new System.IO.Pipes.NamedPipeServerStream(
+                pipeName,
+                System.IO.Pipes.PipeDirection.InOut,
+                System.IO.Pipes.NamedPipeServerStream.MaxAllowedServerInstances,
+                System.IO.Pipes.PipeTransmissionMode.Byte,
+                System.IO.Pipes.PipeOptions.Asynchronous | (first ? System.IO.Pipes.PipeOptions.FirstPipeInstance : System.IO.Pipes.PipeOptions.None)),
+        };
+
+        var serveTask = Task.Run(broker.Serve);
+        try
+        {
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            var clock = Stopwatch.StartNew();
+
+            SessionReply? SendRaw(string op)
+            {
+                using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeAccessRights.ReadWrite, System.IO.Pipes.PipeOptions.None, System.Security.Principal.TokenImpersonationLevel.Identification, HandleInheritability.None);
+                try
+                {
+                    pipe.Connect(200);
+                }
+                catch (Exception ex) when (ex is TimeoutException or IOException)
+                {
+                    return null;
+                }
+
+                using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
+                using var reader = new StreamReader(pipe, leaveOpen: true);
+                writer.WriteLine(System.Text.Json.JsonSerializer.Serialize(new SessionRequest { Op = op }, SessionState.Json));
+                return reader.ReadLine() is { } line
+                    ? System.Text.Json.JsonSerializer.Deserialize<SessionReply>(line, SessionState.Json)
+                    : null;
+            }
+
+            // Connect without the elevated-owner check so this test runs unelevated.
+            var code = SessionClient.WaitForReady(
+                () => SendRaw("status"),
+                () => serveTask.IsCompleted ? SessionBroker.WhyEnded(serveTask.Result) : null,
+                stdout,
+                stderr);
+
+            Assert.True(code == 0, $"code={code}, stderr={stderr}, stdout={stdout}, brokerState={broker.State.State}, brokerError={broker.State.Error}");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
+            Assert.Contains("scheduler failed", stdout.ToString(), StringComparison.Ordinal);
+            Assert.Contains("COMException", stdout.ToString(), StringComparison.Ordinal);
+
+            SendRaw("end");
+            var exitCode = await serveTask.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, exitCode);
+        }
+        finally
+        {
+            if (!serveTask.IsCompleted)
+            {
+                try
+                {
+                    using var endPipe = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeAccessRights.ReadWrite, System.IO.Pipes.PipeOptions.None, System.Security.Principal.TokenImpersonationLevel.Identification, HandleInheritability.None);
+                    endPipe.Connect(500);
+                    using var writer = new StreamWriter(endPipe, leaveOpen: true) { AutoFlush = true };
+                    writer.WriteLine(System.Text.Json.JsonSerializer.Serialize(new SessionRequest { Op = "end" }, SessionState.Json));
+                }
+                catch
+                {
+                }
+                await serveTask.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SecondBrokerReturnsBusyExitCodeWhileFirstHoldsMutex()
+    {
+        using var acquired = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using var held = new Mutex(initiallyOwned: true, $@"Local\{pipeName}");
+            acquired.Set();
+            release.Wait();
+            held.ReleaseMutex();
+        });
+        holder.Start();
+        Assert.True(acquired.Wait(TimeSpan.FromSeconds(5)));
+
+        try
+        {
+            var journal = new Journal(Path.Combine(root, "journal"));
+            var checkpoints = new CheckpointStore(Path.Combine(root, "checkpoints"));
+            var self = ProcessTree.Identify(Environment.ProcessId)!;
+            var broker = new SessionBroker(self, TimeSpan.FromMinutes(1), journal, checkpoints);
+
+            // Run the second broker on another thread because Mutex is re-entrant on the owning thread.
+            var exitCode = await Task.Run(broker.Serve);
+            Assert.Equal(SessionBroker.BusyExitCode, exitCode);
+        }
+        finally
+        {
+            release.Set();
+            holder.Join(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Theory]
+    [InlineData(SessionBroker.BusyExitCode, "still running, or still ending")]
+    [InlineData(SessionBroker.OtherAccountExitCode, "another account")]
+    [InlineData(1, "exit code 1")]
+    public void StopsWaitingWithAReasonWhenTheBrokerEnds(int exitCode, string expected)
+    {
+        var stderr = new StringWriter();
+
+        var code = SessionClient.WaitForReady(() => null, () => SessionBroker.WhyEnded(exitCode), new StringWriter(), stderr);
+
+        Assert.Equal(1, code);
+        Assert.Contains(expected, stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReadsWhyAStartFailedAfterItsBrokerIsGoneButNotAnOlderFailure()
+    {
+        var asked = DateTimeOffset.Now;
+        new SessionState
+        {
+            State = "failed",
+            Error = "The session didn't get administrator rights. Nothing was started.",
+            Started = asked.AddSeconds(1),
+            BrokerPid = Environment.ProcessId,
+            BrokerStarted = DateTime.UtcNow.AddDays(-1), // another process had this id
+        }.Save();
+
+        Assert.Null(SessionState.Load());
+        Assert.Contains("administrator rights", SessionState.FailedSince(asked)!.Error, StringComparison.Ordinal);
+        Assert.Null(SessionState.FailedSince(asked.AddSeconds(2)));
+    }
+}
+
+[CollectionDefinition(nameof(SessionStartTests), DisableParallelization = true)]
+public sealed class SessionStartCollection;

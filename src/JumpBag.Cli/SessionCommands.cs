@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Principal;
 using JumpBag.Engine;
 using JumpBag.Engine.Checkpoints;
 using JumpBag.Engine.Session;
@@ -40,10 +41,15 @@ internal static class SessionCommands
         }
 
         // One is still starting (taking its checkpoint): wait for it rather than asking for a second one.
-        if (SessionState.Load() is { State: "starting" })
+        if (SessionState.Load() is { State: "starting" } starting)
         {
             stdout.WriteLine("A session is starting already; waiting for it.");
-            return WaitForBroker(null, stdout, stderr);
+            return SessionClient.WaitForReady(
+                Status,
+                () => SessionState.FailedSince(starting.Started)?.Error
+                    ?? (SessionState.Load() is null ? "The session that was starting has stopped. Run 'jumpbag session start' again." : null),
+                stdout,
+                stderr);
         }
 
         var parent = ProcessTree.Parents().GetValueOrDefault(Environment.ProcessId);
@@ -57,6 +63,8 @@ internal static class SessionCommands
         var arguments = new List<string> { "session", "serve", "--agent", agent.Id.ToString(CultureInfo.InvariantCulture), "--agent-started", agent.Started.Ticks.ToString(CultureInfo.InvariantCulture), "--minutes", ((int)length.TotalMinutes).ToString(CultureInfo.InvariantCulture) };
         if (JumpBag.Core.ProcessRunner.HostedDll(exe) is { } dll)
             arguments.Insert(0, dll);
+        using (var identity = WindowsIdentity.GetCurrent())
+            arguments.AddRange(["--user", identity.User!.Value]);
 
         var elevated = JumpBag.Core.Insight.Elevation.IsElevated();
         stdout.WriteLine(elevated
@@ -70,63 +78,31 @@ internal static class SessionCommands
         };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
+        var asked = DateTimeOffset.Now;
+        Process? broker;
         try
         {
-            Process.Start(start)?.Dispose();
+            broker = Process.Start(start);
         }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        catch (System.ComponentModel.Win32Exception ex)
         {
-            stderr.WriteLine("The UAC prompt was declined. Nothing was started.");
+            stderr.WriteLine(ex.NativeErrorCode == 1223
+                ? "The UAC prompt was declined. Nothing was started."
+                : $"The session couldn't be started: {ex.Message}");
             return 1;
         }
 
-        return WaitForBroker(agent, stdout, stderr);
-    }
-
-    /// <summary>
-    /// Waits for the broker to answer over its pipe (it takes the checkpoint first, about 15 seconds). The pipe, not
-    /// session.json, says it's ready: a packaged client sees its own copy of %LOCALAPPDATA%. The file still tells
-    /// why a start failed, where it can be seen.
-    /// </summary>
-    private static int WaitForBroker(ProcessIdentity? agent, TextWriter stdout, TextWriter stderr)
-    {
-        var deadline = DateTime.UtcNow.AddMinutes(3);
-        while (DateTime.UtcNow < deadline)
+        using (broker)
         {
-            SessionReply? reply = null;
-            try
-            {
-                reply = SessionClient.Send(new SessionRequest { Op = "status" }, connectMilliseconds: 300);
-            }
-            catch (EngineException ex)
-            {
-                stderr.WriteLine(ex.Message);
-                return 1;
-            }
-
-            if (reply is { Session: { State: "ready" } state })
-            {
-                var owner = state.Agent ?? agent;
-                stdout.WriteLine($"Session open until {state.Expires.LocalDateTime:HH:mm}, for {owner?.Name} (process {owner?.Id}) and the commands it runs.");
-                stdout.WriteLine(state.Checkpoint is { } checkpoint
-                    ? $"Checkpoint {checkpoint} taken first: 'jumpbag diff {checkpoint}' shows what the session changes, 'jumpbag rollback {checkpoint}' puts it back."
-                    : state.Error);
-                stdout.WriteLine("Run commands with 'jumpbag exec -- <program> <arguments>'. 'jumpbag session end' ends it early.");
-                return 0;
-            }
-
-            if (SessionState.Load() is { State: "failed" } failed)
-            {
-                stderr.WriteLine(failed.Error);
-                return 1;
-            }
-
-            Thread.Sleep(500);
+            return SessionClient.WaitForReady(
+                Status,
+                () => SessionState.FailedSince(asked)?.Error ?? (broker is { HasExited: true } ? SessionBroker.WhyEnded(broker.ExitCode) : null),
+                stdout,
+                stderr);
         }
-
-        stderr.WriteLine("The session didn't start within 3 minutes. 'jumpbag session status' shows whether it's running.");
-        return 1;
     }
+
+    private static SessionReply? Status() => SessionClient.Send(new SessionRequest { Op = "status" }, connectMilliseconds: 300);
 
     private static TimeSpan? Duration(string text)
     {
@@ -155,6 +131,8 @@ internal static class SessionCommands
         stdout.WriteLine($"Session open until {session.Expires.LocalDateTime:HH:mm} ({(int)session.Left.TotalMinutes} min left), for {session.Agent?.Name} (process {session.Agent?.Id}).");
         if (session.Checkpoint is { } checkpoint)
             stdout.WriteLine($"Its checkpoint: {checkpoint}.");
+        else if (session.Error is { } error)
+            stdout.WriteLine(error);
         return 0;
     }
 
@@ -169,6 +147,7 @@ internal static class SessionCommands
     {
         int? pid = null;
         long? ticks = null;
+        string? user = null;
         var minutes = 120;
         for (var i = 0; i + 1 < args.Length; i += 2)
         {
@@ -176,8 +155,17 @@ internal static class SessionCommands
             {
                 case "--agent": pid = int.Parse(args[i + 1], CultureInfo.InvariantCulture); break;
                 case "--agent-started": ticks = long.Parse(args[i + 1], CultureInfo.InvariantCulture); break;
+                case "--user": user = args[i + 1]; break;
                 case "--minutes": minutes = Math.Clamp(int.Parse(args[i + 1], CultureInfo.InvariantCulture), 1, 720); break;
             }
+        }
+
+        // Another administrator's password at the UAC prompt: this account has another pipe and another session.json,
+        // which the caller never sees, so only the exit code can tell it.
+        using (var identity = WindowsIdentity.GetCurrent())
+        {
+            if (user is not null && identity.User?.Value != user)
+                return SessionBroker.OtherAccountExitCode;
         }
 
         if (pid is null || ticks is null || ProcessTree.Identify(pid.Value) is not { } agent || Math.Abs((agent.Started - new DateTime(ticks.Value, DateTimeKind.Utc)).TotalSeconds) > 1)
@@ -190,14 +178,21 @@ internal static class SessionCommands
         if (ActionCommands.WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The journal", journal.Directory), ("The checkpoints", checkpoints.Directory)]) is { } why)
             return Failed(why);
 
-        return new SessionBroker(agent, TimeSpan.FromMinutes(minutes), journal, checkpoints).Serve();
+        try
+        {
+            return new SessionBroker(agent, TimeSpan.FromMinutes(minutes), journal, checkpoints).Serve();
+        }
+        catch (Exception ex)
+        {
+            return Failed($"The session stopped: {EngineException.Describe(ex)}");
+        }
     }
 
     private static int Failed(string error)
     {
         // A running session's state is left alone: this broker failing doesn't end that one.
-        if (SessionState.Load() is null)
-            new SessionState { State = "failed", Error = error, BrokerPid = Environment.ProcessId, BrokerStarted = Process.GetCurrentProcess().StartTime.ToUniversalTime() }.Save();
+        if (SessionState.Load() is not { } running || running.BrokerPid == Environment.ProcessId)
+            new SessionState { State = "failed", Error = error, Started = DateTimeOffset.Now, BrokerPid = Environment.ProcessId, BrokerStarted = Process.GetCurrentProcess().StartTime.ToUniversalTime() }.Save();
         return 1;
     }
 

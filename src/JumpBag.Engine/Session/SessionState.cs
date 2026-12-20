@@ -86,7 +86,11 @@ public sealed class SessionState
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag");
+    /// <summary>Tests run a broker beside the real one: their own folder and pipe.</summary>
+    internal static string? FolderOverride { get; set; }
+    internal static string? PipeNameOverride { get; set; }
+
+    public static string Folder => FolderOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag");
 
     public static string FilePath => Path.Combine(Folder, "session.json");
 
@@ -95,6 +99,8 @@ public sealed class SessionState
     {
         get
         {
+            if (PipeNameOverride is { } own)
+                return own;
             using var identity = WindowsIdentity.GetCurrent();
             return $"jumpbag-session-{identity.User?.Value}";
         }
@@ -107,15 +113,20 @@ public sealed class SessionState
     }
 
     /// <summary>The session in the file, if its broker is still the process that wrote it.</summary>
-    public static SessionState? Load()
+    public static SessionState? Load() =>
+        Read() is { } state && ProcessTree.Identify(state.BrokerPid) is { } broker && Math.Abs((broker.Started - state.BrokerStarted).TotalSeconds) <= 1
+            ? state
+            : null; // none, or the broker is gone and the file is left over
+
+    /// <summary>Why a session that was asked for at that time didn't start. Its broker has usually gone by now.</summary>
+    public static SessionState? FailedSince(DateTimeOffset asked) =>
+        Read() is { State: "failed" } state && state.Started >= asked ? state : null;
+
+    private static SessionState? Read()
     {
         try
         {
-            if (!File.Exists(FilePath) || JsonSerializer.Deserialize<SessionState>(AtomicFile.Read(FilePath), Json) is not { } state)
-                return null;
-            if (ProcessTree.Identify(state.BrokerPid) is not { } broker || Math.Abs((broker.Started - state.BrokerStarted).TotalSeconds) > 1)
-                return null; // the broker is gone; the file is left over
-            return state;
+            return File.Exists(FilePath) ? JsonSerializer.Deserialize<SessionState>(AtomicFile.Read(FilePath), Json) : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {

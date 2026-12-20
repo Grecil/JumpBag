@@ -63,4 +63,53 @@ public static class SessionClient
 
         return last;
     }
+
+    /// <summary>
+    /// Waits for a broker to say it's ready (it takes the checkpoint first, about 15 seconds). The pipe, not
+    /// session.json, says so: a packaged client sees its own copy of %LOCALAPPDATA%. Stops as soon as
+    /// <paramref name="whyEnded"/> gives a reason, which it does once the broker is gone.
+    /// </summary>
+    public static int WaitForReady(Func<SessionReply?> status, Func<string?> whyEnded, TextWriter stdout, TextWriter stderr)
+    {
+        var deadline = DateTime.UtcNow.AddMinutes(3);
+        while (DateTime.UtcNow < deadline)
+        {
+            var ended = whyEnded(); // asked first: one that ends between the two has its reason read on the next turn
+            SessionReply? reply = null;
+            try
+            {
+                reply = status();
+            }
+            catch (IOException)
+            {
+                // The broker went while it was asked.
+            }
+            catch (EngineException ex)
+            {
+                stderr.WriteLine(ex.Message);
+                return 1;
+            }
+
+            if (reply is { Session: { State: "ready" } state })
+            {
+                stdout.WriteLine($"Session open until {state.Expires.LocalDateTime:HH:mm}, for {state.Agent?.Name} (process {state.Agent?.Id}) and the commands it runs.");
+                stdout.WriteLine(state.Checkpoint is { } checkpoint
+                    ? $"Checkpoint {checkpoint} taken first: 'jumpbag diff {checkpoint}' shows what the session changes, 'jumpbag rollback {checkpoint}' puts it back."
+                    : state.Error);
+                stdout.WriteLine("Run commands with 'jumpbag exec -- <program> <arguments>'. 'jumpbag session end' ends it early.");
+                return 0;
+            }
+
+            if (ended is not null)
+            {
+                stderr.WriteLine(ended);
+                return 1;
+            }
+
+            Thread.Sleep(500);
+        }
+
+        stderr.WriteLine("The session didn't start within 3 minutes. 'jumpbag session status' shows whether it's running.");
+        return 1;
+    }
 }
