@@ -86,6 +86,43 @@ public static partial class Hazards
     ];
 
     /// <summary>
+    /// One protected key under each parent that a command could delete or replace whole, the worst first: a broad
+    /// parent, such as HKLM\SOFTWARE, names that one.
+    /// </summary>
+    private static readonly (string Kind, string What, string Path)[] ProtectedBelow =
+    [
+        ("boot", "what Windows needs to start", @"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot"),
+        ("sign-in", "what Windows needs to sign you in", @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"),
+        ("sign-in", "your sign-in settings", @"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon"),
+        ("sign-in", "how programs open for you", @"HKCU\Software\Classes\exefile\shell"),
+        ("security", "Windows Firewall's settings", @"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy"),
+        ("security", "User Account Control's settings", @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"),
+        ("security", "policies on which programs may run", @"HKLM\SOFTWARE\Policies\Microsoft\Windows\SrpV2"),
+        ("driver", "every device's driver settings", @"HKLM\SYSTEM\CurrentControlSet\Control\Class\"),
+    ];
+
+    /// <summary>
+    /// The hazard of deleting or replacing a whole key that has a protected key somewhere below it, or null. For the
+    /// protected key itself, <see cref="Registry"/> gives the more specific warning.
+    /// </summary>
+    public static Hazard? CoversProtectedKey(string path)
+    {
+        if (RegistryPaths.Normalize(path) is not { } normalized)
+            return null;
+
+        var key = Regex.Replace(normalized, @"^HKLM\\SYSTEM\\ControlSet\d{3}(?=\\|$)", @"HKLM\SYSTEM\CurrentControlSet", Options);
+        key = Regex.Replace(key, @"^(HK(?:LM|CU)\\SOFTWARE)\\WOW6432Node(?=\\|$)", "$1", Options) + "\\";
+        foreach (var (kind, what, below) in ProtectedBelow)
+        {
+            if (below.StartsWith(key, StringComparison.OrdinalIgnoreCase))
+                return Make(kind, $"This key holds {what}: {normalized}");
+        }
+
+        // A file type's own key (HKCU\Software\Classes\exefile): its shell key is the protected part.
+        return Registry(key + "shell", null);
+    }
+
+    /// <summary>
     /// The hazard of writing this registry key or value (all of a key's values when name is null), or null. With the
     /// value it will be set to, a core service's Start turned back on (to automatic or manual) isn't one.
     /// </summary>
@@ -390,7 +427,10 @@ public static class RegistryPaths
     /// <summary>"HKCU:\Software\X\" or "HKEY_CURRENT_USER\Software\X" becomes "HKCU\Software\X". Other hives return null.</summary>
     public static string? Normalize(string path)
     {
-        var text = path.Trim().Replace('/', '\\').TrimEnd('\\');
+        var text = path.Trim();
+        if (text.StartsWith("Registry::", StringComparison.OrdinalIgnoreCase))
+            text = text["Registry::".Length..];
+        text = text.Replace('/', '\\').TrimEnd('\\');
         var slash = text.IndexOf('\\');
         var hive = (slash < 0 ? text : text[..slash]).TrimEnd(':').ToUpperInvariant();
         var rest = slash < 0 ? "" : text[slash..];

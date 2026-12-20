@@ -57,10 +57,29 @@ public sealed partial class ExecRunner(Journal journal)
                     found.Add(removed with { What = $"Deleting service {arguments[1]}: {removed.What}" });
                 break;
 
-            // reg add|delete|restore|copy <key> [/v name] [/d data]
-            case "reg" when lower.Count >= 2 && lower[0] is "add" or "delete" or "restore" or "copy":
-                if (Hazards.Registry(arguments[1], After("/v"), After("/d")) is { } registry)
-                    found.Add(registry);
+            // reg add <key> [/v name | /ve] [/d data]
+            case "reg" when lower.Count >= 2 && lower[0] == "add":
+                if (Hazards.Registry(arguments[1], After("/v"), After("/d")) is { } added)
+                    found.Add(added);
+                break;
+
+            // reg delete <key> [/v name | /ve | /va]: without those flags it removes the whole subtree.
+            case "reg" when lower.Count >= 2 && lower[0] == "delete":
+                var valueOnly = lower.Skip(2).Any(a => a is "/v" or "/ve" or "/va");
+                if ((Hazards.Registry(arguments[1], After("/v")) ?? (!valueOnly ? Hazards.CoversProtectedKey(arguments[1]) : null)) is { } deleted)
+                    found.Add(deleted);
+                break;
+
+            // reg copy <src> <dest> [/s]: the destination changes, and /s replaces matching subkeys too.
+            case "reg" when lower.Count >= 3 && lower[0] == "copy" && !arguments[2].StartsWith('/'):
+                if ((Hazards.Registry(arguments[2], null) ?? (lower.Skip(3).Contains("/s") ? Hazards.CoversProtectedKey(arguments[2]) : null)) is { } copied)
+                    found.Add(copied);
+                break;
+
+            // reg restore <key> <file>; reg load <key> <file>; reg unload <key>: each replaces or mounts at <key>.
+            case "reg" when lower.Count >= 2 && lower[0] is "restore" or "load" or "unload":
+                if ((Hazards.Registry(arguments[1], null) ?? Hazards.CoversProtectedKey(arguments[1])) is { } replaced)
+                    found.Add(replaced);
                 break;
 
             // reg import <file>; regedit [/s] <file>, but not regedit /e <file> [key], which exports
@@ -105,7 +124,7 @@ public sealed partial class ExecRunner(Journal journal)
             {
                 var deleted = line.StartsWith("[-", StringComparison.Ordinal);
                 key = line[(deleted ? 2 : 1)..^1];
-                if (deleted && Hazards.Registry(key, null) is { } removed)
+                if (deleted && (Hazards.Registry(key, null) ?? Hazards.CoversProtectedKey(key)) is { } removed)
                     yield return removed;
             }
             else if (RegValue().Match(line) is { Success: true } value)
@@ -221,6 +240,13 @@ public sealed partial class ExecRunner(Journal journal)
         var kinds = new JumpBag.Core.Insight.FolderKinds();
         foreach (var raw in paths.SelectMany(p => p.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
         {
+            if (RegistryPaths.Normalize(raw) is not null)
+            {
+                if ((Hazards.Registry(raw, null) ?? Hazards.CoversProtectedKey(raw)) is { } registry)
+                    yield return registry;
+                continue;
+            }
+
             var path = Expand(raw); // before it's taken for a relative path
             if (path.Length == 0 || path.Contains('$'))
                 continue;

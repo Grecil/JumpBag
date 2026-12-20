@@ -24,6 +24,11 @@ public static class ScriptHazards
         ["iex"] = "Invoke-Expression", ["icm"] = "Invoke-Command",
     };
 
+    private static readonly HashSet<string> KeySubtreeCommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Remove-Item", "Clear-Item", "Move-Item", "Rename-Item",
+    };
+
     /// <summary>The hazards in these commands of a script, each named with its file and line.</summary>
     public static List<Hazard> Find(string file, IReadOnlyList<CommandAst> commands)
     {
@@ -41,11 +46,61 @@ public static class ScriptHazards
                     found.Add(hazard with { What = $"{file}:{line}: {hazard.What}" });
             }
 
-            if (ScriptHost.LiteralRegistryWrite(command) is { } write && Hazards.Registry(write.Path, write.Name) is { } registry)
-                found.Add(registry with { What = $"{file}:{line}: {registry.What}" });
+            if (LiteralRegistryTarget(command) is { } target)
+            {
+                var hazard = Hazards.Registry(target.Path, target.Name)
+                    ?? (target.Name is null && target.Subtree ? Hazards.CoversProtectedKey(target.Path) : null);
+                if (hazard is not null)
+                    found.Add(hazard with { What = $"{file}:{line}: {hazard.What}" });
+            }
         }
 
         return found;
+    }
+
+    private static (string Path, string? Name, bool Subtree)? LiteralRegistryTarget(CommandAst command)
+    {
+        if (command.GetCommandName() is not { } raw)
+            return null;
+        var subtree = KeySubtreeCommands.Contains(Aliases.GetValueOrDefault(raw, raw));
+        if (ScriptHost.LiteralRegistryWrite(command) is { } write)
+            return (write.Path, write.Name, subtree);
+        if (!subtree)
+            return null;
+
+        var path = LiteralRegistryPath(command);
+        return path is null ? null : (path, null, true);
+    }
+
+    private static string? LiteralRegistryPath(CommandAst command)
+    {
+        var elements = command.CommandElements;
+        for (var i = 1; i < elements.Count; i++)
+        {
+            Ast? candidate = null;
+            if (elements[i] is CommandParameterAst parameter)
+            {
+                if (parameter.ParameterName.Equals("Path", StringComparison.OrdinalIgnoreCase)
+                    || parameter.ParameterName.Equals("LiteralPath", StringComparison.OrdinalIgnoreCase))
+                    candidate = parameter.Argument ?? (i + 1 < elements.Count ? elements[++i] : null);
+            }
+            else
+            {
+                candidate = elements[i];
+            }
+
+            if (candidate is null)
+                continue;
+            var text = candidate switch
+            {
+                StringConstantExpressionAst constant => constant.Value,
+                ExpandableStringExpressionAst expandable when expandable.NestedExpressions.Count == 0 => expandable.Value,
+                _ => null,
+            };
+            return text is not null && RegistryPaths.Normalize(text) is not null ? text : null;
+        }
+
+        return null;
     }
 
     /// <summary>The hazards in a whole script file (every command, whichever function it is in).</summary>
