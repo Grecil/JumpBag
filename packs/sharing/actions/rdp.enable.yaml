@@ -17,6 +17,7 @@ commands: [Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirew
 
 preconditions:
   - script: sharing.ps1#CanHostRdp
+  - script: sharing.ps1#NoPolicyKeepsRdpOff
 
 capture:
   - script: sharing.ps1#GetRdp

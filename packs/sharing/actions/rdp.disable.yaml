@@ -18,6 +18,7 @@ commands: [Add-Type, Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Se
 
 preconditions:
   - script: sharing.ps1#NotInRemoteSession
+  - script: sharing.ps1#NoPolicyKeepsRdpOn
 
 capture:
   - script: sharing.ps1#GetRdp

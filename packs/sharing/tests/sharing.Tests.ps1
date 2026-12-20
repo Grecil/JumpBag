@@ -29,6 +29,24 @@ Describe 'Remote Desktop guards' {
         finally { $env:SESSIONNAME = $saved }
     }
 
+    It 'says that a policy decides, instead of changing a switch that Windows ignores' {
+        Mock Get-RdpPolicy { if ($Name -eq 'fDenyTSConnections') { 0 } }
+        { NoPolicyKeepsRdpOn } | Should -Throw '*policy keeps Remote Desktop on*'
+        NoPolicyKeepsRdpOff | Should -BeTrue
+
+        Mock Get-RdpPolicy { if ($Name -eq 'fDenyTSConnections') { 1 } }
+        NoPolicyKeepsRdpOn | Should -BeTrue
+        { NoPolicyKeepsRdpOff } | Should -Throw '*policy keeps Remote Desktop off*'
+
+        Mock Get-RdpPolicy { if ($Name -eq 'UserAuthentication') { 0 } }
+        NoPolicyKeepsRdpOn | Should -BeTrue
+        { NoPolicyKeepsRdpOff } | Should -Throw '*Network Level Authentication*'
+
+        Mock Get-RdpPolicy { $null }
+        NoPolicyKeepsRdpOn | Should -BeTrue
+        NoPolicyKeepsRdpOff | Should -BeTrue
+    }
+
     It 'fails TestRdpOff when a Remote Desktop firewall rule is still enabled' {
         Mock GetRdp {
             @{

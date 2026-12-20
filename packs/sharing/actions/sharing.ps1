@@ -159,6 +159,31 @@ function CanHostRdp {
     return $true
 }
 
+# A policy wins over the switch that these actions change.
+function Get-RdpPolicy {
+    param([string] $Name)
+    return (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -ErrorAction SilentlyContinue).$Name
+}
+
+$RdpPolicyHelp = "It's under HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services. get_policies shows who manages this PC."
+
+function NoPolicyKeepsRdpOn {
+    if ((Get-RdpPolicy -Name 'fDenyTSConnections') -eq 0) {
+        throw "A policy keeps Remote Desktop on, so this switch would change nothing. $RdpPolicyHelp"
+    }
+    return $true
+}
+
+function NoPolicyKeepsRdpOff {
+    if ((Get-RdpPolicy -Name 'fDenyTSConnections') -eq 1) {
+        throw "A policy keeps Remote Desktop off, so this switch would change nothing. $RdpPolicyHelp"
+    }
+    if ((Get-RdpPolicy -Name 'UserAuthentication') -eq 0) {
+        throw "A policy turns off Network Level Authentication, so anyone who reaches this PC would get its sign-in screen. Change that policy first. $RdpPolicyHelp"
+    }
+    return $true
+}
+
 function Get-SessionProtocolType {
     if (-not ('JumpBagSharingWts' -as [type])) {
         Add-Type -TypeDefinition @'
