@@ -46,6 +46,37 @@ Describe 'registry values' {
         (Get-ItemProperty $Key).V | Should -Be 5
         (Get-Item $Key).GetValueKind('V') | Should -Be 'DWord'
     }
+
+    It 'sets, detects, deletes and restores the (default) value' {
+        SetValue -Path $Key -Name '(default)' -Type 'String' -Value 'initial'
+        ValueExists -Path $Key -Name '(default)' | Should -BeTrue
+        DeleteValue -Path $Key -Name '(default)'
+        ValueExists -Path $Key -Name '(default)' | Should -BeFalse
+        RestoreValue -Path $Key -Name '(default)' -Captured @{ KeyExists = $true; ValueExists = $true; Kind = 'String'; Value = 'initial' }
+        ValueExists -Path $Key -Name '(default)' | Should -BeTrue
+        (Get-Item -LiteralPath $Key).GetValue('') | Should -Be 'initial'
+    }
+
+    It 'removes a key created solely for (default) on restore' {
+        SetValue -Path $Key -Name '(default)' -Type 'String' -Value 'only'
+        RestoreValue -Path $Key -Name '(default)' -Captured @{ KeyExists = $false; ValueExists = $false }
+        Test-Path -LiteralPath $Key | Should -BeFalse
+    }
+
+    It 'restores REG_NONE values with bytes and empty bytes' {
+        New-Item -Path $Key -Force | Out-Null
+        RestoreValue -Path $Key -Name 'NoneBytes' -Captured @{ KeyExists = $true; ValueExists = $true; Kind = 'None'; Value = @(1, 2, 3) }
+        (Get-Item -LiteralPath $Key).GetValueKind('NoneBytes') | Should -Be 'None'
+        (Get-Item -LiteralPath $Key).GetValue('NoneBytes') | Should -Be @([byte]1, [byte]2, [byte]3)
+
+        RestoreValue -Path $Key -Name 'NoneEmpty' -Captured @{ KeyExists = $true; ValueExists = $true; Kind = 'None'; Value = @() }
+        (Get-Item -LiteralPath $Key).GetValueKind('NoneEmpty') | Should -Be 'None'
+        @((Get-Item -LiteralPath $Key).GetValue('NoneEmpty')).Count | Should -Be 0
+    }
+
+    It 'does not fail when restoring a missing key that still does not exist' {
+        { RestoreValue -Path 'HKCU:\Software\JumpBagPlaceholder\DoesNotExist' -Name 'X' -Captured @{ KeyExists = $false; ValueExists = $false } } | Should -Not -Throw
+    }
 }
 
 Describe 'ownership of protected keys' {

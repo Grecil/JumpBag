@@ -15,6 +15,32 @@ function Resolve-RegistryPath {
     return $resolved.TrimEnd('\')
 }
 
+function Split-RegistryPath {
+    param([string] $Path)
+
+    $resolved = Resolve-RegistryPath -Path $Path
+    if ($resolved -match '^(HKCU|HKLM):\\?(.*)$') {
+        $hive = if ($Matches[1] -eq 'HKCU') { [Microsoft.Win32.RegistryHive]::CurrentUser } else { [Microsoft.Win32.RegistryHive]::LocalMachine }
+        return @{ Hive = $hive; SubKey = $Matches[2] }
+    }
+    throw "Unsupported registry path '$Path'. Use HKCU:\... or HKLM:\..."
+}
+
+function Get-RegistryValueName {
+    param([string] $Name)
+
+    # .NET RegistryKey uses an empty string for a key's (default) value.
+    if ($Name -ieq '(default)') { return '' }
+    return $Name
+}
+
+function ConvertTo-RegistryInt32 {
+    param($Value)
+
+    $parsed = [long]::Parse("$Value", [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
+    return [BitConverter]::ToInt32([BitConverter]::GetBytes($parsed), 0)
+}
+
 function ConvertTo-RegistryValue {
     param([string] $Type, [string] $Value)
 
@@ -22,91 +48,205 @@ function ConvertTo-RegistryValue {
         'String' { return $Value }
         'ExpandString' { return $Value }
         'DWord' {
-            if ($Value -notmatch '^-?\d+$') { throw "DWord values must be decimal numbers (got '$Value')." }
-            return [int]$Value
+            if ($Value -notmatch '^-?[0-9]+$') { throw "DWord values must be decimal numbers (got '$Value')." }
+            return [int]::Parse($Value, [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
         }
         'QWord' {
-            if ($Value -notmatch '^-?\d+$') { throw "QWord values must be decimal numbers (got '$Value')." }
-            return [long]$Value
+            if ($Value -notmatch '^-?[0-9]+$') { throw "QWord values must be decimal numbers (got '$Value')." }
+            return [long]::Parse($Value, [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
         }
         'MultiString' { return [string[]]($Value -split ',') }
         'Binary' {
-            if ($Value -notmatch '^\d{1,3}(,\d{1,3})*$') { throw "Binary values are bytes separated by commas, such as 3,0,0,0 (got '$Value')." }
-            return [byte[]]($Value -split ',')
+            if ($Value -notmatch '^[0-9]{1,3}(,[0-9]{1,3})*$') { throw "Binary values are bytes separated by commas, such as 3,0,0,0 (got '$Value')." }
+            return [byte[]]@($Value -split ',' | ForEach-Object { [byte]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) })
         }
         default { throw "Unsupported registry type '$Type'." }
     }
 }
 
+function Set-TypedRegistryValue {
+    param([Microsoft.Win32.RegistryKey] $Key, [string] $ValueName, [Microsoft.Win32.RegistryValueKind] $Kind, $Value)
+
+    # Bind to strongly typed locals so PowerShell never unwraps byte[] or string[] to object[] or a scalar.
+    switch ($Kind) {
+        ([Microsoft.Win32.RegistryValueKind]::Binary) {
+            [byte[]]$bytes = New-Object byte[] 0
+            if ($null -ne $Value -and @($Value).Count -gt 0) { $bytes = @($Value) }
+            $Key.SetValue($ValueName, $bytes, $Kind)
+        }
+        ([Microsoft.Win32.RegistryValueKind]::None) {
+            [byte[]]$bytes = New-Object byte[] 0
+            if ($null -ne $Value -and @($Value).Count -gt 0) { $bytes = @($Value) }
+            $Key.SetValue($ValueName, $bytes, $Kind)
+        }
+        ([Microsoft.Win32.RegistryValueKind]::MultiString) {
+            [string[]]$lines = New-Object string[] 0
+            if ($null -ne $Value -and @($Value).Count -gt 0) { $lines = @($Value) }
+            $Key.SetValue($ValueName, $lines, $Kind)
+        }
+        ([Microsoft.Win32.RegistryValueKind]::DWord) {
+            $Key.SetValue($ValueName, (ConvertTo-RegistryInt32 $Value), $Kind)
+        }
+        ([Microsoft.Win32.RegistryValueKind]::QWord) {
+            [long]$number = [long]::Parse("$Value", [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
+            $Key.SetValue($ValueName, $number, $Kind)
+        }
+        ([Microsoft.Win32.RegistryValueKind]::String) {
+            $Key.SetValue($ValueName, [string]$Value, $Kind)
+        }
+        ([Microsoft.Win32.RegistryValueKind]::ExpandString) {
+            $Key.SetValue($ValueName, [string]$Value, $Kind)
+        }
+        default {
+            throw "Can't write registry value type '$Kind'."
+        }
+    }
+}
+
 function SetValue {
     param([string] $Path, [string] $Name, [string] $Type, [string] $Value)
-    $Path = Resolve-RegistryPath -Path $Path
 
+    $target = Split-RegistryPath -Path $Path
+    $valueName = Get-RegistryValueName -Name $Name
     $data = ConvertTo-RegistryValue -Type $Type -Value $Value
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
-    Set-ItemProperty -LiteralPath $Path -Name $Name -Type $Type -Value $data
+    $kind = [Enum]::Parse([Microsoft.Win32.RegistryValueKind], $Type)
+    $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($target.Hive, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $key = $root.CreateSubKey($target.SubKey, $true)
+        try {
+            Set-TypedRegistryValue -Key $key -ValueName $valueName -Kind $kind -Value $data
+        }
+        finally {
+            $key.Dispose()
+        }
+    }
+    finally {
+        $root.Dispose()
+    }
 }
 
 function DeleteValue {
     param([string] $Path, [string] $Name)
-    $Path = Resolve-RegistryPath -Path $Path
 
-    if (-not (Test-Path -LiteralPath $Path)) { throw "Key '$Path' does not exist." }
-    Remove-ItemProperty -LiteralPath $Path -Name $Name
+    $target = Split-RegistryPath -Path $Path
+    $valueName = Get-RegistryValueName -Name $Name
+    $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($target.Hive, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $key = $root.OpenSubKey($target.SubKey, $true)
+        if ($null -eq $key) { throw "Key '$(Resolve-RegistryPath -Path $Path)' does not exist." }
+        try {
+            $key.DeleteValue($valueName, $true)
+        }
+        finally {
+            $key.Dispose()
+        }
+    }
+    finally {
+        $root.Dispose()
+    }
 }
 
 function ValueExists {
     param([string] $Path, [string] $Name)
-    $Path = Resolve-RegistryPath -Path $Path
 
-    if (-not (Test-Path -LiteralPath $Path)) { return $false }
-    return $null -ne (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue)
+    $target = Split-RegistryPath -Path $Path
+    $valueName = Get-RegistryValueName -Name $Name
+    $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($target.Hive, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $key = $root.OpenSubKey($target.SubKey, $false)
+        if ($null -eq $key) { return $false }
+        try {
+            $value = $key.GetValue($valueName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            return $null -ne $value
+        }
+        finally {
+            $key.Dispose()
+        }
+    }
+    finally {
+        $root.Dispose()
+    }
+}
+
+# The empty keys that the edit created, up to the deepest one that existed before.
+function Remove-CreatedKeys {
+    param([Microsoft.Win32.RegistryKey] $Root, [string] $SubKey, [string] $ExistingParent)
+
+    $current = $SubKey
+    while ($current.Length -gt $ExistingParent.Length) {
+        $check = $Root.OpenSubKey($current, $false)
+        if ($null -ne $check) {
+            try {
+                if ($check.ValueCount -gt 0 -or $check.SubKeyCount -gt 0) { return }
+            }
+            finally {
+                $check.Dispose()
+            }
+        }
+        $Root.DeleteSubKey($current, $false)
+        $cut = $current.LastIndexOf('\')
+        if ($cut -le 0) { return }
+        $current = $current.Substring(0, $cut)
+    }
 }
 
 function RestoreValue {
     param([string] $Path, [string] $Name, [hashtable] $Captured)
-    $Path = Resolve-RegistryPath -Path $Path
 
-    if (-not $Captured.KeyExists) {
-        # The edit created the key. Remove it again, unless something else was added to it since,
-        # in which case only our value goes.
-        if (Test-Path -LiteralPath $Path) {
-            $key = Get-Item -LiteralPath $Path
-            $otherValues = @($key.Property | Where-Object { $_ -ne $Name })
-            if ($otherValues.Count -gt 0 -or $key.SubKeyCount -gt 0) {
-                Remove-ItemProperty -LiteralPath $Path -Name $Name
-                return
+    $target = Split-RegistryPath -Path $Path
+    $valueName = Get-RegistryValueName -Name $Name
+    $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($target.Hive, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        if (-not $Captured.KeyExists) {
+            $key = $root.OpenSubKey($target.SubKey, $true)
+            if ($null -ne $key) {
+                try {
+                    $otherValues = @($key.GetValueNames() | Where-Object { $_ -ne $valueName })
+                    if ($otherValues.Count -gt 0 -or $key.SubKeyCount -gt 0) {
+                        $key.DeleteValue($valueName, $false)
+                        return
+                    }
+                }
+                finally {
+                    $key.Dispose()
+                }
+                $root.DeleteSubKey($target.SubKey, $false)
             }
-            Remove-Item -LiteralPath $Path -Force
+            # Older saved states don't record existingParent; then only the key itself is removed.
+            if ($null -ne $Captured.existingParent) {
+                Remove-CreatedKeys -Root $root -SubKey $target.SubKey -ExistingParent $Captured.existingParent
+            }
+            return
         }
 
-        # Then the empty parents created along the way, down to the deepest key that existed before
-        # (states saved before that was recorded don't name it; then only the key itself goes).
-        if ($null -eq $Captured.existingParent) { return }
-        $hive = $Path.Substring(0, $Path.IndexOf(':\') + 2)
-        $parent = Split-Path -Parent $Path
-        while ($parent.Length -gt ($hive + $Captured.existingParent).Length -and (Test-Path -LiteralPath $parent)) {
-            $key = Get-Item -LiteralPath $parent
-            if (@($key.Property).Count -gt 0 -or $key.SubKeyCount -gt 0) { return }
-            Remove-Item -LiteralPath $parent -Force
-            $parent = Split-Path -Parent $parent
+        if (-not $Captured.ValueExists) {
+            $key = $root.OpenSubKey($target.SubKey, $true)
+            if ($null -ne $key) {
+                try {
+                    $key.DeleteValue($valueName, $false)
+                }
+                finally {
+                    $key.Dispose()
+                }
+            }
+            return
         }
-        return
-    }
 
-    if (-not $Captured.ValueExists) {
-        Remove-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
-        return
+        if ($Captured.Kind -notin @('Binary', 'None', 'MultiString', 'DWord', 'QWord', 'String', 'ExpandString')) {
+            throw "Can't restore registry value type '$($Captured.Kind)'."
+        }
+        $kind = [Enum]::Parse([Microsoft.Win32.RegistryValueKind], $Captured.Kind)
+        $writeKey = $root.CreateSubKey($target.SubKey, $true)
+        try {
+            Set-TypedRegistryValue -Key $writeKey -ValueName $valueName -Kind $kind -Value $Captured.Value
+        }
+        finally {
+            $writeKey.Dispose()
+        }
     }
-
-    $data = switch ($Captured.Kind) {
-        'Binary' { [byte[]]$Captured.Value }
-        'MultiString' { [string[]]$Captured.Value }
-        'DWord' { [int]$Captured.Value }
-        'QWord' { [long]$Captured.Value }
-        default { [string]$Captured.Value }
+    finally {
+        $root.Dispose()
     }
-    Set-ItemProperty -LiteralPath $Path -Name $Name -Type $Captured.Kind -Value $data
 }
 
 # ---- ownership of protected keys ------------------------------------------------------------------------------
@@ -153,5 +293,7 @@ function TestOwnedByAdministrators {
 
 function RestoreKeySecurity {
     param([string] $Path, $Captured)
+    $current = Get-RegistryKeySecurity -Path $Path
+    if ($current -and $current.sddl -eq $Captured.sddl) { return }
     Set-RegistryKeySecurity -Path $Path -Sddl $Captured.sddl
 }
