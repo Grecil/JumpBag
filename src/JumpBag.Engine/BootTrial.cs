@@ -256,8 +256,20 @@ public static partial class BootTrial
             return "The trial was cancelled before its restart: nothing changed.";
         }
 
-        Apply(original, previous);
-        return "The boot entry's previous settings are back.";
+        // BitLocker notices a changed boot entry at the next start and can ask for the recovery key, so it's suspended
+        // for that start as it was for the trial. Not when the entry is already as it was.
+        var suspended = previous.Any(p => !string.Equals(ReadSetting(original, p.Key), p.Value, StringComparison.OrdinalIgnoreCase)) && Hooks.SuspendBitLocker();
+        try
+        {
+            Apply(original, previous);
+        }
+        catch when (suspended)
+        {
+            Hooks.ResumeBitLocker();
+            throw;
+        }
+
+        return $"The boot entry's previous settings are back{(suspended ? ", and BitLocker is suspended for the next restart" : "")}.";
     }
 
     private static void DeleteState(string journalDirectory)
@@ -293,7 +305,7 @@ public static partial class BootTrial
             return false;
         var result = ProcessRunner.RunSystem("manage-bde.exe", ["-protectors", "-disable", drive, "-RebootCount", "1"], TimeSpan.FromSeconds(60));
         if (result is not { ExitCode: 0 })
-            throw new InvalidOperationException($"BitLocker couldn't be suspended for the trial restart, so nothing was changed: {(result?.Output + result?.Error)?.Trim()}");
+            throw new InvalidOperationException($"BitLocker couldn't be suspended for the next restart, so nothing was changed: {(result?.Output + result?.Error)?.Trim()}");
         return true;
     }
 

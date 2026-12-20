@@ -126,6 +126,38 @@ public sealed class BootTrialTests : IDisposable
     }
 
     [Fact]
+    public void UndoingAKeptChangeSuspendsBitLockerForTheNextRestart()
+    {
+        var state = Arm();
+        store.Restart();
+        BootTrial.Settle(journal);
+        bitLockerSuspended = false; // Windows resumes it by itself after the trial restart
+
+        var message = BootTrial.Undo(journal, state.Original, state.Previous);
+
+        Assert.True(bitLockerSuspended);
+        Assert.Contains("BitLocker is suspended for the next restart", message, StringComparison.Ordinal);
+
+        bitLockerSuspended = false;
+        BootTrial.Undo(journal, state.Original, state.Previous);
+        Assert.False(bitLockerSuspended); // nothing left to change, so nothing for BitLocker to notice
+    }
+
+    [Fact]
+    public void BitLockerIsResumedWhenTheUndoCouldNotChangeTheEntry()
+    {
+        var state = Arm();
+        store.Restart();
+        BootTrial.Settle(journal);
+        bitLockerSuspended = false;
+        BootTrial.Hooks.Bcdedit = arguments => arguments[0] == "/set" ? new ProcessResult(1, "", "refused", false) : store.Run(arguments);
+
+        Assert.Throws<InvalidOperationException>(() => BootTrial.Undo(journal, state.Original, state.Previous));
+
+        Assert.False(bitLockerSuspended);
+    }
+
+    [Fact]
     public void UndoBeforeTheRestartCancelsTheTrial()
     {
         var state = Arm();
