@@ -273,11 +273,72 @@ public sealed class UndoSafetyTests : IDisposable
     [Fact]
     public void MatchesStateDoesNotMutateCurrentJsonObject()
     {
-        var captured = JsonNode.Parse("""{"keyExists":false,"valueExists":false}""")!;
-        var current = JsonNode.Parse("""{"keyExists":false,"valueExists":false,"existingParent":"Software\\Test"}""")!;
+        var captured = JsonNode.Parse("""{"keyExists":true,"valueExists":true,"kind":"String","value":"one"}""")!;
+        var current = JsonNode.Parse("""{"keyExists":true,"valueExists":true,"kind":"String","value":"one","existingParent":"Software\\Test"}""")!;
 
         Assert.True(StepRunner.MatchesState("registry_value", captured, current));
         Assert.Equal(@"Software\Test", current["existingParent"]?.ToString());
+    }
+
+    [Fact]
+    public void UndoPersistsReplacedStateBeforeRestoreRuns()
+    {
+        var customPacks = Path.Combine(scratch, "persist-packs");
+        var pack = Path.Combine(customPacks, "test");
+        var journalDir = Path.Combine(scratch, "persist-journal");
+        var snapshot = Path.Combine(scratch, "mid-restore-entry.json");
+        var keyPath = $@"HKCU:\{keySubpath}";
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "persist.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "persist.set.yaml"), $$"""
+            id: test.persist.set
+            version: 1.0.0
+            title: Persist replaced before restore
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Get-ChildItem, Get-Content, Copy-Item, Out-Null]
+            capture:
+              - registry_value: { path: '{{keyPath}}', name: PersistFlag }
+            apply: persist.ps1#Apply
+            verify:
+              - registry_value_equals: { path: '{{keyPath}}', name: PersistFlag, value: one }
+            rollback: persist.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "persist.ps1"), $$"""
+            function Apply {
+                if (-not (Test-Path -Path '{{keyPath}}')) { New-Item -Path '{{keyPath}}' -Force | Out-Null }
+                Set-ItemProperty -Path '{{keyPath}}' -Name 'PersistFlag' -Value 'one'
+            }
+            function Rollback {
+                param([hashtable] $Captured)
+                $undoFile = Get-ChildItem -Path '{{journalDir}}' -Filter '*.json' |
+                    Where-Object { (Get-Content -Path $_.FullName -Raw) -match '"outcome":\s*"applying"' } |
+                    Select-Object -First 1
+                if ($undoFile) { Copy-Item -Path $undoFile.FullName -Destination '{{snapshot}}' -Force }
+                if (Test-Path -Path '{{keyPath}}') { Remove-ItemProperty -Path '{{keyPath}}' -Name 'PersistFlag' -ErrorAction SilentlyContinue }
+            }
+            """);
+        var catalog = ActionCatalog.Load(customPacks);
+        Assert.Empty(catalog.Problems);
+        var engine = new TransactionEngine(catalog, new Journal(journalDir), TestEngineOptions.Safe());
+
+        var first = engine.Run("test.persist.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, first.Outcome);
+        using (var key = Registry.CurrentUser.CreateSubKey(keySubpath))
+            key.SetValue("PersistFlag", "external", RegistryValueKind.String);
+
+        var undo = engine.Undo(first.Id, new RunRequest(Approved: true));
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.True(File.Exists(snapshot));
+        var midRestore = JsonNode.Parse(File.ReadAllText(snapshot))!;
+        var replaced = Assert.Single(midRestore["replaced"]!.AsArray())!;
+        Assert.Equal("external", replaced["state"]!["value"]?.ToString());
+        Assert.Contains(midRestore["steps"]!.AsArray(), s => s!["phase"]?.ToString() == "replaced");
     }
 
     [Fact]

@@ -568,6 +568,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 entry.Replaced = replaced;
             foreach (var item in changed)
                 entry.Record("replaced", DescribeTarget(item.Before), true, DescribeChange(item));
+            journal.Save(entry);
         }
 
         var restored = Restore(entry, original.Captured, action, runner, "undo");
