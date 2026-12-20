@@ -397,7 +397,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            var body = client.GetStringAsync(new Uri("http://www.msftconnecttest.com/connecttest.txt")).GetAwaiter().GetResult();
+            var body = System.Text.Encoding.Latin1.GetString(client.GetByteArrayAsync(new Uri("http://www.msftconnecttest.com/connecttest.txt")).GetAwaiter().GetResult());
             var ok = body.StartsWith("Microsoft Connect Test", StringComparison.Ordinal);
             return new CheckResult(ok, ok ? "internet reachable" : "unexpected response from the connectivity probe");
         }

@@ -13,13 +13,21 @@ JumpBag finds out why the network doesn't work, and fixes the common causes. The
 | --- | --- | --- |
 | `adapter` | Adapters, whether they're on and connected, link speed, driver | No adapter is connected to a network |
 | `wifi` | Signal, band, channel, standard and link rates (from the Native Wifi API) | Never. A weak signal is a warning |
-| `ip` | The IPv4 address and where it came from (DHCP or fixed), the gateway, address conflicts in the event log | The address is 169.254.x.x, or there's no address or no gateway |
+| `ip` | The IPv4 address and where it came from (DHCP or fixed), the gateway, address conflicts in the event log | The address is 169.254.x.x, or there's no address. Or there's no gateway and nothing on the internet answers |
 | `gateway` | Pings to the router, for loss and delay | The router doesn't answer, and nothing past it does either |
-| `dns` | Your DNS servers, public ones to compare, and the hosts file. It asks the servers directly, so Windows' cache can't hide a broken one | Your servers don't answer but public ones do, or the hosts file overrides Windows' connectivity check |
+| `dns` | Your DNS servers, public ones to compare, and the hosts file. It asks the servers directly, so Windows' cache can't hide a broken one | Your servers don't answer but public ones do, and Windows can't look names up another way. Or the hosts file overrides Windows' connectivity check |
 | `internet` | A TCP connection to public addresses, Microsoft's connectivity check, IPv6, and with `--deep` the path MTU | Nothing past the router answers, a sign-in page gets in the way, or a firewall rule blocks web traffic |
 | `apps` | Your proxy and its setup script, and whether traffic gets through the proxy. The machine-wide WinHTTP proxy and proxy environment variables. VPN adapters, firewall profiles and block rules | The proxy fails while direct connections work |
 
 When a layer fails, JumpBag skips the layers above it. It also keeps cause and effect apart. If DNS fails only because nothing past the router answers, it marks DNS as skipped and the internet as broken. A router that ignores pings but passes traffic gets a note, not a failure.
+
+Some networks look broken and aren't. JumpBag says what is different about them, and suggests no change:
+
+- A VPN often has no gateway.
+- A company network may let only its proxy out. Then browsers work, and programs that don't use the proxy can't connect.
+- Some networks block plain DNS while Windows looks names up over HTTPS.
+
+A VPN sets up its own adapter, and a change there can cut it. So JumpBag suggests no fix for a VPN's adapter. It tells you to disconnect the VPN and connect again in its own app.
 
 Each broken layer comes with fixes from the network pack, and the exact command (`jumpbag run network.dns.automatic adapter=Wi-Fi`).
 
@@ -83,7 +91,7 @@ You can also connect to a phone's hotspot, or share its connection over USB. The
 
 ### Packet capture needs your consent
 
-`jumpbag network capture` runs Windows' Packet Monitor (`pktmon`) while you reproduce the problem. It counts how many packets each network component passed or dropped, and why. It records no packet contents, writes nothing to disk, and always stops the monitor afterwards.
+`jumpbag network capture` runs Windows' Packet Monitor (`pktmon`) while you reproduce the problem. It counts how many packets each network component passed or dropped, and why. It records no packet contents, writes nothing to disk, and stops the monitor afterwards, also when you press Ctrl+C or close the window.
 
 It needs administrator rights, and it won't run without `--consent`. It isn't an MCP tool, because you have to agree first.
 
@@ -108,7 +116,7 @@ JumpBag doesn't reset the network stack (`netsh winsock reset`, `netsh int ip re
 
 - Unit tests cover every layer with made-up observations. They also cover the DNS packet format, proxy settings, firewall port lists, the hosts file, Wi-Fi channels and the Packet Monitor parser.
 - Pack tests run the pack's read-only functions in the engine's own PowerShell session.
-- `tests/vm/run-in-sandbox.ps1 -Test network-faults` plants four faults in Windows Sandbox, one at a time. They are DNS servers that don't answer, a fixed 169.254 address, a broken proxy, and a firewall rule that blocks web traffic. It checks that the diagnosis finds each fault, and that its fix makes the network work again.
+- `tests/vm/run-in-sandbox.ps1 -Test network-faults` plants four faults in Windows Sandbox, one at a time. They are DNS servers that don't answer, a fixed 169.254 address, a broken proxy, and a firewall rule that blocks web traffic. It checks that the diagnosis finds each fault, and that its fix makes the network work again. The address fault needs a DHCP server. The test skips it on a network without one, so run it in a VM to cover that fault too.
 
 ## Privacy
 

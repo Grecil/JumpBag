@@ -129,7 +129,7 @@ public static class FirewallRules
         };
     }
 
-    private static FirewallRule Describe(object comRule)
+    internal static FirewallRule Describe(object comRule)
     {
         dynamic rule = comRule;
         var program = Text((object?)rule.ApplicationName);
@@ -137,8 +137,11 @@ public static class FirewallRules
         var protocol = ProtocolName((int)rule.Protocol);
         var remoteAddresses = Text((object?)rule.RemoteAddresses) ?? "*";
         var remotePorts = protocol is "TCP" or "UDP" ? Text((object?)rule.RemotePorts) ?? "*" : "*";
-        var allPrograms = program is null && service is null;
-        var everywhere = remoteAddresses == "*";
+        // A rule can name a Store app instead of a program. One for a local address, a kind of adapter or some users
+        // doesn't block everything either.
+        var allPrograms = program is null && service is null && Text((object?)rule.LocalAppPackageId) is null;
+        var everywhere = remoteAddresses == "*" && Text((object?)rule.LocalAddresses) is null && Text((object?)rule.LocalPorts) is null
+            && Text((object?)rule.LocalUserAuthorizedList) is null && rule.Interfaces is null && Text((object?)rule.InterfaceTypes) is null or "All";
 
         return new FirewallRule(
             Id: null,

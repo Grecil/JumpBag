@@ -333,15 +333,49 @@ public static class NetworkBenchmarker
         Random.Shared.NextBytes(payload);
         async Task<long> Upload(CancellationToken stop)
         {
-            using var content = new ByteArrayContent(payload);
-            using var response = await client.PostAsync(new Uri($"{SpeedServer}/__up"), content, stop);
-            return response.IsSuccessStatusCode ? payload.Length : 0;
+            using var content = new CountedUpload(payload);
+            try
+            {
+                using var response = await client.PostAsync(new Uri($"{SpeedServer}/__up"), content, stop);
+                return response.IsSuccessStatusCode ? payload.Length : 0;
+            }
+            catch (OperationCanceledException)
+            {
+                // The time is up mid-transfer. A slow line may not finish a single upload, so count what was sent.
+                return content.Sent;
+            }
         }
 
         var (down, loadedDown) = await Phase(Download, 400_000_000);
         var (up, loadedUp) = await Phase(Upload, 150_000_000);
         var bloat = Bufferbloat(idle, loadedDown, loadedUp);
         return new SpeedTest(down, up, loadedDown, loadedUp, bloat, bloat is { } ms ? Grade(ms) : null, Math.Round(used / 1_000_000d, 0));
+    }
+
+    /// <summary>An upload that knows how much of it was sent.</summary>
+    internal sealed class CountedUpload(byte[] payload) : HttpContent
+    {
+        public long Sent { get; private set; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            const int part = 65536;
+            for (var at = 0; at < payload.Length; at += part)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var length = Math.Min(part, payload.Length - at);
+                await stream.WriteAsync(payload.AsMemory(at, length), cancellationToken);
+                Sent += length;
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = payload.Length;
+            return true;
+        }
     }
 
     /// <summary>How much latency rises under load: the larger rise of download and upload.</summary>
@@ -445,7 +479,7 @@ public static class NetworkBenchmarker
         if (inUse is not null && best.Count > 0 && inUse.MedianMs - best[0].MedianMs > 20)
         {
             found.Add((40, "this PC", $"DNS lookups take {F(inUse.MedianMs)} ms with the server in use ({inUse.Server}); {string.Join(" and ", best.Select(d => $"{d.Server} ({d.Role}) {F(d.MedianMs)} ms"))}.",
-                $"jumpbag run network.dns.servers.set adapter={b.Adapter} servers={string.Join(",", best.Select(d => d.Server))} (reversible). Every new site opens that much sooner."));
+                $"{new SuggestedFix("network.dns.servers.set", new() { ["adapter"] = b.Adapter ?? "", ["servers"] = string.Join(",", best.Select(d => d.Server)) }, "").Command} (reversible). Every new site opens that much sooner."));
         }
 
         // Two home-network hops before the first public one: a router behind the provider's router.

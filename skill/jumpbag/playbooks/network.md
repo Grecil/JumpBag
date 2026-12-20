@@ -70,6 +70,7 @@ When the network works but feels slow, laggy or unstable, `diagnose_network` fin
 | `internet`, firewall rule | A block rule for all programs | `network.firewall.block-rule.disable rule=<id>` (Confirm) |
 | `apps`, proxy | A leftover proxy (VPN, ad blocker, malware) | `network.proxy.disable` |
 | `apps`, machine-wide proxy | A stale WinHTTP proxy (VPN, old corporate setup) breaking updates | `network.proxy.winhttp-reset` |
+| any layer, the adapter is a VPN | The diagnosis suggests no change to a VPN's adapter, because that can cut a VPN that works | Disconnect it in its own app, and diagnose again. If the network works then, connect the VPN again |
 | `apps`, two VPNs | Both claim all traffic (`routes`); connections drop or go the wrong way | Use one VPN at a time |
 | `apps`, VPN covers the local network | Printer, NAS or router page unreachable while the VPN is on (`routes.overlaps`) | The VPN's split-tunnel setting excluding the local network, or another home network range on the router |
 | `apps`, Wi-Fi over Ethernet | A hand-set interface metric | Automatic metric in both adapters' IPv4 advanced settings (the user's step) |

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace JumpBag.Core.Network;
@@ -31,26 +32,41 @@ public static class PacketCounters
         if (!File.Exists(pktmon))
             return new PacketCountersReport { Seconds = 0, Notes = ["Packet Monitor (pktmon) is not part of this Windows version."] };
 
-        var (started, startOutput) = Run(pktmon, "start --capture --counters-only");
-        if (started != 0)
+        // Ctrl+C and closing the window end the process without the finally below, and the monitor would go on counting.
+        var ours = false;
+        var signals = new[] { PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGHUP }
+            .Select(signal => PosixSignalRegistration.Create(signal, _ => Stop())).ToList();
+
+        void Stop()
         {
-            // Most often another capture is running. It isn't ours, so it is left alone.
-            return new PacketCountersReport { Seconds = 0, Notes = [$"Packet Monitor could not start (exit code {started}): {startOutput.Trim()}"] };
+            if (Interlocked.Exchange(ref ours, false))
+                Run(pktmon, "stop");
         }
 
-        string flows;
-        string drops;
         try
         {
-            Thread.Sleep(TimeSpan.FromSeconds(seconds));
-            (_, flows) = Run(pktmon, "counters --json");
-            (_, drops) = Run(pktmon, "counters --type drop --json");
+            return Capture(pktmon, seconds, () => ours = true);
         }
         finally
         {
-            Run(pktmon, "stop");
+            Stop();
+            signals.ForEach(s => s.Dispose());
+        }
+    }
+
+    private static PacketCountersReport Capture(string pktmon, int seconds, Action started)
+    {
+        var (exitCode, startOutput) = Run(pktmon, "start --capture --counters-only");
+        if (exitCode != 0)
+        {
+            // Most often another capture is running. It isn't ours, so it is left alone.
+            return new PacketCountersReport { Seconds = 0, Notes = [$"Packet Monitor could not start (exit code {exitCode}): {startOutput.Trim()}"] };
         }
 
+        started();
+        Thread.Sleep(TimeSpan.FromSeconds(seconds));
+        var (_, flows) = Run(pktmon, "counters --json");
+        var (_, drops) = Run(pktmon, "counters --type drop --json");
         var report = Parse(flows, drops) with { Seconds = seconds };
         return report with { Findings = Findings(report) };
     }

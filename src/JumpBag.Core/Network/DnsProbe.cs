@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace JumpBag.Core.Network;
@@ -23,6 +24,32 @@ public static class DnsProbe
 {
     /// <summary>The name Windows itself looks up to test connectivity.</summary>
     public const string ProbeName = "www.msftconnecttest.com";
+
+    /// <summary>
+    /// Asks Windows' own DNS client, the way it's set up (over HTTPS, through a VPN's rules), but for a fresh answer:
+    /// one from its cache says nothing about whether lookups work now.
+    /// </summary>
+    internal static bool ResolvesWithoutCache(string name = ProbeName)
+    {
+        const ushort addressRecord = 1;
+        const uint bypassCache = 0x8;
+        var records = IntPtr.Zero;
+        try
+        {
+            return DnsQuery(name, addressRecord, bypassCache, IntPtr.Zero, out records, IntPtr.Zero) == 0 && records != IntPtr.Zero;
+        }
+        finally
+        {
+            if (records != IntPtr.Zero)
+                DnsFree(records, 1);
+        }
+    }
+
+    [DllImport("dnsapi.dll", EntryPoint = "DnsQuery_W", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int DnsQuery(string name, ushort type, uint options, IntPtr extra, out IntPtr records, IntPtr reserved);
+
+    [DllImport("dnsapi.dll")]
+    private static extern void DnsFree(IntPtr data, int freeType);
 
     public static readonly IPAddress[] PublicResolvers = [IPAddress.Parse("1.1.1.1"), IPAddress.Parse("8.8.8.8")];
 

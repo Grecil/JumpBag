@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using JumpBag.Core.Insight;
 using Microsoft.Win32;
@@ -41,7 +42,11 @@ public sealed record PingSummary(string Target, int Sent, int Received, double? 
 /// <summary>An HTTP check: ok, captive-portal (the network wants a sign-in), failed, or skipped.</summary>
 public sealed record HttpCheck(string Result, string? Detail, double? Milliseconds);
 
-public sealed record DnsChecks(List<DnsAnswer> Configured, List<DnsAnswer> AutomaticServers, List<DnsAnswer> Public, bool? SystemResolver, double? SystemResolverMs);
+public sealed record DnsChecks(List<DnsAnswer> Configured, List<DnsAnswer> AutomaticServers, List<DnsAnswer> Public, bool? SystemResolver, double? SystemResolverMs)
+{
+    /// <summary>Whether Windows' DNS client gets a fresh answer. Only asked when the DNS servers don't answer and Windows still does.</summary>
+    public bool? WithoutCache { get; init; }
+}
 
 public sealed record InternetChecks(bool? TcpByAddress, HttpCheck Web, HttpCheck? WebThroughProxy, HttpCheck? Ipv6, int? PathMtu);
 
@@ -165,7 +170,14 @@ public static partial class NetworkDiagnoser
 
             gateway = gatewayTask.Result;
             dns = new DnsChecks(configuredTask.Result, automaticTask.Result, publicTask.Result, systemTask.Result.Ok, systemTask.Result.Ms);
-            internet = new InternetChecks(tcpTask.Result, webTask.Result!, proxiedTask.Result, ipv6Task.Result, mtuTask.Result);
+            if (dns.SystemResolver == true && !dns.Configured.Any(a => a.Works))
+                dns = dns with { WithoutCache = DnsProbe.ResolvesWithoutCache() };
+
+            // A network can announce its proxy without any setting on this PC. Finding one takes time, so only when it matters.
+            var proxied = proxiedTask.Result;
+            if (proxied is null && proxy.User?.AutoDetect == true && webTask.Result!.Result != "ok")
+                proxied = WebAsync(WebCheck, useSystemProxy: true).GetAwaiter().GetResult();
+            internet = new InternetChecks(tcpTask.Result, webTask.Result!, proxied, ipv6Task.Result, mtuTask.Result);
         }
 
         var ports = LocalNetworkConfig.Ports(notes);
@@ -315,6 +327,10 @@ public static partial class NetworkDiagnoser
 
         results.Add(wifi.Build());
 
+        // A company network can let only its proxy out. Then browsers and most apps work, and direct checks don't.
+        var throughProxy = o.Internet.Web.Result != "ok" && o.Internet.WebThroughProxy?.Result == "ok";
+        var beyondRouter = o.Internet.TcpByAddress == true || o.Dns.Public.Any(a => a.Works) || o.Internet.Web.Result == "ok" || throughProxy;
+
         // 3. IP address
         var ip = new Layer("ip");
         var usable = primary.Ipv4.Where(a => !IsApipa(a)).ToList();
@@ -322,22 +338,27 @@ public static partial class NetworkDiagnoser
         {
             if (primary.DhcpEnabled == false)
             {
-                ip.Fail($"{primary.Name} has a fixed 169.254.x.x address, which can't reach the router.")
-                    .Fix("network.ip.automatic", "Switch the adapter back to getting its address from the router (DHCP). Undo restores the fixed address.", ("adapter", primary.Name));
+                AdapterFix(ip.Fail($"{primary.Name} has a fixed 169.254.x.x address, which can't reach the router."), primary,
+                    "network.ip.automatic", "Switch the adapter back to getting its address from the router (DHCP). Undo restores the fixed address.");
             }
             else
             {
-                ip.Fail("The router gave no address: Windows asked for one (DHCP), got no answer, and fell back to a 169.254.x.x address. Restarting the router often fixes this.")
-                    .Fix("network.adapter.restart", "Reconnect the adapter, which asks the router for an address again.", ("adapter", primary.Name));
+                AdapterFix(ip.Fail("The router gave no address: Windows asked for one (DHCP), got no answer, and fell back to a 169.254.x.x address. Restarting the router often fixes this."), primary,
+                    "network.adapter.restart", "Reconnect the adapter, which asks the router for an address again.");
             }
         }
         else if (usable.Count == 0 && !primary.GlobalIpv6)
         {
             ip.Fail($"{primary.Name} has no IP address.");
             if (primary.DhcpEnabled == false)
-                ip.Fix("network.ip.automatic", "Get an address from the router (DHCP). Undo restores the previous settings.", ("adapter", primary.Name));
+                AdapterFix(ip, primary, "network.ip.automatic", "Get an address from the router (DHCP). Undo restores the previous settings.");
             else
-                ip.Fix("network.adapter.restart", "Reconnect the adapter, which asks the router for an address again.", ("adapter", primary.Name));
+                AdapterFix(ip, primary, "network.adapter.restart", "Reconnect the adapter, which asks the router for an address again.");
+        }
+        else if (primary.Gateways.Count == 0 && (primary.Kind == "vpn" || beyondRouter))
+        {
+            // A VPN or another direct link has one other end, so Windows needs no router address to use it.
+            ip.Ok($"Address {(usable.Count > 0 ? string.Join(", ", usable) : "an IPv6 address")}, with no router address{(primary.Kind == "vpn" ? ", which is normal for a VPN" : ". The internet answers all the same")}.");
         }
         else if (primary.Gateways.Count == 0)
         {
@@ -361,10 +382,9 @@ public static partial class NetworkDiagnoser
             return SkipRest(results, "No usable IP address.");
 
         // 4. Gateway
-        var beyondRouter = o.Internet.TcpByAddress == true || o.Dns.Public.Any(a => a.Works) || o.Internet.Web.Result == "ok";
         var gateway = new Layer("gateway");
         if (o.Gateway is not { } ping)
-            gateway.Skip("The router was not tested.");
+            gateway.Skip(primary.Gateways.Count == 0 ? "There is no router to test on this connection." : "The router was not tested.");
         else if (ping.Received == 0)
         {
             if (beyondRouter)
@@ -373,8 +393,8 @@ public static partial class NetworkDiagnoser
                 gateway.Note($"The router ({ping.Target}) is there (it answers on the local network) but ignores pings.");
             else
             {
-                gateway.Fail($"The router ({ping.Target}) doesn't answer. Restart the router; on Wi-Fi, also check the signal.")
-                    .Fix("network.adapter.restart", "Reconnect the adapter to the router.", ("adapter", primary.Name));
+                AdapterFix(gateway.Fail($"The router ({ping.Target}) doesn't answer. Restart the router; on Wi-Fi, also check the signal."), primary,
+                    "network.adapter.restart", "Reconnect the adapter to the router.");
             }
         }
         else
@@ -404,7 +424,11 @@ public static partial class NetworkDiagnoser
         else if (working.Count == 0)
         {
             var failures = string.Join(", ", o.Dns.Configured.Select(a => $"{a.Server} ({a.Result})"));
-            if (!beyondRouter)
+            if (o.Dns.WithoutCache == true)
+                dns.Ok($"Windows looks names up{(o.Doh is { Count: > 0 } doh ? $" over HTTPS (DNS over HTTPS, through {doh[0].Server})" : "")}, and that works. Plain DNS gets no answer ({failures}), because this network or a firewall blocks it. Only programs that ask a DNS server themselves notice.");
+            else if (throughProxy)
+                dns.Ok($"The proxy looks names up itself, so browsing works. The DNS server(s) in use don't know internet names ({failures}), which is usual on a network that lets only its proxy out.");
+            else if (!beyondRouter)
                 dns.Skip($"No DNS server answered ({failures}), but nothing past the router answers either; see the internet layer.");
             else
             {
@@ -438,7 +462,12 @@ public static partial class NetworkDiagnoser
         var internet = new Layer("internet");
         var web = o.Internet.Web;
         var webRules = o.Firewall.OutboundBlockRules.Where(r => r.BlocksWeb).ToList();
-        if (o.Internet.TcpByAddress == false && web.Result != "ok")
+        if (throughProxy)
+        {
+            var server = o.Proxy.User is { ManualProxy: true, Server: { } name } ? name : "which the network or a setup script names";
+            internet.Ok($"The internet is reachable through the proxy ({server}). Direct connections don't get out, so programs that don't use the proxy can't connect.");
+        }
+        else if (o.Internet.TcpByAddress == false && web.Result != "ok")
         {
             if (o.Firewall.BlockOutboundByDefault.Count > 0)
                 internet.Fail($"Windows Firewall blocks outgoing connections by default on the {string.Join(" and ", o.Firewall.BlockOutboundByDefault)} profile, so only programs with an allow rule get out. Undo that in Windows Defender Firewall with Advanced Security, or ask whoever manages this PC.");
@@ -574,16 +603,25 @@ public static partial class NetworkDiagnoser
         }
     }
 
+    /// <summary>A change to the adapter. A VPN sets up its own adapter, so there a change can cut it: its app is the place to look.</summary>
+    private static void AdapterFix(Layer layer, NetworkAdapter adapter, string action, string why, params (string Key, string Value)[] parameters)
+    {
+        if (adapter.Kind == "vpn")
+            layer.Explain($"This connection is a VPN ({adapter.Description}). Disconnect it and connect again in the VPN's own app, or stay disconnected to see whether the rest of the network works.");
+        else
+            layer.Fix(action, why, [("adapter", adapter.Name), .. parameters]);
+    }
+
     private static void DnsFix(Layer dns, NetworkAdapter primary, DnsChecks checks)
     {
         if (primary.StaticDnsServers.Count > 0 && (checks.AutomaticServers.Count == 0 || checks.AutomaticServers.Any(a => a.Works)))
         {
-            dns.Fix("network.dns.automatic", "Fixed DNS servers are set on this adapter. Go back to the ones the router hands out. Undo restores the fixed ones.", ("adapter", primary.Name));
+            AdapterFix(dns, primary, "network.dns.automatic", "Fixed DNS servers are set on this adapter. Go back to the ones the router hands out. Undo restores the fixed ones.");
         }
         else
         {
-            dns.Fix("network.dns.servers.set", "Use public DNS servers (Cloudflare 1.1.1.1 and Google 8.8.8.8; Quad9 9.9.9.9 is another choice). Undo restores the current setting.",
-                ("adapter", primary.Name), ("servers", "1.1.1.1,8.8.8.8"));
+            AdapterFix(dns, primary, "network.dns.servers.set", "Use public DNS servers (Cloudflare 1.1.1.1 and Google 8.8.8.8; Quad9 9.9.9.9 is another choice). Undo restores the current setting.",
+                ("servers", "1.1.1.1,8.8.8.8"));
         }
     }
 
@@ -862,7 +900,8 @@ public static partial class NetworkDiagnoser
         try
         {
             using var response = await client.GetAsync(uri);
-            var body = await response.Content.ReadAsStringAsync();
+            // Read as bytes: a sign-in page can name an encoding that .NET doesn't know, and the text to find is plain ASCII.
+            var body = Encoding.Latin1.GetString(await response.Content.ReadAsByteArrayAsync());
             var ms = Math.Round(watch.Elapsed.TotalMilliseconds, 1);
             var status = (int)response.StatusCode;
             if (status == 200 && body.StartsWith(WebCheckBody, StringComparison.Ordinal))
