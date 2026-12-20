@@ -105,7 +105,8 @@ public static class StartupCollector
     internal static List<string> Findings(IEnumerable<StartupItem> items, IEnumerable<StartupTask> tasks)
     {
         var findings = new List<string>();
-        foreach (var item in items.Where(i => i.ProgramMissing && i.Enabled))
+        // Windows removes a RunOnce entry by itself when it runs it.
+        foreach (var item in items.Where(i => i.ProgramMissing && i.Enabled && !i.Location.Contains(@"\RunOnce", StringComparison.OrdinalIgnoreCase)))
         {
             var action = item.Location.StartsWith("HKCU", StringComparison.Ordinal) || item.Location.Contains("(user)", StringComparison.Ordinal)
                 ? "startup.user-item.disable" : "startup.machine-item.disable";
@@ -147,7 +148,7 @@ public static class StartupCollector
         }
     }
 
-    /// <summary>True when found, false when Windows says it isn't there, null when it can't tell (access denied, a network path).</summary>
+    /// <summary>True when found, false when Windows says it isn't there, null when it can't tell (access denied, a drive or network path that isn't there now).</summary>
     private static bool? Exists(string path)
     {
         try
@@ -156,7 +157,9 @@ public static class StartupCollector
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return false;
+            // A drive that isn't there now says nothing: it may be unplugged or locked, or a network drive that an
+            // elevated terminal doesn't have.
+            return Directory.Exists(Path.GetPathRoot(path)) ? false : null;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or ArgumentException or NotSupportedException)
         {

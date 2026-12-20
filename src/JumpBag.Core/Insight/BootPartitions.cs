@@ -131,7 +131,7 @@ public static class BootPartitions
         var findings = new List<string>();
         if (recovery.WinReEnabled == false)
         {
-            findings.Add("Windows RE is turned off, so Startup Repair, Reset this PC from the recovery menu and other recovery tools won't start, and updates to it fail (often 0x80070643). 'reagentc /enable' in an elevated terminal turns it back on if its image is still there.");
+            findings.Add("Windows RE is turned off, so Startup Repair, Reset this PC from the recovery menu and other recovery tools won't start, and updates to it fail (often 0x80070643). 'reagentc /enable', run as administrator, turns it back on if its image is still there.");
         }
 
         foreach (var p in recovery.Partitions)

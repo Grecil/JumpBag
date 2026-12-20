@@ -182,7 +182,7 @@ public static partial class Checkup
         {
             causes.AddRange(Causes(source, json));
             findings.AddRange(FindingsOf(source, json));
-            notChecked.AddRange(AdminNotes(source, json));
+            notChecked.AddRange(UncheckedNotes(source, json));
         }
 
         // A cause already says what these findings say.
@@ -318,10 +318,10 @@ public static partial class Checkup
     private static IEnumerable<string> Strings(JsonNode? node) =>
         node is JsonArray list ? list.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>() : [];
 
-    /// <summary>Notes saying something needed administrator rights: not checked, so silence isn't health.</summary>
-    private static IEnumerable<string> AdminNotes(Source source, JsonNode json) =>
+    /// <summary>Notes saying something couldn't be read, or only with administrator rights: not checked, so silence isn't health.</summary>
+    private static IEnumerable<string> UncheckedNotes(Source source, JsonNode json) =>
         Strings(json["notes"])
-            .Where(n => n.Contains("administrator", StringComparison.OrdinalIgnoreCase) || n.Contains("admin)", StringComparison.OrdinalIgnoreCase))
+            .Where(n => UncheckedWords().IsMatch(n))
             .Select(n => $"{Capitalize(source.Area)}: {Clip(n, 160)}");
 
     /// <summary>
@@ -337,6 +337,9 @@ public static partial class Checkup
             return Problem;
         return Warning;
     }
+
+    [GeneratedRegex(@"administrator|admin\)|(couldn't|could not|can't) (all )?be (read|searched|listed)|couldn't (read|run|list)|(isn't|not) available", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UncheckedWords();
 
     /// <summary>Wording that means something is broken now, not that it could be.</summary>
     [GeneratedRegex(@"(can't|cannot|isn't running|is disabled|are disabled|is blocked|blocks (web|it|them|all)|damaged|no sound|nothing can|don't work|doesn't work|isn't working|is off for|failed with|keep failing|unexpected shutdown|\d+ blue screens?|no antivirus is on|stopped responding|has a (driver )?problem)", RegexOptions.IgnoreCase)]

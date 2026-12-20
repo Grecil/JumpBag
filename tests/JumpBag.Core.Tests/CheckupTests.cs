@@ -105,6 +105,19 @@ public sealed class CheckupTests
         Assert.Contains(report.NotChecked, n => n.Contains("benchmark_network", StringComparison.Ordinal)); // what it leaves out on purpose
     }
 
+    [Theory]
+    [InlineData("The System event log could not be read.", true)]
+    [InlineData("Disk reliability counters (temperature, wear, errors): not available on this PC.", true)]
+    [InlineData("Scheduled tasks couldn't all be read; some that wake the PC may be missing.", true)]
+    [InlineData("Couldn't list local accounts (powershell.exe didn't start).", true)]
+    [InlineData("Scheduled tasks under \\Microsoft\\Windows\\ are Windows' own and are not listed.", false)]
+    public void ACheckThatCouldntLookIsNotShownAsHealthy(string note, bool shown)
+    {
+        var report = Checkup.Checkup.Build([Report("power", new JsonObject { ["findings"] = new JsonArray(), ["notes"] = new JsonArray(note) }.ToJsonString())], [], [], DateTimeOffset.Now, 1);
+
+        Assert.Equal(shown, report.NotChecked.Any(n => n.StartsWith("Power: ", StringComparison.Ordinal)));
+    }
+
     // Many checks at once, each blocking its thread (as WMI calls do) until all have started. With a thread of their
     // own that takes no time. The shared pool adds about two threads a second, so there they'd run out of time.
     [Fact]

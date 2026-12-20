@@ -292,6 +292,8 @@ public sealed class FolderKinds
             : new("app", "An app's or Windows' folder.", FolderStop.FromAbove);
     }
 
+    private static readonly string[] GradleOutput = ["classes", "libs", "tmp", "outputs", "intermediates"];
+
     private FolderKind? Rebuildable(string path, string name, string dir)
     {
         static FolderKind Rebuilt(string how) => new("rebuildable", $"Rebuildable: {how}.", FolderStop.Always);
@@ -306,7 +308,9 @@ public sealed class FolderKinds
             "venv" or ".venv" or "env" when File.Exists(Path.Combine(path, "pyvenv.cfg")) => Rebuilt("a Python virtual environment; python -m venv and pip install put it back"),
             "target" when File.Exists(Path.Combine(dir, "Cargo.toml")) => Rebuilt("cargo build puts it back"),
             "bin" or "obj" when HasFile(dir, "*.csproj", "*.fsproj", "*.vbproj") => Rebuilt("dotnet build puts it back"),
-            "build" when HasFile(dir, "CMakeLists.txt", "build.gradle", "build.gradle.kts") => Rebuilt("the next build puts it back"),
+            // "build" is also a common name for a project's own scripts: only what a build leaves in it tells.
+            "build" when File.Exists(Path.Combine(path, "CMakeCache.txt")) => Rebuilt("CMake puts it back"),
+            "build" when HasFile(dir, "build.gradle", "build.gradle.kts") && GradleOutput.Any(o => Directory.Exists(Path.Combine(path, o))) => Rebuilt("Gradle puts it back"),
             _ => null,
         };
     }

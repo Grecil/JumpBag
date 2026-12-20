@@ -36,6 +36,32 @@ public sealed class PowerTests
     }
 
     [Fact]
+    public void ReadsWhatKeepsThePcAwakeInAnyLanguage()
+    {
+        // Windows translates the headings. Their order is the same everywhere.
+        const string Output = """
+            ANZEIGE:
+            Keine.
+
+            SYSTEM :
+            [DRIVER] Realtek High Definition Audio (HDAUDIO\FUNC_01&VEN_10EC)
+            Derzeit wird ein Audiostream verwendet.
+
+            MODE ABSENCE :
+            Keine.
+
+            AUSFÜHRUNG:
+            [PROCESS] \Device\HarddiskVolume3\app\claude.exe
+            Electron
+            """;
+
+        var blockers = PowerCollector.ParseRequests(Output);
+
+        Assert.Equal([("SYSTEM", "driver"), ("EXECUTION", "process")], blockers.Select(b => (b.Kind, b.Type)));
+        Assert.Equal("Derzeit wird ein Audiostream verwendet.", blockers[0].Reason);
+    }
+
+    [Fact]
     public void ExplainsWakesBlockersAndCaps()
     {
         var wake = new Wake(DateTime.UtcNow.AddHours(-9), DateTime.UtcNow.AddHours(-8), "sleep", "Intel(R) Ethernet Connection", null);

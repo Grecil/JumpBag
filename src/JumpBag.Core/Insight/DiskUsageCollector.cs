@@ -41,7 +41,7 @@ public static class DiskUsageCollector
         ReturnSpecialDirectories = false,
     };
 
-    private sealed record Known(string Name, string Category, string Path, string? Hint);
+    internal sealed record Known(string Name, string Category, string Path, string? Hint);
 
     /// <summary>Measures where disk space goes on the system drive and in the user profile, within a time budget.</summary>
     public static DiskUsageReport Collect(int budgetSeconds = 25, int largestFiles = 20)
@@ -204,7 +204,7 @@ public static class DiskUsageCollector
         }
     }
 
-    private static List<Known> KnownLocations(string profile)
+    internal static List<Known> KnownLocations(string profile)
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -213,7 +213,8 @@ public static class DiskUsageCollector
         var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var temp = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
 
-        const string devHint = "Developer cache, downloaded again when needed: storage.dev-cache.clear.";
+        static string DevHint(string cache) => $"Developer cache, downloaded again when needed: storage.dev-cache.clear cache={cache}.";
+        const string condaHint = "Conda shares these packages with its environments, so let conda clear them: conda clean --all.";
         var list = new List<Known>
         {
             new("Temp files (user)", "temp", temp, "Safe to clear: storage.temp.clear."),
@@ -228,18 +229,18 @@ public static class DiskUsageCollector
             new("Windows Installer cache", "windows", Path.Combine(windows, "Installer"), "Never delete by hand: apps need it to update and uninstall."),
             new("Package cache", "windows", Path.Combine(programData, "Package Cache"), "Installer cache. Don't delete by hand."),
             new("Downloads", "user", Path.Combine(profile, "Downloads"), "User files. Review before deleting."),
-            new("npm cache", "developer", Path.Combine(local, "npm-cache"), devHint),
-            new("npm cache (roaming)", "developer", Path.Combine(roaming, "npm-cache"), devHint),
-            new("pip cache", "developer", Path.Combine(local, @"pip\Cache"), devHint),
-            new("NuGet packages", "developer", Path.Combine(profile, @".nuget\packages"), devHint),
-            new("Gradle caches", "developer", Path.Combine(profile, @".gradle\caches"), devHint),
+            new("npm cache", "developer", Path.Combine(local, "npm-cache"), DevHint("npm")),
+            new("npm cache (roaming)", "developer", Path.Combine(roaming, "npm-cache"), "The cache of an older npm. npm 7 and later keep theirs under AppData\\Local, so nothing uses this one then: storage.files.recycle."),
+            new("pip cache", "developer", Path.Combine(local, @"pip\Cache"), DevHint("pip")),
+            new("NuGet packages", "developer", Path.Combine(profile, @".nuget\packages"), DevHint("nuget")),
+            new("Gradle caches", "developer", Path.Combine(profile, @".gradle\caches"), DevHint("gradle")),
             new("Maven repository", "developer", Path.Combine(profile, @".m2\repository"), "Downloaded packages, and any you built yourself that are on no server: storage.maven-cache.clear asks first."),
-            new("Cargo registry", "developer", Path.Combine(profile, @".cargo\registry"), devHint),
-            new("Go module cache", "developer", Path.Combine(profile, @"go\pkg\mod"), devHint),
-            new("Yarn cache", "developer", Path.Combine(local, @"Yarn\Cache"), devHint),
-            new("pnpm store", "developer", Path.Combine(local, @"pnpm\store"), devHint),
-            new("Conda packages (Anaconda)", "developer", Path.Combine(profile, @"anaconda3\pkgs"), devHint),
-            new("Conda packages (Miniconda)", "developer", Path.Combine(profile, @"miniconda3\pkgs"), devHint),
+            new("Cargo registry", "developer", Path.Combine(profile, @".cargo\registry"), DevHint("cargo")),
+            new("Go module cache", "developer", Path.Combine(profile, @"go\pkg\mod"), DevHint("go")),
+            new("Yarn cache", "developer", Path.Combine(local, @"Yarn\Cache"), DevHint("yarn")),
+            new("pnpm store", "developer", Path.Combine(local, @"pnpm\store"), DevHint("pnpm")),
+            new("Conda packages (Anaconda)", "developer", Path.Combine(profile, @"anaconda3\pkgs"), condaHint),
+            new("Conda packages (Miniconda)", "developer", Path.Combine(profile, @"miniconda3\pkgs"), condaHint),
             new("Hugging Face cache", "developer", Path.Combine(profile, @".cache\huggingface"), "Downloaded AI models. Re-downloadable, but can be slow."),
             new("PyTorch cache", "developer", Path.Combine(profile, @".cache\torch"), "Downloaded models. Re-downloadable."),
         };

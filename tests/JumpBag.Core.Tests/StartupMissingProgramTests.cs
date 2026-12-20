@@ -44,6 +44,26 @@ public sealed class StartupMissingProgramTests
     }
 
     [Fact]
+    public void AProgramOnADriveThatIsntThereNowMayStillExist()
+    {
+        // An unplugged or locked drive, or a network drive that an elevated terminal doesn't have.
+        var letter = "ZYXWVUTSRQPONMLKJIHGFE".First(l => !Directory.Exists(l + @":\"));
+
+        Assert.False(StartupCollector.IsMissing($"\"{letter}:\\Tools\\app.exe\" --minimized"));
+        Assert.False(StartupCollector.IsMissing($@"{letter}:\Tools\app.exe"));
+    }
+
+    [Fact]
+    public void ARunOnceEntryIsNotSuggestedForTurningOff()
+    {
+        // Windows removes a RunOnce entry when it runs it, and the disable actions look only in Run and the Startup folder.
+        var item = new StartupItem("Cleanup", @"C:\Gone\app.exe", @"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce", true) { ProgramMissing = true };
+
+        Assert.Empty(StartupCollector.Findings([item], []));
+        Assert.Contains("startup.user-item.disable", Assert.Single(StartupCollector.Findings([item with { Location = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run" }], [])), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AFolderOnTheWayIsNotTheProgram()
     {
         var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "My")).FullName;

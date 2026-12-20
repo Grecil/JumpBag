@@ -300,21 +300,25 @@ public static class PowerCollector
         return ParseRequests(output);
     }
 
+    private static readonly string[] RequestKinds = ["DISPLAY", "SYSTEM", "AWAYMODE", "EXECUTION", "PERFBOOST", "ACTIVELOCKSCREEN"];
+
     /// <summary>
-    /// powercfg /requests: sections DISPLAY, SYSTEM, AWAYMODE, EXECUTION, PERFBOOST and ACTIVELOCKSCREEN
-    /// (fixed names), each listing "[PROCESS|DRIVER|SERVICE] name" with the reason on the next line.
+    /// powercfg /requests: one section for each of RequestKinds, each listing "[PROCESS|DRIVER|SERVICE] name" with the
+    /// reason on the next line. Windows translates the headings ("ANZEIGE:"), so their order tells which one it is.
     /// </summary>
     internal static List<SleepBlocker> ParseRequests(string output)
     {
         var blockers = new List<SleepBlocker>();
         string? kind = null;
-        var lines = output.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var headings = 0;
+        var lines = output.Replace("\r", "", StringComparison.Ordinal).Trim().Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i].Trim();
-            if (line.Length > 1 && line.EndsWith(':') && line[..^1].All(char.IsAsciiLetterUpper))
+            if (line.Length > 1 && line.EndsWith(':') && !line.StartsWith('[') && (i == 0 || lines[i - 1].Trim().Length == 0))
             {
-                kind = line[..^1];
+                kind = headings < RequestKinds.Length ? RequestKinds[headings] : line[..^1].Trim();
+                headings++;
                 continue;
             }
 
@@ -358,7 +362,7 @@ public static class PowerCollector
         if (r.SleepStates is { } states)
         {
             if (states.ModernStandby)
-                findings.Add("This PC uses Modern Standby: while \"asleep\" it stays connected and apps can run, so battery drain in sleep comes from apps, devices or networking. The sleep study report (windows-power skill) names them.");
+                findings.Add("This PC uses Modern Standby: while \"asleep\" it stays connected and apps can run, so battery drain in sleep comes from apps, devices or networking. The sleep study report (powercfg /sleepstudy, as administrator) names them.");
             else if (!states.Sleep)
                 findings.Add("Sleep isn't available on this PC. Common causes are Hyper-V, Memory Integrity or a missing or basic display driver; hibernate still works if it's on.");
         }

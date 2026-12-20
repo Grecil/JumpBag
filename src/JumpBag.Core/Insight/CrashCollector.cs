@@ -364,7 +364,7 @@ public static partial class CrashCollector
             var asleep = shutdowns.Count(e => e.Detail?.StartsWith("it was asleep", StringComparison.Ordinal) == true);
             var line = $"{shutdowns.Count} unexpected shutdown(s) without a blue screen, last on {shutdowns[0].Time:yyyy-MM-dd}: Windows started again without shutting down cleanly.";
             if (asleep > 0)
-                line += $" {asleep} happened while it was asleep or hibernating, which points at Fast Startup or a driver failing to wake (windows-power skill), or a drained battery.";
+                line += $" {asleep} happened while it was asleep or hibernating, which points at Fast Startup or a driver failing to wake, or a drained battery.";
             else
                 line += " That's power loss, a hard freeze, or the power button being held; overheating and failing power supplies cause it too.";
             findings.Add(line);

@@ -88,6 +88,18 @@ public sealed class FolderUsageTests : IDisposable
         Assert.Equal("personal", kinds.KindOf(Make(@"code\rs\target")).Label);
         Make(@"code\rs", 1, "Cargo.toml");
         Assert.Equal("rebuildable", kinds.KindOf(Path.Combine(profile, @"code\rs\target")).Label);
+
+        // A "build" folder beside a build file can also hold a project's own scripts: only what a build leaves in it tells.
+        Make(@"code\cpp", 1, "CMakeLists.txt");
+        Make(@"code\cpp\build", 1, "package.cmake");
+        Assert.Equal("personal", kinds.KindOf(Path.Combine(profile, @"code\cpp\build")).Label);
+        Make(@"code\cpp\build", 1, "CMakeCache.txt");
+        Assert.Equal("rebuildable", kinds.KindOf(Path.Combine(profile, @"code\cpp\build")).Label);
+        Make(@"code\java", 1, "build.gradle.kts");
+        Make(@"code\java\build", 1, "release.sh");
+        Assert.Equal("personal", kinds.KindOf(Path.Combine(profile, @"code\java\build")).Label);
+        Make(@"code\java\build\classes");
+        Assert.Equal("rebuildable", kinds.KindOf(Path.Combine(profile, @"code\java\build")).Label);
     }
 
     [Fact]

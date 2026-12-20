@@ -43,6 +43,23 @@ public sealed class StorageCleanupTests : IDisposable
     }
 
     [Fact]
+    public void TheDiskReportNamesTheCacheActionOnlyForFoldersItClears()
+    {
+        var action = ActionCatalog.Load(Packs()).Find("storage.dev-cache.clear")!;
+        using var session = new ScriptSession();
+        var named = JumpBag.Core.Insight.DiskUsageCollector.KnownLocations(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+            .Where(l => l.Hint?.Contains("storage.dev-cache.clear", StringComparison.Ordinal) == true).ToList();
+
+        Assert.NotEmpty(named);
+        foreach (var location in named)
+        {
+            var cache = location.Hint!.Split("cache=")[1].TrimEnd('.');
+            Assert.Contains(cache, action.Manifest.Params["cache"].Values!);
+            Assert.Equal(location.Path, Assert.IsType<string>(session.Invoke(Path.Combine(action.ActionsDirectory, "storage.ps1"), "Resolve-DevCache", new Dictionary<string, object?> { ["cache"] = cache }, action.Manifest.Commands).Last()), ignoreCase: true);
+        }
+    }
+
+    [Fact]
     public void OnlyCategoriesWorthLosingAreOffered()
     {
         var categories = ActionCatalog.Load(Packs()).Find("storage.disk-cleanup.run")!.Manifest.Params["category"].Values!;
