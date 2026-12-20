@@ -1,4 +1,6 @@
+using System.IO.Enumeration;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace JumpBag.Engine.Checkpoints;
 
@@ -9,6 +11,9 @@ internal sealed class FilesSnapshot
     /// <summary>The files and folders asked for, and whether each existed.</summary>
     public List<SavedRoot> Roots { get; set; } = [];
     public List<SavedFile> Files { get; set; } = [];
+
+    /// <summary>Folders that couldn't be listed: nothing is known about what they hold, so diff and rollback leave it out.</summary>
+    public List<string> Unreadable { get; set; } = [];
 }
 
 internal sealed record SavedRoot(string Path, bool Exists, bool IsFolder);
@@ -52,11 +57,14 @@ internal sealed class FilesArea : ICheckpointArea
         long total = 0;
         var copied = 0;
         var uncopied = 0;
-        foreach (var root in info.Files.Where(r => r.Length > 0))
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // the paths asked for can overlap
+        foreach (var path in info.Files.Where(r => r.Length > 0).Select(Path.GetFullPath).Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var isFolder = Directory.Exists(root);
-            snapshot.Roots.Add(new SavedRoot(root, isFolder || File.Exists(root), isFolder));
-            foreach (var file in Enumerate(root, notes))
+            var (root, files) = List(path, snapshot.Unreadable);
+            snapshot.Roots.Add(root);
+            if (info.Kind == CheckpointKinds.Capture && !root.Exists && !snapshot.Unreadable.Contains(path))
+                notes.Add($"files: {path} isn't there now. If it appears later, rollback moves it into the checkpoint's folder.");
+            foreach (var file in files.Where(seen.Add))
             {
                 long size;
                 try
@@ -82,7 +90,7 @@ internal sealed class FilesArea : ICheckpointArea
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        notes.Add($"files: {file} couldn't be copied ({ex.Message}); it's listed, so rollback leaves it alone.");
+                        notes.Add($"files: {file} couldn't be copied ({ex.Message}). It's listed, so rollback leaves it alone.");
                     }
                 }
 
@@ -92,24 +100,24 @@ internal sealed class FilesArea : ICheckpointArea
         }
 
         if (uncopied > 0)
-            notes.Add($"files: {uncopied} file(s) past the limit ({MaxFiles} files, {MaxBytes / 1024 / 1024} MB) or locked are listed without a copy: rollback can't put their content back, and leaves them alone.");
-        File.WriteAllText(Path.Combine(folder, FileName), System.Text.Json.JsonSerializer.Serialize(snapshot, CheckpointStore.Json));
+            notes.Add($"files: {uncopied} file(s) past the limit ({MaxFiles} files, {MaxBytes / 1024 / 1024} MB) or locked are listed without a copy. Rollback can't put their content back, and leaves them alone.");
+        NoteUnreadable(snapshot.Unreadable, notes);
+        File.WriteAllText(Path.Combine(folder, FileName), JsonSerializer.Serialize(snapshot, CheckpointStore.Json));
     }
 
     public List<Change> Diff(CheckpointInfo info, string folder, List<string> notes)
     {
-        var path = Path.Combine(folder, FileName);
-        if (!File.Exists(path))
+        if (Load(folder) is not { } old)
             return [];
-        var old = System.Text.Json.JsonSerializer.Deserialize<FilesSnapshot>(File.ReadAllText(path), CheckpointStore.Json)!;
-        var before = old.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        // Grouped, because an earlier JumpBag listed a file twice when the paths asked for overlapped.
+        var before = old.Files.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.MaxBy(f => f.Blob is not null)!, StringComparer.OrdinalIgnoreCase);
+        var unreadable = old.Unreadable.ToList();
         var changes = new List<Change>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in old.Roots)
         {
-            foreach (var file in Enumerate(root.Path, notes))
+            foreach (var file in List(root.Path, unreadable).Files.Where(seen.Add))
             {
-                seen.Add(file);
                 before.TryGetValue(file, out var saved);
                 if (saved is { Blob: null })
                     continue; // listed without a copy: there's nothing to compare it with
@@ -131,9 +139,23 @@ internal sealed class FilesArea : ICheckpointArea
             }
         }
 
-        foreach (var saved in old.Files.Where(f => !seen.Contains(f.Path)))
+        foreach (var saved in before.Values.Where(f => !seen.Contains(f.Path)))
             changes.Add(Make("removed", saved.Path, Size(saved), null, new FileChange(saved.Path, saved, null)));
+        changes.RemoveAll(c => unreadable.Any(dir => (c.Item + '\\').StartsWith(Path.TrimEndingDirectorySeparator(dir) + '\\', StringComparison.OrdinalIgnoreCase)));
+        NoteUnreadable(unreadable, notes);
         return changes;
+    }
+
+    private static void NoteUnreadable(List<string> folders, List<string> notes)
+    {
+        if (folders.Count > 0)
+            notes.Add($"files: {folders.Count} folder(s) couldn't be listed, so what they hold is left out: {string.Join(", ", folders.Distinct(StringComparer.OrdinalIgnoreCase).Take(3))}{(folders.Count > 3 ? " and others" : "")}.");
+    }
+
+    private static FilesSnapshot? Load(string folder)
+    {
+        var path = Path.Combine(folder, FileName);
+        return File.Exists(path) ? JsonSerializer.Deserialize<FilesSnapshot>(File.ReadAllText(path), CheckpointStore.Json) : null;
     }
 
     private static Change Make(string what, string path, string? before, string? after, FileChange key) => new()
@@ -150,43 +172,76 @@ internal sealed class FilesArea : ICheckpointArea
 
     private static string Size(SavedFile file) => file.Sha256.Length == 0 ? $"{file.Size:N0} bytes" : $"{file.Size:N0} bytes, sha256 {file.Sha256[..12]}";
 
-    /// <summary>Where rollback moves a file added since: into the checkpoint's own folder, never deleted.</summary>
+    /// <summary>
+    /// Where rollback moves what it takes away and has no copy of: a file added since, or a newer version. It's in the
+    /// checkpoint's own folder, never deleted.
+    /// </summary>
     internal const string SetAsideFolder = "set-aside";
 
     public void Restore(CheckpointInfo info, string folder, IReadOnlyList<Change> changes, RestoreLog log)
     {
+        // Of the files as they are now. There's none of a locked file or one past the limits, and one saved since doesn't match.
+        var copies = (log.Before is { } before ? Load(before) : null)?.Files.Where(f => f.Blob is not null).Select(f => (f.Path.ToUpperInvariant(), f.Sha256)).ToHashSet() ?? [];
+        var moved = 0;
         foreach (var change in changes)
         {
             var file = (FileChange)change.Key!;
+            FileAttributes? attributes = null;
+            string? aside = null;
             try
             {
-                if (file.Old is null)
+                if (File.Exists(file.Path))
                 {
-                    // Moved, not deleted: a file added since may be someone's work, and the before-rollback copy can
-                    // be missing (a locked or large file). It stays in the checkpoint's folder until that's pruned.
-                    var aside = Path.Combine(folder, SetAsideFolder, $"{Guid.NewGuid():N}-{Path.GetFileName(file.Path)}");
-                    Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
-                    File.SetAttributes(file.Path, FileAttributes.Normal);
-                    File.Move(file.Path, aside);
-                    log.Record(change, true, $"moved to {aside}");
+                    attributes = File.GetAttributes(file.Path);
+                    File.SetAttributes(file.Path, FileAttributes.Normal); // a read-only or hidden file can't be overwritten
+                    // Moved, not deleted or overwritten, unless there's a copy of it: it may be someone's work.
+                    if (file.Old is null || !copies.Contains((file.Path.ToUpperInvariant(), HashOf(file.Path))))
+                        aside = MoveAside(folder, file.Path);
                 }
-                else
+
+                if (file.Old is not null)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(file.Path)!);
-                    // Cleared so a read-only or hidden file can be overwritten, then set again (Group Policy's are hidden).
-                    var attributes = File.Exists(file.Path) ? File.GetAttributes(file.Path) : (FileAttributes?)null;
-                    if (attributes is not null)
-                        File.SetAttributes(file.Path, FileAttributes.Normal);
                     File.Copy(Path.Combine(folder, BlobFolder, file.Old.Blob!), file.Path, overwrite: true);
                     if (attributes is { } kept)
-                        File.SetAttributes(file.Path, kept);
-                    log.Record(change, true, "content put back");
+                        File.SetAttributes(file.Path, kept); // Group Policy's files are hidden
                 }
+
+                moved += aside is null ? 0 : 1;
+                log.Record(change, true, file.Old is null ? $"moved to {aside}" : $"content put back{(aside is null ? "" : $"; the newer version is now {aside}")}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                log.Record(change, false, ex.Message);
+                log.Record(change, false, PutNewerBack(file.Path, aside, attributes) ? ex.Message : $"{ex.Message} The newer version is now {aside}.");
             }
+        }
+
+        if (moved > 0)
+            log.Notes.Add($"files: {moved} file(s) that were added or changed since the checkpoint were moved, not deleted, to {Path.Combine(folder, SetAsideFolder)}.");
+    }
+
+    private static string MoveAside(string folder, string path)
+    {
+        var aside = Path.Combine(folder, SetAsideFolder, $"{Guid.NewGuid():N}-{Path.GetFileName(path)}");
+        Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
+        File.Move(path, aside);
+        return aside;
+    }
+
+    /// <summary>After a failure: the file as it was before rollback touched it. False when it stays where it was moved to.</summary>
+    private static bool PutNewerBack(string path, string? aside, FileAttributes? attributes)
+    {
+        try
+        {
+            if (aside is not null)
+                File.Move(aside, path, overwrite: true); // over a half-written old version
+            if (attributes is { } kept)
+                File.SetAttributes(path, kept);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return aside is null;
         }
     }
 
@@ -199,21 +254,51 @@ internal sealed class FilesArea : ICheckpointArea
         return HashOf(target);
     }
 
-    /// <summary>A file, or every file under a folder.</summary>
-    private static IEnumerable<string> Enumerate(string root, List<string> notes)
+    /// <summary>A file, or every file under a folder. Adds each folder that couldn't be listed to <paramref name="unreadable"/>.</summary>
+    private static (SavedRoot Root, List<string> Files) List(string path, List<string> unreadable)
     {
-        if (File.Exists(root))
-            return [Path.GetFullPath(root)];
-        if (!Directory.Exists(root))
-            return [];
         try
         {
-            return Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }).ToList();
+            if (!File.GetAttributes(path).HasFlag(FileAttributes.Directory))
+                return (new SavedRoot(path, true, false), [path]);
+            var files = new List<string>();
+            using var lister = new Lister(path, unreadable);
+            while (lister.MoveNext())
+                files.Add(lister.Current);
+            return (new SavedRoot(path, true, true), files);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (new SavedRoot(path, false, false), []);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            notes.Add($"files: {root} couldn't be listed ({ex.Message}).");
-            return [];
+            unreadable.Add(path);
+            return (new SavedRoot(path, true, false), []);
+        }
+    }
+
+    /// <summary>Every file under a folder, as Directory.EnumerateFiles lists them, but it says which folders it couldn't open.</summary>
+    private sealed class Lister(string root, List<string> unreadable)
+        : FileSystemEnumerator<string>(root, new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = 0 })
+    {
+        private string opening = root;
+
+        protected override bool ShouldIncludeEntry(ref FileSystemEntry entry) => !entry.IsDirectory;
+
+        protected override string TransformEntry(ref FileSystemEntry entry) => entry.ToFullPath();
+
+        // Asked right before the subfolder is opened.
+        protected override bool ShouldRecurseIntoEntry(ref FileSystemEntry entry)
+        {
+            opening = entry.ToFullPath();
+            return true;
+        }
+
+        protected override bool ContinueOnError(int error)
+        {
+            unreadable.Add(opening);
+            return true;
         }
     }
 

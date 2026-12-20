@@ -85,10 +85,10 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
         {
             Parallel.For(0, areas.Count, i => areas[i].Capture(info, folder, notes[i]));
         }
-        catch
+        catch (Exception ex)
         {
             Directory.Delete(folder, recursive: true);
-            throw;
+            throw new EngineException($"The checkpoint couldn't be taken: {EngineException.Describe(ex)}");
         }
 
         info.Notes = notes.SelectMany(n => n).ToList();
@@ -204,7 +204,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
         };
         journal.Save(entry);
 
-        var log = new RestoreLog();
+        var log = new RestoreLog { Before = store.FolderOf(before.Id) };
         var folder = store.FolderOf(checkpoint.Id);
         foreach (var area in AllAreas)
         {
@@ -215,10 +215,10 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             {
                 area.Restore(checkpoint, folder, changes, log);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            catch (Exception ex) // whatever it is, the other areas are still put back
             {
                 foreach (var change in changes.Where(c => log.Results.All(r => r.Change != c)))
-                    log.Record(change, false, ex.Message);
+                    log.Record(change, false, EngineException.Describe(ex));
             }
         }
 
@@ -295,4 +295,50 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
         });
 
     public const string RollbackActionId = "checkpoint.rollback";
+
+    /// <summary>
+    /// The keys to save for a registry path as a person writes it. HKCR is a merged view of two keys, and this
+    /// account's own key in HKU is HKCU. Null when it isn't a registry path at all; throws for a key no checkpoint saves.
+    /// </summary>
+    public static IReadOnlyList<string>? RegistryKeysFor(string target) => RegistryKeysFor(target, CheckpointStore.CurrentUserSid());
+
+    internal static IReadOnlyList<string>? RegistryKeysFor(string target, string userSid)
+    {
+        var text = target.Trim().Replace('/', '\\');
+        if (text.StartsWith("Registry::", StringComparison.OrdinalIgnoreCase))
+            text = text["Registry::".Length..];
+        var parts = text.Split('\\', 2);
+        var rest = parts.Length > 1 ? parts[1] : "";
+        string[] paths;
+        switch (parts[0].TrimEnd(':').ToUpperInvariant())
+        {
+            case "HKCR" or "HKEY_CLASSES_ROOT":
+                paths = [$@"HKLM\SOFTWARE\Classes\{rest}", $@"HKCU\Software\Classes\{rest}"];
+                break;
+            case "HKU" or "HKEY_USERS" when (rest + '\\').StartsWith(userSid + '\\', StringComparison.OrdinalIgnoreCase):
+                paths = [$@"HKCU\{rest[userSid.Length..]}"];
+                break;
+            case "HKU" or "HKEY_USERS" or "HKCC" or "HKEY_CURRENT_CONFIG":
+                throw new EngineException($"A checkpoint can't save {target}. It can save keys in HKLM, HKCU and HKCR, and your own account's key in HKU. Nothing was saved.");
+            default:
+                paths = [text];
+                break;
+        }
+
+        if (RegistryPaths.Normalize(paths[0]) is null)
+            return null;
+        var keys = paths.Select(p => RegistryPaths.Normalize(p)!).ToList();
+        return keys.All(RegistryArea.IsLeftOut)
+            ? throw new EngineException($"No checkpoint saves {target}: Windows changes it by itself, so JumpBag leaves it out. Nothing was saved.")
+            : keys;
+    }
+
+    /// <summary>The path of a task or task folder as a person writes it. Throws for a task no checkpoint saves.</summary>
+    public static string TaskFor(string target)
+    {
+        var path = TasksArea.Normalize(target);
+        return TasksArea.IsNoise(path)
+            ? throw new EngineException($"No checkpoint saves {path}: Windows turns it on and off by itself, so JumpBag leaves it out. Nothing was saved.")
+            : path;
+    }
 }

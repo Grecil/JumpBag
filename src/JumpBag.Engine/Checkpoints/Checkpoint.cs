@@ -99,6 +99,9 @@ internal interface ICheckpointArea
 /// <summary>What rollback did with each change.</summary>
 public sealed class RestoreLog
 {
+    /// <summary>The folder of the checkpoint taken just before this rollback, with what it's about to replace.</summary>
+    public string? Before { get; init; }
+
     public List<(Change Change, bool Ok, string Detail)> Results { get; } = [];
 
     public void Record(Change change, bool ok, string detail) => Results.Add((change, ok, detail));

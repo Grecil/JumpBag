@@ -250,6 +250,9 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
     internal static bool IsNoise(string key) => Noise.IsMatch(key);
 
+    /// <summary>Whether the key is noise, or below a key that is.</summary>
+    internal static bool IsLeftOut(string key) => AncestorsAndSelf(key).Any(IsNoise);
+
     internal static bool IsNoiseValue(string key, string name) =>
         KeyNoise.Any(n => n.Key.IsMatch(key) && n.Values.IsMatch(name)) ||
         NoiseValue.IsMatch(name)
@@ -263,6 +266,14 @@ internal sealed partial class RegistryArea : ICheckpointArea
             notes.Add($"registry: {snapshot.Unreadable.Count} key(s) couldn't be read{(info.Elevated ? "" : " without administrator rights")} and are left out.");
         if (snapshot.UnreadableValues.Count > 0)
             notes.Add($"registry: {snapshot.UnreadableValues.Count} value(s) couldn't be read and are left out.");
+        foreach (var root in snapshot.Roots.Where(r => !snapshot.Keys.ContainsKey(r) && !snapshot.Unreadable.Contains(r, StringComparer.OrdinalIgnoreCase)))
+        {
+            if (IsLeftOut(root))
+                notes.Add($"registry: {root} isn't saved: Windows changes it by itself, so JumpBag leaves it out.");
+            else if (info.Kind == CheckpointKinds.Capture)
+                notes.Add($"registry: {root} isn't there now. If it appears later, {(InstalledSince(root, PerUserAppState.Empty) is { } stays ? $"it counts as {stays}" : "rollback removes it")}.");
+        }
+
         CheckpointStore.WriteGzip(Path.Combine(folder, FileName), snapshot);
 
         // The firewall service doesn't reread its registry: rollback imports the saved policy instead.
@@ -293,7 +304,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
     /// </summary>
     internal static void DropNoise(RegistrySnapshot snapshot)
     {
-        foreach (var key in snapshot.Keys.Keys.Where(k => AncestorsAndSelf(k).Any(IsNoise)).ToList())
+        foreach (var key in snapshot.Keys.Keys.Where(IsLeftOut).ToList())
             snapshot.Keys.Remove(key);
         foreach (var (key, values) in snapshot.Keys)
         {

@@ -10,7 +10,7 @@ jumpbag rollback                       # what rollback would do; changes nothing
 jumpbag rollback --yes                 # put it back
 ```
 
-To save one item before you change it by hand, use `jumpbag capture <target>`. The target is a registry key (`HKLM\...`), `service:<name>`, `task:<path>`, or a file or folder.
+To save one item before you change it by hand, use `jumpbag capture <target>`. The target is a registry key (`HKLM\...`, `HKCU\...` or `HKCR\...`), `service:<name>`, `task:<path>`, or a file or folder. If it doesn't exist yet, JumpBag says so, and says what rollback will do if it appears.
 
 Before you run a tweak tool such as WinUtil, Win11Debloat or Sophia Script, read the [tweak tools playbook](../skill/jumpbag/playbooks/tweak-tools.md). It says what each tool leaves that rollback can't put back.
 
@@ -20,8 +20,8 @@ Before you run a tweak tool such as WinUtil, Win11Debloat or Sophia Script, read
 | --- | --- | --- |
 | `registry` | The keys where tweaks live, listed below. Add more with `--registry <key>` | It writes the values. Service start types go through `sc config`, so they apply now. The firewall policy goes through `netsh advfirewall` (elevated). Running programs hear about environment changes |
 | `power` | Every power plan, which one is active, and each setting's value plugged in and on battery. It reads them through Windows' power API, because a plan stores only what someone changed. It exports each plan too | `powercfg` sets the settings and the active plan, imports a deleted plan, and deletes a new one |
-| `tasks` | Every scheduled task: whether it's on, and its definition | `schtasks` turns it on or off, creates it again from the saved XML, or deletes it |
-| `files` | The hosts file, `.wslconfig`, both Startup folders and local Group Policy (`System32\GroupPolicy`). Add more with `--file <path>` | It writes the saved copy back. A file added since moves to the checkpoint's `set-aside` folder. Rollback never deletes it |
+| `tasks` | Every scheduled task: whether it's on, and its definition | `schtasks` turns it on or off, creates it again from the saved XML, or deletes it. Without administrator rights a checkpoint doesn't see every task. Rollback never deletes a task that the checkpoint may have missed |
+| `files` | The hosts file, `.wslconfig`, both Startup folders and local Group Policy (`System32\GroupPolicy`). Add more with `--file <path>` | It writes the saved copy back. A file added since moves to the checkpoint's `set-aside` folder. So does a newer version that the checkpoint taken before the rollback couldn't copy. Rollback never deletes either |
 | `boot` | The boot configuration (BCD), elevated only | `bcdedit /import`, which is a boot hazard. Unlike the boot actions, it isn't tried once, and BitLocker isn't suspended. Have the BitLocker recovery key at hand first |
 | `features` | Optional Windows features, on or off, elevated only | DISM. It applies after a restart |
 | `apps` | Installed programs, your Store apps, and the Store apps installed for everyone | It registers a Store app again if its files are still on disk. It reinstalls nothing else, and uninstalls nothing |

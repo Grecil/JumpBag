@@ -1,6 +1,5 @@
 using System.Globalization;
 using JumpBag.Core.Insight;
-using JumpBag.Core.Safety;
 using JumpBag.Engine;
 using JumpBag.Engine.Checkpoints;
 
@@ -63,16 +62,17 @@ internal static class CheckpointCommands
         var store = new CheckpointStore(checkpointsDir ?? CheckpointStore.DefaultDirectory);
         var journal = new Journal(journalDir ?? Journal.DefaultDirectory);
         var machine = new TimeMachine(store, journal);
+        var reference = positional.Count > 0 ? string.Join(' ', positional) : name; // a name can have spaces
         try
         {
             return command switch
             {
                 "checkpoint" when positional is ["list"] => List(store, stdout),
                 "checkpoint" when positional is ["delete", var id] => Delete(store, id, stdout, stderr),
-                "checkpoint" => Checkpoint(machine, positional.Count > 0 ? string.Join(' ', positional) : name, areas, registry, files, restorePoint, stdout),
+                "checkpoint" => Checkpoint(machine, reference, areas, registry, files, restorePoint, stdout),
                 "capture" => Capture(machine, positional, name, stdout, stderr),
-                "diff" => Diff(machine, positional.FirstOrDefault(), areas, json, stdout, stderr),
-                "rollback" => Rollback(machine, journal, positional.FirstOrDefault(), areas, yes, stdout, stderr),
+                "diff" => Diff(machine, reference, areas, json, stdout, stderr),
+                "rollback" => Rollback(machine, journal, reference, areas, yes, stdout, stderr),
                 _ => 2,
             };
         }
@@ -88,7 +88,7 @@ internal static class CheckpointCommands
         var info = machine.Create(new CheckpointRequest(
             name,
             Areas: areas.Count > 0 ? areas : null,
-            RegistryRoots: registry.Count > 0 ? [.. TimeMachine.DefaultRegistryRoots, .. registry] : null,
+            RegistryRoots: registry.Count > 0 ? [.. TimeMachine.DefaultRegistryRoots, .. registry.SelectMany(RegistryKeys)] : null,
             Files: files.Count > 0 ? [.. TimeMachine.DefaultFiles, .. files.Select(Path.GetFullPath)] : null,
             RestorePoint: restorePoint));
         Describe(info, stdout);
@@ -102,7 +102,7 @@ internal static class CheckpointCommands
     /// </summary>
     private static int Capture(TimeMachine machine, List<string> targets, string? name, TextWriter stdout, TextWriter stderr)
     {
-        if (targets.Count == 0)
+        if (targets.Count == 0 || targets.Any(t => t.Trim().ToLowerInvariant() is "service:" or "task:"))
         {
             stderr.WriteLine("Name what to capture: a registry key (HKLM\\...), service:<name>, task:<path> or a file or folder.");
             return 2;
@@ -114,11 +114,11 @@ internal static class CheckpointCommands
         foreach (var target in targets)
         {
             if (target.StartsWith("service:", StringComparison.OrdinalIgnoreCase))
-                registry.Add($@"HKLM\SYSTEM\CurrentControlSet\Services\{target[8..]}");
+                registry.AddRange(RegistryKeys($@"HKLM\SYSTEM\CurrentControlSet\Services\{target[8..].Trim()}"));
             else if (target.StartsWith("task:", StringComparison.OrdinalIgnoreCase))
-                tasks.Add(target[5..]);
-            else if (RegistryPaths.Normalize(target) is { } key)
-                registry.Add(key);
+                tasks.Add(TimeMachine.TaskFor(target[5..]));
+            else if (TimeMachine.RegistryKeysFor(target) is { } keys)
+                registry.AddRange(keys);
             else
                 files.Add(Path.GetFullPath(target));
         }
@@ -135,6 +135,9 @@ internal static class CheckpointCommands
         stdout.WriteLine($"After the change: 'jumpbag diff {info.Id}' shows it; 'jumpbag rollback {info.Id}' puts it back.");
         return 0;
     }
+
+    private static IReadOnlyList<string> RegistryKeys(string target) =>
+        TimeMachine.RegistryKeysFor(target) ?? throw new EngineException($"{target} isn't a registry key. Write it as HKLM\\..., HKCU\\... or HKCR\\.... Nothing was saved.");
 
     private static void Describe(CheckpointInfo info, TextWriter stdout)
     {

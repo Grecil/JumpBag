@@ -11,11 +11,19 @@ internal sealed record SavedTask(string Path, bool Enabled, string Xml);
 
 internal sealed record TaskChange(string Path, SavedTask? Old, SavedTask? New);
 
-/// <summary>The tasks saved, and the folders that couldn't be read (left out of diff and rollback both times).</summary>
+/// <summary>The tasks saved, and what couldn't be read: nothing is known about that, so diff and rollback leave it out.</summary>
 internal sealed class TaskSnapshot
 {
     public List<SavedTask> Tasks { get; set; } = [];
+
+    /// <summary>Folders, with everything below them. The root when Task Scheduler itself couldn't be read.</summary>
     public List<string> Unreadable { get; set; } = [];
+
+    /// <summary>Single tasks, in folders that could be read.</summary>
+    public List<string> UnreadableTasks { get; set; } = [];
+
+    public bool Knows(string path) =>
+        !Unreadable.Any(folder => TasksArea.Under(path, folder)) && !UnreadableTasks.Contains(path, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -28,13 +36,34 @@ internal sealed class TasksArea : ICheckpointArea
     public string Name => "tasks";
 
     private const string FileName = "tasks.json.gz";
+    private const string Root = "\\";
+
+    internal static string Normalize(string path) => Root + path.Trim().Replace('/', '\\').Trim('\\');
+
+    /// <summary>Whether a task or folder is this one, or below it.</summary>
+    internal static bool Under(string path, string folder) =>
+        folder == Root || (path + Root).StartsWith(folder.TrimEnd('\\') + Root, StringComparison.OrdinalIgnoreCase);
 
     public void Capture(CheckpointInfo info, string folder, List<string> notes)
     {
-        var tasks = Read(info.Tasks, notes, out var unreadable);
-        if (unreadable.Count > 0)
-            notes.Add($"tasks: {unreadable.Count} task folder(s) couldn't be read{(info.Elevated ? "" : " without administrator rights")} and are left out.");
-        CheckpointStore.WriteGzip(Path.Combine(folder, FileName), new TaskSnapshot { Tasks = tasks, Unreadable = unreadable });
+        var snapshot = Read(info.Tasks, notes);
+        CheckpointStore.WriteGzip(Path.Combine(folder, FileName), snapshot);
+        Describe(info, snapshot, notes);
+    }
+
+    internal static void Describe(CheckpointInfo info, TaskSnapshot snapshot, List<string> notes)
+    {
+        var unread = snapshot.Unreadable.Count(f => f != Root) + snapshot.UnreadableTasks.Count;
+        if (unread > 0)
+            notes.Add($"tasks: {unread} task(s) or task folder(s) couldn't be read{(info.Elevated ? "" : " without administrator rights")} and are left out.");
+        if (info.Kind != CheckpointKinds.Capture)
+            return;
+        foreach (var path in info.Tasks.Select(Normalize).Where(p => snapshot.Knows(p) && !snapshot.Tasks.Any(t => Under(t.Path, p))))
+        {
+            notes.Add(info.Elevated
+                ? $"tasks: {path} isn't there now. If it appears later, rollback removes it."
+                : $"tasks: {path} isn't there now, or can't be seen without administrator rights. If it appears later, a rollback with those rights leaves it alone.");
+        }
     }
 
     public List<Change> Diff(CheckpointInfo info, string folder, List<string> notes)
@@ -42,19 +71,30 @@ internal sealed class TasksArea : ICheckpointArea
         var old = CheckpointStore.ReadGzip<TaskSnapshot>(Path.Combine(folder, FileName));
         if (old is null)
             return [];
-        var now = Read(info.Tasks, notes, out var unreadableNow);
+        return Compare(info, old, Read(info.Tasks, notes), Elevation.IsElevated(), notes);
+    }
 
-        // A folder that couldn't be read then (or now) is left out: run elevated, a checkpoint taken without
-        // administrator rights would otherwise see Windows' own tasks as added since, and rollback would delete them.
-        var hidden = old.Unreadable.Concat(unreadableNow).ToList();
-        if (!info.Elevated && Elevation.IsElevated())
+    internal static List<Change> Compare(CheckpointInfo info, TaskSnapshot old, TaskSnapshot now, bool elevated, List<string> notes)
+    {
+        // Windows always has tasks: an earlier JumpBag saved a Task Scheduler it couldn't read as having none.
+        if (info.Tasks.Count == 0 && old.Tasks.Count == 0 && old.Unreadable.Count == 0)
+            old.Unreadable.Add(Root);
+        if (old.Unreadable.Contains(Root))
+            notes.Add("tasks: Task Scheduler couldn't be read when this checkpoint was taken, so tasks are left out.");
+        bool Known(SavedTask task) => old.Knows(task.Path) && now.Knows(task.Path);
+        var changes = Compare(old.Tasks.Where(Known).ToList(), now.Tasks.Where(Known).ToList());
+
+        // Task Scheduler doesn't say that it leaves out tasks this account may not see. So a task that only the reading
+        // with administrator rights has may have been there all along, or be there still.
+        var unsure = info.Elevated == elevated ? 0 : changes.RemoveAll(c => c.What == (elevated ? "added" : "removed"));
+        if (unsure > 0)
         {
-            hidden.Add(@"\Microsoft\");
-            notes.Add(@"tasks: this checkpoint was taken without administrator rights, so Windows' own tasks (\Microsoft\) are left out.");
+            notes.Add(elevated
+                ? $"tasks: {unsure} task(s) that this checkpoint doesn't have are left out. It was taken without administrator rights, so they may have been there already."
+                : $"tasks: {unsure} task(s) are left out. They can't be seen without administrator rights, so this can't tell whether they're still there.");
         }
 
-        bool Visible(SavedTask task) => !hidden.Any(f => task.Path.StartsWith(f.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase));
-        return Compare(old.Tasks.Where(Visible).ToList(), now.Where(Visible).ToList());
+        return changes;
     }
 
     internal static List<Change> Compare(List<SavedTask> old, List<SavedTask> now)
@@ -120,13 +160,27 @@ internal sealed class TasksArea : ICheckpointArea
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
+    /// <summary>
+    /// Whether a task the checkpoint doesn't have really wasn't there then. Compare leaves the others out already;
+    /// rollback asks again, because deleting a task on a wrong guess is the worst it can do.
+    /// </summary>
+    internal static bool WasNotThere(CheckpointInfo info, TaskSnapshot? old, bool elevated, string path) =>
+        old is not null && old.Knows(path) && (info.Elevated || !elevated);
+
     public void Restore(CheckpointInfo info, string folder, IReadOnlyList<Change> changes, RestoreLog log)
     {
+        var old = CheckpointStore.ReadGzip<TaskSnapshot>(Path.Combine(folder, FileName));
         foreach (var change in changes)
         {
             var task = (TaskChange)change.Key!;
             ProcessResult? result;
             string did;
+            if (task.Old is null && !WasNotThere(info, old, Elevation.IsElevated(), task.Path))
+            {
+                log.Record(change, false, "the checkpoint can't tell whether this task was there, so it wasn't deleted");
+                continue;
+            }
+
             if (task.Old is null)
             {
                 result = Schtasks(["/delete", "/tn", task.Path, "/f"]);
@@ -165,82 +219,81 @@ internal sealed class TasksArea : ICheckpointArea
     // ---- reading -------------------------------------------------------------------------------------------
 
     /// <summary>Every task, or those under the paths given. Runs on its own STA thread, as Task Scheduler's COM objects like.</summary>
-    internal static List<SavedTask> Read(IReadOnlyCollection<string> only, List<string> notes, out List<string> unreadable)
+    internal static TaskSnapshot Read(IReadOnlyCollection<string> only, List<string> notes)
     {
-        var tasks = new List<SavedTask>();
-        var skipped = new List<string>();
-        Exception? error = null;
+        var all = new TaskSnapshot();
+        string? failed = null;
         var thread = new Thread(() =>
         {
             try
             {
-                dynamic? service = Com.Create("Schedule.Service");
-                if (service is null)
-                    return;
+                dynamic service = Com.Create("Schedule.Service") ?? throw new InvalidOperationException("it isn't registered");
                 service.Connect();
-                Walk((object)service.GetFolder("\\"), tasks, skipped);
+                Walk((object)service.GetFolder(Root), all);
             }
-            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
-                error = ex;
+                failed = EngineException.Describe(ex);
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
         if (!thread.Join(TimeSpan.FromMinutes(3)))
+            failed = "it didn't answer within 3 minutes";
+
+        if (failed is not null)
         {
-            notes.Add("tasks: Task Scheduler didn't answer within 3 minutes; tasks are left out.");
-            unreadable = [];
-            return [];
+            notes.Add($"tasks: Task Scheduler couldn't be read ({failed}), so tasks are left out.");
+            return new TaskSnapshot { Unreadable = [Root] };
         }
 
-        if (error is not null)
-            notes.Add($"tasks: Task Scheduler couldn't be read ({error.Message}).");
-        unreadable = skipped;
         if (only.Count == 0)
-            return tasks;
-        only = only.Select(p => '\\' + p.Trim().TrimStart('\\')).ToList();
-        return tasks.Where(t => only.Any(p => t.Path.Equals(p, StringComparison.OrdinalIgnoreCase) || t.Path.StartsWith(p.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
+            return all;
+        var wanted = only.Select(Normalize).ToList();
+        return new TaskSnapshot
+        {
+            Tasks = all.Tasks.Where(t => wanted.Any(w => Under(t.Path, w))).ToList(),
+            Unreadable = all.Unreadable.Where(f => wanted.Any(w => Under(f, w) || Under(w, f))).ToList(),
+            UnreadableTasks = all.UnreadableTasks.Where(t => wanted.Any(w => Under(t, w))).ToList(),
+        };
     }
 
-    private static void Walk(object folderObject, List<SavedTask> tasks, List<string> unreadable)
+    /// <summary>
+    /// A task whose name can be read and nothing else is listed as such. Anything worse makes its folder unreadable, and
+    /// in the root folder the whole reading fails: then nothing is known about any task.
+    /// </summary>
+    internal static void Walk(object folderObject, TaskSnapshot snapshot)
     {
         dynamic folder = folderObject;
+        string path = folder.Path;
         try
         {
             dynamic registered = folder.GetTasks(1); // hidden ones too
             int count = registered.Count;
             for (var i = 1; i <= count; i++)
             {
+                string? name = null;
                 try
                 {
                     dynamic task = registered[i];
-                    tasks.Add(new SavedTask((string)task.Path, (bool)task.Enabled, (string)task.Xml));
+                    name = (string)task.Path;
+                    snapshot.Tasks.Add(new SavedTask(name, (bool)task.Enabled, (string)task.Xml));
                 }
-                catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+                catch (Exception) when (name is not null)
                 {
+                    snapshot.UnreadableTasks.Add(name);
                 }
             }
 
             dynamic subfolders = folder.GetFolders(0);
             int folders = subfolders.Count;
             for (var i = 1; i <= folders; i++)
-                Walk((object)subfolders[i], tasks, unreadable);
+                Walk((object)subfolders[i], snapshot);
         }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+        catch (Exception) when (path != Root)
         {
-            string path;
-            try
-            {
-                path = (string)folder.Path;
-            }
-            catch (Exception inner) when (inner is COMException or UnauthorizedAccessException)
-            {
-                path = "\\";
-            }
-
-            unreadable.Add(path);
+            snapshot.Unreadable.Add(path);
         }
     }
 }
