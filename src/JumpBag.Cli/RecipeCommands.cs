@@ -1,4 +1,5 @@
 using System.Globalization;
+using JumpBag.Core;
 using JumpBag.Core.Insight;
 using JumpBag.Engine;
 using JumpBag.Engine.Checkpoints;
@@ -60,6 +61,11 @@ internal static class RecipeCommands
             stderr.WriteLine(verb == "export" ? "Name the folder to write the recipe to: jumpbag recipe export <folder>." : $"Name one recipe: jumpbag recipe {verb} <folder | recipe.yaml | git URL>.");
             return 2;
         }
+
+        // A recipe can be someone else's: nothing in its text may hide a line or write over one. JSON escapes for itself.
+        if (!json)
+            stdout = new VisibleWriter(stdout);
+        stderr = new VisibleWriter(stderr);
 
         packs ??= ActionCommands.DefaultPacksRoot();
         var journal = new Journal(journalDir ?? Journal.DefaultDirectory);
@@ -183,7 +189,11 @@ internal static class RecipeCommands
         stdout.WriteLine($"Recipe: {recipe.Title}");
         stdout.WriteLine($"From: {origin.Describe}");
         if (!string.IsNullOrWhiteSpace(recipe.Description))
-            stdout.WriteLine(recipe.Description.Trim());
+        {
+            foreach (var line in recipe.Description.Trim().Split('\n'))
+                stdout.WriteLine(line.TrimEnd('\r'));
+        }
+
         stdout.WriteLine();
 
         for (var i = 0; i < recipe.Steps.Count; i++)

@@ -69,6 +69,50 @@ public sealed class RecipeTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("two\nlines")]
+    [InlineData("ends with one\n")]
+    [InlineData("ends with three\n\n\n")]
+    [InlineData("windows\r\nlines\r\n")]
+    [InlineData("\nstarts with one")]
+    [InlineData("blank\n   \nline")]
+    [InlineData("nothing but spaces at the end  ")]
+    [InlineData("next line\u0085, line\u2028 and paragraph\u2029 separators")]
+    [InlineData("\u001b[2K \u0000 \u007f \ufeff")]
+    [InlineData("a, b] # c: {d} & *e !f %g @h `i |j >k")]
+    [InlineData("\"double\" 'single' \\ back")]
+    public void AnyTextComesBackAsItWas(string text)
+    {
+        var recipe = new Recipe
+        {
+            Title = text,
+            Description = text,
+            Steps =
+            [
+                new RecipeStep { Exec = ["cmd", text, "last"], Check = ["cmd", text, "last"] },
+                new RecipeStep { Action = "a.b", Params = new() { ["value"] = text, [text] = "x" } },
+                new RecipeStep { Ps = text + "x\n", CheckPs = text + "x" },
+                new RecipeStep { Ps = "x" + text },
+            ],
+        };
+
+        var back = Recipe.Parse(recipe.ToYaml(), "test");
+
+        Assert.Equal(text, back.Title);
+        Assert.Equal(text, back.Description);
+        Assert.Equal(recipe.Steps[0].Exec, back.Steps[0].Exec);
+        Assert.Equal(recipe.Steps[0].Check, back.Steps[0].Check);
+        Assert.Equal(recipe.Steps[1].Params, back.Steps[1].Params);
+        Assert.Equal(recipe.Steps[2].Ps, back.Steps[2].Ps);
+        Assert.Equal(recipe.Steps[2].CheckPs, back.Steps[2].CheckPs);
+        Assert.Equal(recipe.Steps[3].Ps, back.Steps[3].Ps);
+
+        // Commented out, none of it may escape the comment.
+        foreach (var step in recipe.Steps)
+            (step.Commented, step.Note) = (true, text);
+        Assert.Empty(Recipe.Parse(recipe.ToYaml(), "test").Steps);
+    }
+
     [Fact]
     public void CommentedOutStepsAreNotSteps()
     {
@@ -311,6 +355,19 @@ public sealed class RecipeTests : IDisposable
         Assert.False(included.Recipe.Steps[0].Commented);
         Assert.Equal(["whoami.exe", "/groups"], included.Recipe.Steps[0].Exec);
         Assert.Equal("Set-Thing 1", included.Recipe.Steps[1].Ps); // exec --ps comes back as a script
+    }
+
+    [Fact]
+    public void SaysWhichFolderACommandRanIn()
+    {
+        var (catalog, _, _, _) = Setup();
+        var command = Exec("cmd", 1, ["cmd.exe", "/c", "echo one\necho two"]);
+        command.Parameters["directory"] = @"D:\work\site";
+
+        var recipe = RecipeExport.Export([command], catalog, new ExportOptions("t", IncludeCommands: true)).Recipe;
+
+        Assert.Contains(@"D:\work\site", Assert.Single(recipe.Steps).Note);
+        Assert.Equal(["cmd.exe", "/c", "echo one\necho two"], Assert.Single(Recipe.Parse(recipe.ToYaml(), "test").Steps).Exec);
     }
 
     [Fact]

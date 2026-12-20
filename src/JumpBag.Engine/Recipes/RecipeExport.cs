@@ -129,6 +129,13 @@ public static class RecipeExport
         if (CommandStep(entry, leftOut, scripts, options.Folder) is not { } step)
             return null;
 
+        // A recipe runs its commands in its own folder and can't name another one.
+        if (entry.RequestedBy != "recipe" && entry.Parameters.GetValueOrDefault("directory") is { Length: > 0 } directory)
+        {
+            var where = $"It ran in {directory}, and a recipe runs it in the recipe's folder: give files there by their full path.";
+            step.Note = step.Note is null ? where : step.Note + "\n" + where;
+        }
+
         step.From = entry;
         step.Commented = !options.IncludeCommands;
         var check = "Add check: [program, args] (or check_ps) that succeeds when it's already done; without one, apply runs it every time.";

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using JumpBag.Core;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -100,7 +101,7 @@ public sealed class Recipe
             if (step.Note is { } note)
             {
                 foreach (var line in note.Split('\n'))
-                    yaml.AppendLine($"  # {line.TrimEnd()}");
+                    yaml.AppendLine($"  # {VisibleText.Line(line.TrimEnd())}");
             }
 
             var lines = new StringBuilder();
@@ -129,7 +130,8 @@ public sealed class Recipe
                 lines.AppendLine($"  check_ps: {Scalar(checkPs, 6)}");
 
             // A commented-out step is written whole, so taking out the #s makes it a step.
-            foreach (var line in lines.ToString().TrimEnd('\n').Split('\n'))
+            var text = lines.ToString().ReplaceLineEndings("\n");
+            foreach (var line in text[..^1].Split('\n'))
                 yaml.AppendLine(step.Commented ? "  # " + line : "  " + line);
         }
 
@@ -151,14 +153,14 @@ public sealed class Recipe
     /// <summary>
     /// A string as YAML: a literal block for a script (indented by <paramref name="indent"/>), single quotes for one
     /// line, and JSON-style double quotes for what a block can't hold exactly (a leading space, a carriage return,
-    /// control characters).
+    /// control characters) and for line breaks where a block can't stand (an indent of 0: a list item, a key).
     /// </summary>
     internal static string Scalar(string value, int indent)
     {
         if (IsPlainWord(value))
             return value;
-        var plain = value.All(c => c >= ' ' || c == '\n' || c == '\t') && !value.Contains('\r', StringComparison.Ordinal);
-        if (value.Contains('\n', StringComparison.Ordinal) && plain && value.Length > 0 && value[0] is not (' ' or '\n' or '\t'))
+        var plain = value.All(c => c is '\n' or '\t' || !(char.IsControl(c) || IsOtherBreak(c)));
+        if (indent > 0 && value.Contains('\n', StringComparison.Ordinal) && plain && value[0] is not (' ' or '\n' or '\t'))
         {
             var body = value.TrimEnd('\n');
             var trailing = value.Length - body.Length;
@@ -171,8 +173,11 @@ public sealed class Recipe
 
         if (plain && !value.Contains('\n', StringComparison.Ordinal) && !value.Contains('\t', StringComparison.Ordinal))
             return "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
-        return JsonSerializer.Serialize(value, Quoting);
+        return string.Concat(JsonSerializer.Serialize(value, Quoting).Select(c => char.IsControl(c) || IsOtherBreak(c) ? $"\\u{(int)c:x4}" : c.ToString()));
     }
+
+    /// <summary>What YAML reads as a line break or a file's start besides \r and \n, and drops or moves.</summary>
+    private static bool IsOtherBreak(char c) => c is '\u0085' or '\u2028' or '\u2029' or '\uFEFF';
 
     /// <summary>Reads the recipe in a folder (its recipe.yaml) or a recipe file.</summary>
     public static (Recipe Recipe, string Folder) Load(string path)
