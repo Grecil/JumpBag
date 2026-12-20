@@ -115,7 +115,7 @@ internal sealed partial class RegistryArea
     private static bool IsCloudAddressList(string key, string name, RegValue before, RegValue after) =>
         name.Equals("SpyNetReportingLocation", StringComparison.OrdinalIgnoreCase)
         && key.Equals(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", StringComparison.OrdinalIgnoreCase)
-        && CloudAddresses().IsMatch(before.Data) && CloudAddresses().IsMatch(after.Data);
+        && before.Kind == after.Kind && CloudAddresses().IsMatch(before.Data) && CloudAddresses().IsMatch(after.Data);
 
     /// <summary>
     /// Firewall rules that an app deleted and made again as it updated: the same rule under a new id. Defender does it
@@ -173,7 +173,7 @@ internal sealed partial class RegistryArea
     [GeneratedRegex(@"(([a-z]:\\ProgramData|%ProgramData%|\\Device\\HarddiskVolume[0-9]+\\ProgramData)\\Microsoft\\Windows Defender\\Platform\\[0-9]+(\.[0-9]+){3}-[0-9]+|([a-z]:\\Program Files|%ProgramFiles%)\\Windows Defender)(?=\\|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DefenderFolder();
 
-    [GeneratedRegex(@"^([A-Z]+:https://([a-z0-9-]+\.)+microsoft\.com/[^\0]*(\0|$))+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^([A-Z]+:https://([a-z0-9-]+\.)+microsoft\.com/[^\0\s;|]*(\0|$))+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CloudAddresses();
 
     /// <summary>
@@ -181,6 +181,6 @@ internal sealed partial class RegistryArea
     /// driver package's folder. Not a version of two numbers (Python's 3.11 and 3.12 are there side by side, and one of
     /// them was chosen), and not the address of another computer.
     /// </summary>
-    [GeneratedRegex(@"(?<=\\)(?<!(^|[""' ,=])\\\\)(app-|v)?[0-9]+(\.[0-9]+){2,4}(-[0-9]+)?(?=\\)|(?<=\\)[0-9a-f]{10}(?=\\)|(?<=\\FileRepository\\[^\\]+_)[0-9a-f]{16}(?=\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<=\\)(?<!(^|[""' ,=;:(\t])\\\\)(app-|v)?[0-9]+(\.[0-9]+){2,4}(-[0-9]+)?(?=\\)|(?<=\\)[0-9a-f]{10}(?=\\)|(?<=\\FileRepository\\[^\\]+_)[0-9a-f]{16}(?=\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VersionFolder();
 }

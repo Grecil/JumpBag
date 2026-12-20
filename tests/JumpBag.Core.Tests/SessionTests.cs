@@ -230,6 +230,7 @@ public sealed class SessionTests : IDisposable
         var agent = new ProcessIdentity(22684, DateTime.UtcNow, "claude");
 
         Assert.Contains("script.sh", SessionBroker.WhyNotYours(agent, new(12460, DateTime.UtcNow, "bash")), StringComparison.Ordinal);
+        Assert.Contains("script.sh", SessionBroker.WhyNotYours(agent, new(12460, DateTime.UtcNow, "BASH")), StringComparison.Ordinal);
         Assert.DoesNotContain("script", SessionBroker.WhyNotYours(agent, new(1, DateTime.UtcNow, "notepad")), StringComparison.Ordinal);
         Assert.DoesNotContain("script", SessionBroker.WhyNotYours(agent, null), StringComparison.Ordinal);
     }

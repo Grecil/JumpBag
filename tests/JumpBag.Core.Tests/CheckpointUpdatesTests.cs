@@ -35,7 +35,7 @@ public class CheckpointUpdatesTests
     private static List<Change> Compare(RegistrySnapshot old, RegistrySnapshot now, params string[] missing) =>
         RegistryArea.Compare(old, now, new CheckpointInfo(), Files(missing));
 
-    private static List<Change> CompareOnBuild(string then, string current, RegistrySnapshot old, RegistrySnapshot now) =>
+    private static List<Change> CompareOnBuild(string then, string? current, RegistrySnapshot old, RegistrySnapshot now) =>
         RegistryArea.Compare(old, now, new CheckpointInfo { WindowsBuild = then }, Files(), current);
 
     private static List<Change> Compare(string key, string name, RegValue old, RegValue now, params string[] missing) =>
@@ -210,6 +210,7 @@ public class CheckpointUpdatesTests
 
         // On the same build Windows didn't do it.
         Assert.Equal(3, CompareOnBuild("26300.10075", "26300.10075", old, now).Count);
+        Assert.Equal(3, CompareOnBuild("26300.10075", null, old, now).Count); // nothing says that it changed
     }
 
     [Fact]
@@ -263,6 +264,7 @@ public class CheckpointUpdatesTests
     [InlineData(@"C:\Python\3.11\python.exe", @"C:\Python\3.12\python.exe")] // two versions side by side: someone's choice
     [InlineData(@"\\10.0.0.1\tools\svc.exe", @"\\192.168.1.5\tools\svc.exe")] // another computer, not another version
     [InlineData(@"""\\10.0.0.1\tools\svc.exe""", @"""\\192.168.1.5\tools\svc.exe""")]
+    [InlineData(@"C:\dir;\\10.0.0.1\tools\svc.exe", @"C:\dir;\\192.168.1.5\tools\svc.exe")]
     public void AChoiceThatLooksLikeAVersionIsPutBack(string old, string now) =>
         Assert.Null(Assert.Single(Compare(@"HKCU\Software\Classes\Contoso\DefaultIcon", "", Str(old), Str(now))).CantPutBack);
 
@@ -340,6 +342,7 @@ public class CheckpointUpdatesTests
     [InlineData("SOAP:https://wdcp.microsoft.com/WdCpSrvc.asmx\0REST:https://wdcpalt.microsoft.com/wdcp.svc/submitReport", 0)]
     [InlineData("0", 1)] // turned off by a script
     [InlineData("SOAP:https://wdcp.microsoft.com.example.org/WdCpSrvc.asmx", 1)]
+    [InlineData("SOAP:https://wdcp.microsoft.com/a;https://example.org/b", 1)]
     public void DefendersOwnListOfCloudAddressesIsNotAChange(string now, int changes) =>
         Assert.Equal(changes, Compare(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet", "SpyNetReportingLocation",
             new RegValue("MultiString", "SOAP:https://wdcp.microsoft.com/WdCpSrvc.asmx\0BOND:https://wdcp.microsoft.com/wdcp.svc/bond/submitreport"), new RegValue("MultiString", now)).Count);
@@ -405,6 +408,25 @@ public class CheckpointUpdatesTests
     public void ATaskPointedAtSomethingElseIsPutBackWhateverItsVersion(string was, string isNow) =>
         Assert.Null(Assert.Single(CompareTasks([new(@"\Vendor\Daily", true, Xml(was, "1.0"))], [new(@"\Vendor\Daily", true, Xml(isNow, "1.1"))])).CantPutBack);
 
+    /// <summary>A task can call a COM class instead of a program. Another class is another action, not another version.</summary>
+    [Fact]
+    public void ATaskThatCallsAnotherClassIsPutBack()
+    {
+        static string Handler(string version, string id) => $"<Task><RegistrationInfo><Version>{version}</Version></RegistrationInfo><Actions><ComHandler><ClassId>{id}</ClassId></ComHandler></Actions></Task>";
+
+        Assert.Null(Assert.Single(CompareTasks([new(@"\Vendor\A", true, Handler("1.0", Gone))], [new(@"\Vendor\A", true, Handler("2.0", New))])).CantPutBack);
+        Assert.Equal(2, CompareTasks([new(@"\Vendor\Tool 1.0.0", true, Handler("1", Gone))], [new(@"\Vendor\Tool 2.0.0", true, Handler("1", New))]).Count);
+        Assert.NotNull(Assert.Single(CompareTasks([new(@"\Vendor\A", true, Handler("1.0", Kept))], [new(@"\Vendor\A", true, Handler("2.0", Kept))])).CantPutBack);
+    }
+
+    [Fact]
+    public void AProgramOnADriveThatIsntThereNowIsNotGone()
+    {
+        var free = Enumerable.Range('D', 'Z' - 'D' + 1).Select(c => (char)c).First(c => !Directory.Exists($@"{c}:\"));
+        Assert.Null(Assert.Single(TasksArea.Compare([new(@"\Vendor\A", true, Xml($@"{free}:\Tools\sync.exe"))], [])).CantPutBack);
+        Assert.Contains(@"C:\Not there\run.cmd", Assert.Single(TasksArea.Compare([new(@"\Vendor\A", true, Xml(@"C:\Not there\run.cmd"))], [])).CantPutBack);
+    }
+
     [Fact]
     public void ATaskWhoseCommandHoldsItsArgumentsIsThere() =>
         Assert.Null(Assert.Single(TasksArea.Compare([new(@"\Vendor\A", true, Xml(@"C:\App\foo.exe --flag"))], [], path => path == @"C:\App\foo.exe")).CantPutBack);
@@ -440,6 +462,12 @@ public class CheckpointUpdatesTests
 
         Assert.Equal(@"\Other160.0.8193.0", Assert.Single(changes).Item);
     }
+
+    [Fact]
+    public void OneReplacedTaskExplainsOnlyOneNewOne() =>
+        Assert.Equal(@"\Vendor\App2.0.1", Assert.Single(CompareTasks(
+            [new(@"\Vendor\App1.0.0", true, Xml(@"C:\Vendor\app.exe"))],
+            [new(@"\Vendor\App2.0.0", true, Xml(@"C:\Vendor\app.exe")), new(@"\Vendor\App2.0.1", true, Xml(@"C:\Vendor\app.exe"))])).Item);
 
     [Theory]
     [InlineData(true, @"C:\Temp\miner.exe")] // another program under a name that looks like the next version

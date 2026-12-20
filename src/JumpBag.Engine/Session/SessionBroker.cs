@@ -223,8 +223,8 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
     internal static string WhyNotYours(ProcessIdentity agent, ProcessIdentity? lostAt)
     {
         // Git Bash replaces the process that runs a script file, so the script's parent is gone while it runs.
-        var script = lostAt?.Name is "bash" or "sh"
-            ? " This command comes from a script file that Git Bash runs, and that hides who started it. Run jumpbag outside the script, or load the script into your shell ('. script.sh')."
+        var script = lostAt?.Name.ToLowerInvariant() is "bash" or "sh"
+            ? " This command seems to come from a script file that Git Bash runs, and that hides who started it. Run jumpbag outside the script, or load the script into your shell ('. script.sh')."
             : "";
         return $"This session belongs to {agent.Name} (process {agent.Id}) and takes commands only from it and its children.{script} Nothing was run.";
     }

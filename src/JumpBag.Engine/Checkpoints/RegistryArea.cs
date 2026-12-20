@@ -415,7 +415,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
     internal static List<Change> Compare(RegistrySnapshot old, RegistrySnapshot now, CheckpointInfo info, RegistryEnvironment? env = null, string? windowsBuild = null)
     {
         env ??= RegistryEnvironment.Default;
-        var sameBuild = info.WindowsBuild is not null && info.WindowsBuild == windowsBuild;
+        var sameBuild = info.WindowsBuild is { } then && (windowsBuild is null || then == windowsBuild);
         var unreadable = old.Unreadable.Concat(now.Unreadable).ToList();
         bool Hidden(string key) => unreadable.Any(u => Under(key, u));
         var unreadableValues = old.UnreadableValues.Concat(now.UnreadableValues)

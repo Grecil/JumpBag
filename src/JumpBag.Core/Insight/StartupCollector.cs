@@ -149,7 +149,7 @@ public static class StartupCollector
     }
 
     /// <summary>True when found, false when Windows says it isn't there, null when it can't tell (access denied, a drive or network path that isn't there now).</summary>
-    private static bool? Exists(string path)
+    internal static bool? Exists(string path)
     {
         try
         {

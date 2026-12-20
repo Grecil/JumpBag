@@ -101,7 +101,7 @@ internal sealed partial class TasksArea : ICheckpointArea
     /// <param name="newBuild">Windows was updated in between: that adds tasks of its own.</param>
     internal static List<Change> Compare(List<SavedTask> old, List<SavedTask> now, Func<string, bool>? fileExists = null, bool newBuild = false)
     {
-        fileExists ??= File.Exists;
+        fileExists ??= path => StartupCollector.Exists(path) != false; // a drive that isn't there now says nothing
         old = old.Where(t => !IsNoise(t.Path)).ToList();
         now = now.Where(t => !IsNoise(t.Path)).ToList();
         var before = old.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
@@ -137,14 +137,12 @@ internal sealed partial class TasksArea : ICheckpointArea
     }
 
     /// <summary>The first program a task runs that is named by its full path and isn't there. Null when there's none.</summary>
-    private static string? ProgramGone(SavedTask task, Func<string, bool> fileExists) => Commands(task)
-        .Select(StartupCollector.Readings)
-        .FirstOrDefault(readings => readings.Count > 0 && readings.TrueForAll(path => DrivePath().IsMatch(path) && !fileExists(path)))?[^1];
+    private static string? ProgramGone(SavedTask task, Func<string, bool> fileExists) => Command().Matches(task.Xml)
+        .Select(m => Environment.ExpandEnvironmentVariables(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)).Trim().Trim('"'))
+        .FirstOrDefault(command => StartupCollector.Readings(command) is { Count: > 0 } readings && readings.TrueForAll(path => DrivePath().IsMatch(path) && !fileExists(path)));
 
-    private static IEnumerable<string> Commands(SavedTask task) => Command().Matches(task.Xml).Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim());
-
-    /// <summary>What a task runs, whatever version of it.</summary>
-    private static string Runs(SavedTask task) => VersionOrId().Replace(string.Join('\n', CommandOrArguments().Matches(task.Xml).Select(m => m.Value)), "*");
+    /// <summary>What a task does, whatever version of its program does it.</summary>
+    private static string Does(SavedTask task) => VersionInName().Replace(Actions().Match(task.Xml).Value, "*");
 
     /// <summary>Why the old definition stays away: the task's program updated itself since, and changed the task to match.</summary>
     private static string? UpdatedSince(SavedTask old, SavedTask now, Func<string, bool> fileExists)
@@ -152,7 +150,7 @@ internal sealed partial class TasksArea : ICheckpointArea
         if (ProgramGone(old, fileExists) is { } gone && ProgramGone(now, fileExists) is null)
             return $"the old definition runs {gone}, which is gone. Rollback leaves the new one";
         static string? Version(SavedTask task) => RegisteredVersion().Match(task.Xml) is { Success: true } match ? match.Groups[1].Value : null;
-        return Version(old) is { } then && Version(now) is { } current && then != current && Runs(old).Equals(Runs(now), StringComparison.OrdinalIgnoreCase)
+        return Version(old) is { } then && Version(now) is { } current && then != current && Does(old).Equals(Does(now), StringComparison.OrdinalIgnoreCase)
             ? $"its program updated the task since the checkpoint (version {then}, now {current}). Rollback leaves the new one"
             : null;
     }
@@ -163,18 +161,27 @@ internal sealed partial class TasksArea : ICheckpointArea
     /// </summary>
     private static HashSet<string> NamedForTheirVersion(IEnumerable<SavedTask> removed, IEnumerable<SavedTask> added)
     {
-        static string Bare(SavedTask task) => $"{VersionOrId().Replace(task.Path, "*")}\n{task.Enabled}\n{Runs(task)}";
-        var next = added.ToLookup(Bare, t => t.Path, StringComparer.OrdinalIgnoreCase);
-        return removed.Where(t => VersionInName().IsMatch(t.Path) && next.Contains(Bare(t)))
-            .SelectMany(t => next[Bare(t)].Append(t.Path))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static string Bare(SavedTask task) => $"{VersionOrId().Replace(task.Path, "*")}\n{task.Enabled}\n{Does(task)}";
+        var next = added.OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase).GroupBy(Bare, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => new Queue<string>(g.Select(t => t.Path)), StringComparer.OrdinalIgnoreCase);
+        var paired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var task in removed.Where(t => VersionInName().IsMatch(t.Path)))
+        {
+            if (next.TryGetValue(Bare(task), out var again) && again.TryDequeue(out var path))
+            {
+                paired.Add(task.Path);
+                paired.Add(path);
+            }
+        }
+
+        return paired;
     }
 
     [GeneratedRegex(@"<Command>([^<]+)</Command>", RegexOptions.CultureInvariant)]
     private static partial Regex Command();
 
-    [GeneratedRegex(@"<(Command|Arguments)>[^<]*</\1>", RegexOptions.CultureInvariant)]
-    private static partial Regex CommandOrArguments();
+    [GeneratedRegex(@"<Actions\b.*</Actions>", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex Actions();
 
     [GeneratedRegex(@"<RegistrationInfo>(?:(?!</RegistrationInfo>).)*<Version>([^<]+)</Version>", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex RegisteredVersion();
