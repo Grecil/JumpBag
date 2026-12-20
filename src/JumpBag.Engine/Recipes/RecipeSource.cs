@@ -28,25 +28,21 @@ public static partial class RecipeSource
     public static bool IsGit(string source) =>
         !Directory.Exists(source) && !File.Exists(source) && (GitPrefix().IsMatch(source) || source.EndsWith(".git", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The folder a git URL is cloned into: its host and path, made safe for a folder name.</summary>
+    /// <summary>
+    /// The folder a git URL is cloned into: its host and path, made safe for a folder name, and a hash of the URL, so two
+    /// repositories never share one. A long URL keeps its end (the owner and repository), so the clone's own paths stay
+    /// inside Windows' path limit.
+    /// </summary>
     public static string CloneFolder(string url)
     {
-        var trimmed = GitPrefix().Replace(url.Trim(), "");
-        if (trimmed.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-            trimmed = trimmed[..^4];
-        var name = Regex.Replace(trimmed.Replace(':', '/'), @"[^A-Za-z0-9._-]+", "_", RegexOptions.CultureInvariant).Trim('_', '.');
-        if (name.Length == 0)
-            name = "recipe";
-
-        // A long URL keeps its end (the owner and repository), so the clone's own paths stay inside Windows' path limit.
-        // Then, and when "_" in the name could stand for something else than a "/", a hash of the URL keeps two
-        // repositories from sharing a folder.
-        if (name.Length > 48 || Regex.IsMatch(trimmed, @"[^A-Za-z0-9.:/-]|:[0-9]", RegexOptions.CultureInvariant))
-        {
-            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(trimmed)))[..8];
-            name = (name.Length > 40 ? name[^40..].TrimStart('_', '.', '-') : name) + "-" + hash;
-        }
-
+        var source = url.Trim();
+        if (source.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+            source = source[..^4];
+        var name = Regex.Replace(GitPrefix().Replace(source, "").Replace(':', '/'), @"[^A-Za-z0-9._-]+", "_", RegexOptions.CultureInvariant).Trim('_', '.');
+        if (name.Length > 40)
+            name = name[^40..].TrimStart('_', '.', '-');
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)))[..8];
+        name = name.Length == 0 ? $"recipe-{hash}" : $"{name}-{hash}";
         return Path.Combine(CacheDirectory, name);
     }
 

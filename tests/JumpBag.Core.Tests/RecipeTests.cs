@@ -162,7 +162,7 @@ public sealed class RecipeTests : IDisposable
     [Fact]
     public void ClonesIntoAShortFolderNamedForTheRepository()
     {
-        Assert.EndsWith(@"github.com_someone_dotfiles", RecipeSource.CloneFolder("https://github.com/someone/dotfiles.git"));
+        Assert.Contains(@"\github.com_someone_dotfiles-", RecipeSource.CloneFolder("https://github.com/someone/dotfiles.git"), StringComparison.Ordinal);
         Assert.Equal(RecipeSource.CloneFolder("git@github.com:someone/dotfiles.git"), RecipeSource.CloneFolder("git@github.com:someone/dotfiles"));
 
         var longUrl = "https://example.com/" + string.Join('/', Enumerable.Repeat("a-rather-long-segment", 8)) + "/recipe";
@@ -176,6 +176,11 @@ public sealed class RecipeTests : IDisposable
     [InlineData("https://git.example.com/a_b/c", "https://git.example.com/a/b_c")]
     [InlineData("https://git.example.com:8080/a/b", "https://git.example.com/8080/a/b")]
     [InlineData("https://git.example.com/a~b", "https://git.example.com/a+b")]
+    [InlineData("https://git.example.com/a:b/c", "https://git.example.com/a/b/c")]
+    [InlineData("https://git.example.com/a/b.", "https://git.example.com/a/b")]
+    [InlineData("https://git.example.com/Org/Repo", "https://git.example.com/org/repo")]
+    [InlineData("https://git.example.com/a/b", "http://git.example.com/a/b")]
+    [InlineData("file:///C:/foo/bar", "https://C/foo/bar")]
     public void TwoRepositoriesNeverShareAFolder(string one, string other) =>
         Assert.NotEqual(RecipeSource.CloneFolder(one), RecipeSource.CloneFolder(other), StringComparer.OrdinalIgnoreCase);
 
