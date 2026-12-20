@@ -112,7 +112,7 @@ public static class BootCollector
         }
         catch (UnauthorizedAccessException)
         {
-            notes.Add("Boot timing and the list of what slowed each boot need administrator rights: 'jumpbag exec -- jumpbag snapshot --only boot' in a session, or an elevated terminal, includes them.");
+            notes.Add("Boot timing and the list of what slowed each boot need administrator rights: start a session ('jumpbag session start', one UAC prompt) and run 'jumpbag snapshot --only boot', or use an elevated terminal.");
         }
         catch (EventLogException ex)
         {

@@ -110,6 +110,9 @@ public sealed class CheckupTests
     [InlineData("Disk reliability counters (temperature, wear, errors): not available on this PC.", true)]
     [InlineData("Scheduled tasks couldn't all be read; some that wake the PC may be missing.", true)]
     [InlineData("Couldn't list local accounts (powershell.exe didn't start).", true)]
+    [InlineData("powercfg.exe didn't finish within 20 seconds and was stopped.", true)]
+    [InlineData("Windows didn't report which sleep states this PC supports.", true)]
+    [InlineData("Disk reliability counters (temperature, wear, errors): not reported by this drive or its driver.", true)]
     [InlineData("Scheduled tasks under \\Microsoft\\Windows\\ are Windows' own and are not listed.", false)]
     public void ACheckThatCouldntLookIsNotShownAsHealthy(string note, bool shown)
     {

@@ -210,7 +210,7 @@ public static class Elevation
         return identity.Claims.Any(claim => claim.Value == AdministratorsSid);
     }
 
-    public const string AdminHint = "Some details need administrator rights: the same 'jumpbag' command run with 'jumpbag exec' in a session, or from an elevated terminal, includes them.";
+    public const string AdminHint = "Some details need administrator rights: start a session ('jumpbag session start', one UAC prompt) and run this again, or use an elevated terminal.";
 
     /// <summary>How to get administrator rights for a change.</summary>
     public const string HowTo = "Start a session first ('jumpbag session start', one UAC prompt), or use an elevated terminal.";

@@ -338,7 +338,7 @@ public static partial class Checkup
         return Warning;
     }
 
-    [GeneratedRegex(@"administrator|admin\)|(couldn't|could not|can't) (all )?be (read|searched|listed)|couldn't (read|run|list)|(isn't|not) available", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"administrator|admin\)|(couldn't|could not|can't) (all )?be (read|searched|listed)|couldn't (read|run|list)|didn't (finish|report)|(isn't|not) (available|reported)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UncheckedWords();
 
     /// <summary>Wording that means something is broken now, not that it could be.</summary>
