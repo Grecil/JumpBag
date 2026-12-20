@@ -41,6 +41,20 @@ Describe 'Refusals' {
         Mock Get-Distro { @{ name = 'Ubuntu'; basePath = (Join-Path $TestDrive 'gone'); disk = (Join-Path $TestDrive 'gone\ext4.vhdx'); wsl2 = $true } }
         CanForget -Name 'Ubuntu' | Should -BeTrue
     }
+
+    It 'refuses to forget a distro whose drive is unplugged or locked' {
+        Mock Get-Distro { @{ name = 'Ubuntu'; basePath = 'E:\WSL\Ubuntu'; disk = 'E:\WSL\Ubuntu\ext4.vhdx'; wsl2 = $true } }
+        Mock Test-DriveReady { $false }
+        { CanForget -Name 'Ubuntu' } | Should -Throw "*drive*isn't*"
+    }
+
+    It 'refuses to forget a distro when checking the disk throws an access or I/O error' {
+        $base = Join-Path $TestDrive 'locked'
+        Mock Get-Distro { @{ name = 'Ubuntu'; basePath = $base; disk = (Join-Path $base 'ext4.vhdx'); wsl2 = $true } }
+        Mock Test-DriveReady { $true }
+        Mock Get-Item { throw [System.UnauthorizedAccessException]::new('Access denied') }
+        { CanForget -Name 'Ubuntu' } | Should -Throw "*couldn't be checked*"
+    }
 }
 
 Describe 'Moving a distro' {

@@ -177,16 +177,43 @@ function MoveBack {
 
 # ----- forget a distro whose disk is gone -----
 
+function Test-DriveReady {
+    param([string] $Path)
+
+    $root = [IO.Path]::GetPathRoot($Path)
+    if (-not $root) { return $false }
+    if ($root -match '^[A-Za-z]:\\$') {
+        try { return ([IO.DriveInfo]::new($root)).IsReady }
+        catch { return $false }
+    }
+    return (Test-Path -LiteralPath $root)
+}
+
 function CanForget {
     param([string] $Name)
     $distro = Get-Distro -Name $Name
     if (-not $distro) { throw "No WSL distro is named '$Name'." }
     if (-not $distro.wsl2) { throw "$Name is a WSL 1 distro; this only removes WSL 2 distros whose disk is gone." }
-    if (Test-Path -LiteralPath $distro.disk) {
+    if (-not (Test-DriveReady -Path $distro.disk)) {
+        $root = [IO.Path]::GetPathRoot($distro.disk)
+        throw "The drive for $Name ($root) isn't ready (it may be unplugged, locked, or offline), so $Name's disk ($($distro.disk)) wasn't checked. Connect or unlock it first."
+    }
+    $diskExists = $false
+    try {
+        $null = Get-Item -LiteralPath $distro.disk -Force -ErrorAction Stop
+        $diskExists = $true
+    }
+    catch [Management.Automation.ItemNotFoundException] {
+        $diskExists = $false
+    }
+    catch {
+        throw "$Name's disk ($($distro.disk)) couldn't be checked ($($_.Exception.Message)). It may be locked or disconnected."
+    }
+    if ($diskExists) {
         throw "$Name's disk is still at $($distro.disk), and unregistering would delete the distro and everything in it. This action only removes distros whose disk is already gone."
     }
     if (Test-Path -LiteralPath $distro.basePath) {
-        $left = @(Get-ChildItem -LiteralPath $distro.basePath -Force -ErrorAction SilentlyContinue)
+        $left = @(Get-ChildItem -LiteralPath $distro.basePath -Force -ErrorAction Stop)
         if ($left.Count -gt 0) {
             throw "$($distro.basePath) still holds $($left.Count) item(s), and wsl --unregister deletes that folder. Move them somewhere else first."
         }
