@@ -29,7 +29,7 @@
 
 ## What rollback does
 
-Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\JumpBag\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. When `fallbackIfRemoved` is newer than the installed driver (`newerInStore` is set), a rollback would move forward, so the action refuses. The paragraph above says how to switch to the newer one. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
+Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\JumpBag\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. When `fallbackIfRemoved` is newer than the installed driver, a rollback would move forward, so the action refuses. If `newerInStore` is set, the paragraph above says how to switch to the newer one. If it isn't, Windows ranks the newer one lower and never switches to it by itself. Then "Browse my computer, Let me pick" is the only way. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
 
 ## Without the model: `jumpbag drivers fix`
 

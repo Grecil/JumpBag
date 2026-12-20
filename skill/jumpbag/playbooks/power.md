@@ -43,6 +43,6 @@
 
 ## Power plans
 
-- Plans are listed by GUID: `powercfg /list`. `power.plan.set` switches, and undo goes back to the old plan.
+- `power.plan.set` switches to Balanced, High performance or Power saver, and undo goes back to the old plan. For any other plan, `powercfg /list` shows its GUID and `powercfg /setactive <GUID>` switches. Note the old GUID first.
 - Many modern laptops expose only "Balanced", with Best performance and Best power efficiency modes in Settings (Power mode). Don't recreate hidden plans unless the user asks.
 - On desktops, "High performance" is mostly about keeping the CPU at high clocks; it doesn't speed up most work and uses more power.

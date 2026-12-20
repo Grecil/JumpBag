@@ -60,7 +60,7 @@ When a tweak needs several values (for example, all three mouse values), run one
 | The value changed but nothing happened | Not reloaded yet | Check [when it applies](structure.md#when-a-change-takes-effect): Explorer restart, sign-out or reboot |
 | Nothing happens, even after a reboot | Wrong type (String versus DWord) | Read an existing value of that name, or the map; undo and write the right type |
 | A setting reverts by itself | Group Policy or MDM, or the app rewrites it on exit | `gpresult /r` (read-only); close the app before editing |
-| "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings, or `registry.key-ownership.take` for a TrustedInstaller key; UCPD-protected keys can't be written while the driver runs |
+| "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings, or `registry.key-ownership.take` for an HKLM key that TrustedInstaller owns; UCPD-protected keys can't be written while the driver runs |
 | A 32-bit app ignores an HKLM setting | 32-bit registry view | The app reads `HKLM\SOFTWARE\WOW6432Node\...` |
 | `jumpbag plan` shows `HAZARD:` | The key is on the hazard list | Tell the user what can go wrong and the way back; run with `--yes` once they agree |
 | The edit broke something | – | `jumpbag journal`, then `jumpbag undo <entry-id>`, then apply it again (Explorer restart, sign-out or reboot) |
