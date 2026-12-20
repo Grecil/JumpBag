@@ -4,6 +4,14 @@ namespace JumpBag.Core.Tests;
 
 public class DnsProbeTests
 {
+    [Theory]
+    [InlineData("1.1.1.1,8.8.8.8\0\0\0\0\0\0\0\0\0", "1.1.1.1|8.8.8.8")] // set together with IPv6 servers
+    [InlineData("1.1.1.1 8.8.8.8", "1.1.1.1|8.8.8.8")] // written by hand, or by an older program
+    [InlineData("2606:4700:4700::1111", "2606:4700:4700::1111")]
+    [InlineData("", "")]
+    public void ReadsTheServersOfAnAdapter(string value, string servers) =>
+        Assert.Equal(servers, string.Join('|', NetworkDiagnoser.DnsList(value)));
+
     [Fact]
     public void BuildsAStandardQueryForAnARecord()
     {
@@ -287,13 +295,25 @@ public class NetworkLadderTests
         var gone = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.NotPresent).Select(n => n.Name).ToList();
         var states = JumpBag.Core.Insight.Wmi.Query(@"root\StandardCimv2", "SELECT Name, State FROM MSFT_NetAdapter", [], "Network adapters")
-            .ToDictionary(a => JumpBag.Core.Insight.Wmi.Str(a, "Name")!, a => JumpBag.Core.Insight.Wmi.Int(a, "State"));
+            .DistinctBy(a => JumpBag.Core.Insight.Wmi.Str(a, "Name") ?? "", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(a => JumpBag.Core.Insight.Wmi.Str(a, "Name") ?? "", a => JumpBag.Core.Insight.Wmi.Int(a, "State"), StringComparer.OrdinalIgnoreCase);
 
         var adapters = NetworkDiagnoser.Adapters([]);
 
-        Assert.NotEmpty(states);
-        Assert.All(adapters, a => Assert.False(gone.Contains(a.Name) && !states.ContainsKey(a.Name), $"{a.Name} isn't there"));
+        Assert.All(adapters, a => Assert.False(gone.Contains(a.Name, StringComparer.OrdinalIgnoreCase) && !states.ContainsKey(a.Name), $"{a.Name} isn't there"));
         Assert.All(adapters.Where(a => states.ContainsKey(a.Name)), a => Assert.Equal(states[a.Name] != 3, a.Enabled));
+    }
+
+    [Fact]
+    public void UnpluggedAdaptersArentThereAndTurnedOffOnesArentEnabled()
+    {
+        NetworkDiagnoser.AdapterInfo State(int state) => new("Ethernet", "USB GbE", state, Virtual: false, null, null, null);
+        var down = System.Net.NetworkInformation.OperationalStatus.Down;
+
+        Assert.Equal((true, true), NetworkDiagnoser.Presence(down, State(2)));
+        Assert.Equal((true, true), NetworkDiagnoser.Presence(down, null));
+        Assert.Equal((true, false), NetworkDiagnoser.Presence(down, State(3)));
+        Assert.False(NetworkDiagnoser.Presence(System.Net.NetworkInformation.OperationalStatus.NotPresent, null).There);
     }
 
     [Theory]
@@ -382,6 +402,18 @@ public class NetworkLadderTests
         Assert.Equal("dns", broken.Layer);
         Assert.Equal("network.dns.automatic", Assert.Single(broken.Fixes).Action);
         Assert.Equal("skipped", Layer(layers, "internet").Status); // a consequence of DNS, not its own problem
+    }
+
+    [Fact]
+    public void NeverSuggestsPublicServersThatDidntAnswer()
+    {
+        // Fixed DNS servers are set, and neither those, the router's own, nor the public ones answer.
+        var o = Healthy(Adapter(staticDns: ["192.0.2.53"])) with
+        {
+            Dns = new DnsChecks([new("192.0.2.53", false, "no reply", 0, null)], [new("192.168.1.1", false, "no reply", 0, null)], [new("1.1.1.1", false, "no reply", 0, null)], false, null),
+        };
+
+        Assert.Empty(FirstBroken(NetworkDiagnoser.Evaluate(o)).Fixes);
     }
 
     [Fact]

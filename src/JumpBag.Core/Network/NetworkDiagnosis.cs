@@ -434,8 +434,7 @@ public static partial class NetworkDiagnoser
             {
                 var publicWorks = o.Dns.Public.Any(a => a.Works);
                 dns.Fail($"The DNS server(s) in use don't work: {failures}. {(publicWorks ? "Public DNS servers do, so" : "Public DNS servers don't answer either, so this network or a firewall may block DNS (port 53), and")} names can't be looked up although the internet is reachable.");
-                if (publicWorks || primary.StaticDnsServers.Count > 0)
-                    DnsFix(dns, primary, o.Dns);
+                DnsFix(dns, primary, o.Dns);
             }
         }
         else
@@ -620,7 +619,7 @@ public static partial class NetworkDiagnoser
         {
             AdapterFix(dns, primary, "network.dns.automatic", "Fixed DNS servers are set on this adapter. Go back to the ones the router hands out. Undo restores the fixed ones.");
         }
-        else
+        else if (checks.Public.Count == 0 || checks.Public.Any(a => a.Works))
         {
             AdapterFix(dns, primary, "network.dns.servers.set", "Use public DNS servers (Cloudflare 1.1.1.1 and Google 8.8.8.8; Quad9 9.9.9.9 is another choice). Undo restores the current setting.",
                 ("servers", "1.1.1.1,8.8.8.8"));
@@ -683,10 +682,11 @@ public static partial class NetworkDiagnoser
                 continue;
             if (nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel && !VpnPattern().IsMatch(nic.Description))
                 continue; // Teredo, 6to4 and ISATAP plumbing
-            if (nic.OperationalStatus == OperationalStatus.NotPresent)
-                continue; // an adapter that was unplugged or removed, which Windows still remembers
 
             wmi.TryGetValue(nic.Name, out var info);
+            var (there, enabled) = Presence(nic.OperationalStatus, info);
+            if (!there)
+                continue;
             var properties = nic.GetIPProperties();
             var ipv4 = properties.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork).Select(a => a.Address.ToString()).ToList();
             var v4Properties = TryGet(properties.GetIPv4Properties);
@@ -696,7 +696,7 @@ public static partial class NetworkDiagnoser
                 nic.Name,
                 nic.Description,
                 Kind(nic.NetworkInterfaceType, nic.Description, info?.Virtual == true),
-                Enabled: info?.State != DisabledState,
+                Enabled: enabled,
                 Connected: nic.OperationalStatus == OperationalStatus.Up,
                 LinkSpeedMbps: nic.OperationalStatus == OperationalStatus.Up && nic.Speed > 0 ? nic.Speed / 1_000_000 : null,
                 DhcpEnabled: v4Properties?.IsDhcpEnabled,
@@ -729,6 +729,10 @@ public static partial class NetworkDiagnoser
     internal sealed record AdapterInfo(string Name, string Description, int? State, bool Virtual, string? Driver, string? DriverDate, string? Mac);
 
     private const int DisabledState = 3;
+
+    /// <summary>.NET also lists adapters that were unplugged or removed, which Windows still remembers, and turned-off ones like any other.</summary>
+    internal static (bool There, bool Enabled) Presence(OperationalStatus status, AdapterInfo? info) =>
+        (status != OperationalStatus.NotPresent, info?.State != DisabledState);
 
     /// <summary>The adapters turned off in Windows that .NET's own list leaves out.</summary>
     internal static IEnumerable<NetworkAdapter> TurnedOff(IEnumerable<AdapterInfo> all, IReadOnlyCollection<string> shown) =>
@@ -766,11 +770,14 @@ public static partial class NetworkDiagnoser
     private static bool IsGlobal(IPAddress address) =>
         !address.IsIPv6LinkLocal && !address.IsIPv6SiteLocal && !address.IsIPv6UniqueLocal && !IPAddress.IsLoopback(address) && !address.IsIPv6Teredo;
 
+    /// <summary>The servers in a NameServer value. Given IPv4 and IPv6 servers in one go, Windows fills each list up with NUL characters.</summary>
+    internal static List<string> DnsList(string value) =>
+        [.. value.Split([',', ' ', '\0'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
     /// <summary>Fixed DNS servers (NameServer) and the ones the router handed out (DhcpNameServer), from the TCP/IP settings.</summary>
     internal static (List<string> Static, List<string> Automatic) RegistryDns(string interfaceId)
     {
-        static List<string> Split(string? value) =>
-            value?.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList() ?? [];
+        static List<string> Split(string? value) => value is null ? [] : DnsList(value);
 
         var v4 = $@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{interfaceId}";
         var v6 = $@"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\{interfaceId}";

@@ -19,6 +19,31 @@ Describe 'proxy connection settings' {
     }
 }
 
+Describe 'DNS servers of an adapter' {
+    BeforeAll {
+        Mock ipconfig.exe { }
+        $script:calls = [System.Collections.Generic.List[string]]::new()
+        function Set-DnsClientServerAddress {
+            param([string] $InterfaceAlias, [string[]] $ServerAddresses, [switch] $ResetServerAddresses)
+            $script:calls.Add($(if ($ResetServerAddresses) { "$InterfaceAlias reset" } else { "$InterfaceAlias $($ServerAddresses -join ',')" }))
+        }
+    }
+
+    It 'clears both lists first, so IPv6 servers set earlier do not stay next to new IPv4 ones' {
+        $calls.Clear()
+        SetDnsServers -Adapter 'Wi-Fi' -Servers '1.1.1.1', '8.8.8.8'
+        $calls | Should -Be @('Wi-Fi reset', 'Wi-Fi 1.1.1.1,8.8.8.8')
+    }
+
+    It 'puts back what was there, and nothing when the adapter had no servers of its own' {
+        $calls.Clear()
+        RestoreDnsServers -Adapter 'Wi-Fi' -Captured @{ exists = $true; static = @('9.9.9.9') }
+        RestoreDnsServers -Adapter 'Wi-Fi' -Captured @{ exists = $true; static = @() }
+        RestoreDnsServers -Adapter 'Wi-Fi' -Captured @{ exists = $false; static = @() }
+        $calls | Should -Be @('Wi-Fi reset', 'Wi-Fi 9.9.9.9', 'Wi-Fi reset')
+    }
+}
+
 Describe 'firewall rule names' {
     It 'rejects wildcards, which would match many rules' {
         { Test-RuleName -Rule '*' } | Should -Throw

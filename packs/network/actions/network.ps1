@@ -12,6 +12,9 @@ function FlushDns {
 
 function SetDnsServers {
     param([string] $Adapter, [string[]] $Servers)
+
+    # Windows keeps one list for IPv4 and one for IPv6, and replaces only those it gets servers for.
+    Set-DnsClientServerAddress -InterfaceAlias $Adapter -ResetServerAddresses
     Set-DnsClientServerAddress -InterfaceAlias $Adapter -ServerAddresses $Servers
     ipconfig.exe /flushdns | Out-Null
 }
