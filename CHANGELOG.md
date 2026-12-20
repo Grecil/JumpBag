@@ -2,12 +2,60 @@
 
 ## Unreleased
 
-### Fixed
+This version fixes the problems that two reviews of the whole program found. It also fixes problems that came up in tests on a PC in daily use and in a virtual machine.
 
-- **`jumpbag exec` ran some risky commands without a warning.** Now it also asks first when a command deletes restore points, backups or a WSL distro, or turns off BitLocker. It checks the settings in a `.reg` file before an import, and the files that `Get-ChildItem` pipes to `Remove-Item`. It still can't recognize every risky command, and the docs now say so. Keep your AI client's permission prompt on.
+### Checkpoints and rollback
+
+- **Rolling back the boot configuration could leave it different from before.** Windows' own import command adds entries again and changes their order. Now rollback puts back only the entries that changed, one by one.
+- **After an update, `diff` listed hundreds of changes that nobody made, and rollback offered to put them back.** Windows, Defender, drivers and apps write new paths and versions when they update. Putting the old ones back can break them. Now `diff` leaves most of them out, and names the rest as something rollback leaves alone. On our test PC, a checkpoint from two weeks earlier went from 478 lines to 57, and from 392 changes to put back to 11.
+- **Rollback could delete a scheduled task that was there all along.** If a task or folder couldn't be read, JumpBag took it for added or removed. Now it leaves it out.
+- **Rollback could put back settings that point at files that are gone.** Services, drivers and filters without their file now stay out. A program that updated itself keeps its new paths.
+- If you changed a file after the checkpoint and there's no copy of it, rollback now moves your version aside first. It used to overwrite it.
+- Commands that Windows runs once (`RunOnce`) and file renames that wait for a restart are never put back.
+- `diff` tells you when Windows was updated after the checkpoint.
+- Putting back a filter driver or a Defender exclusion now asks first.
+- Registry values of every type and size are saved. One that can't be read no longer stops the checkpoint.
+- `capture` accepts `HKCR` keys, and tells you when a target isn't there or can't be saved.
+
+### Actions and undo
+
+- **`jumpbag exec` ran some risky commands without a warning.** Now it also asks first when a command deletes restore points, backups or a WSL distro, or turns off BitLocker. It checks the settings in a `.reg` file before an import, and the files that `Get-ChildItem` pipes to `Remove-Item`. A command that deletes or replaces a registry key with a protected key inside it counts too. JumpBag still can't recognize every risky command, and the docs now say so. Keep your AI client's permission prompt on.
+- **A failed rollback could leave you stuck.** You can now undo that change again. If a power loss damaged a record, `jumpbag journal resolve` sets it aside.
+- **`network.dns.servers.set` failed with some lists of servers.** It failed when a list held both IPv4 and IPv6 servers. It also failed when you set only IPv4 servers on an adapter with its own IPv6 servers.
+- Undo of a boot change now suspends BitLocker for the next restart, so Windows doesn't ask for the recovery key.
+- Clearing Maven's download folder is now an action of its own that asks first, because the folder also holds packages that you built. `storage.app-cache.clear` keeps Spotify's offline songs and the sign-ins of Steam and Epic.
+- `repair.sfc` reports success only when the scan really ran. The Windows Update reset always starts the update services again.
+- You can turn off Remote Desktop without a network connection. If a policy controls Remote Desktop, the actions now tell you and stop.
+- A driver backup can be undone on a later day. The pause date for updates is right in every region. Delayed start of a service is kept.
+- A WSL distro on a drive that's unplugged or locked no longer counts as deleted.
+- A change to `.wslconfig` now works when a section or a setting is there twice.
+- Registry actions can change a key's default value, and undo it.
+
+### Reports
+
+- **Turned-off network adapters were missing from the report.** The question that JumpBag asked Windows had a mistake in it, so it failed on every PC. Both earlier versions have this bug.
+- **A VPN, a network with a proxy, or encrypted DNS was reported as broken.** The network diagnosis now knows these, and suggests no fix for them.
+- One blue screen now counts once. The maker of every driver is looked up.
+- The checkup shows which protections are off, and lists what it couldn't check.
+- A startup program in a folder with spaces no longer counts as missing. The same goes for a program on a drive that isn't connected.
+- JumpBag calls a driver in Windows' store newer only when Windows would choose it. The advice names the step that works.
+- File problems that a later repair fixed no longer show up. The last Windows update is found in every display language.
+- JumpBag says "this PC has no administrator account" and similar things only when it could read the accounts.
+- The speed test gives a result on a slow line.
+- `jumpbag snapshot --redact` also hides addresses, account names and IDs. The docs say what it can't hide.
+
+### Sessions, setup and recipes
 
 - **The watcher service could write to another account's folder.** Any account on the PC could put its own folder or link where the service keeps its data, before the service first started. Now the service moves that aside and makes its own. This affects you only if you installed the watcher (`jumpbag setup --service`).
+- An admin session that can't start now says why at once. It used to wait for three minutes.
+- Two commands that start at the same moment in a session no longer stop each other. If the session can't accept a command from a script that Git Bash runs, it tells you what to do.
+- If one file is locked, setup skips only the part that needs it. It keeps the options that you added to JumpBag's entry in an AI client. If a settings file has comments, setup makes a copy before it changes the file.
+- `jumpbag recipe show` shows hidden characters in a recipe. A recipe step without a value for a setting is refused.
+
+### Docs
+
 - The docs now list [all the test traffic](https://github.com/Grecil/JumpBag/blob/main/docs/network.md#tools-and-commands) that a network check sends, and where it goes. They used to name one web request.
+- The skill's playbooks had some wrong commands. They now also say what you can lose, for example with a password reset or a WSL disk set to shrink by itself.
 
 ### Removed
 
