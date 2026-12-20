@@ -212,3 +212,6 @@ public sealed class ProcessRunnerTests
         }
     }
 }
+
+[CollectionDefinition(nameof(ProcessRunnerTests), DisableParallelization = true)]
+public sealed class ProcessRunnerCollection;
