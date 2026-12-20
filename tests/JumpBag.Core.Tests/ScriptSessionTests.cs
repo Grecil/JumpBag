@@ -32,6 +32,31 @@ public sealed class ScriptSessionTests : IDisposable
         Assert.StartsWith("Microsoft Windows", (string)result["os"]!, StringComparison.Ordinal);
     }
 
+    /// <summary>How the person is connected comes from Windows, without code compiled on the spot: a release can't do that.</summary>
+    [Fact]
+    public void TheProtocolOfTheWindowsSessionIsRead()
+    {
+        var script = Path.Combine(folder, "probe.ps1");
+        File.WriteAllText(script, "function Probe { Get-SessionProtocolType }");
+
+        using var session = new ScriptSession();
+        Assert.InRange(Assert.IsType<int>(Assert.Single(session.Invoke(script, "Probe", new Dictionary<string, object?>(), []))), 0, 2);
+    }
+
+    /// <summary>Every function of every pack script parses, and none needs Add-Type.</summary>
+    [Fact]
+    public void EveryPackScriptRunsInARelease()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(dir!.FullName, "JumpBag.slnx")))
+            dir = dir.Parent;
+        var scripts = Directory.GetFiles(Path.Combine(dir.FullName, "packs"), "*.ps1", SearchOption.AllDirectories)
+            .Where(path => path.Contains(@"\actions\", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        Assert.NotEmpty(scripts);
+        Assert.Empty(scripts.SelectMany(path => ScriptHost.Inspect(path)));
+    }
+
     [Fact]
     public void TheUsersOwnModulesLoadByCommandName()
     {

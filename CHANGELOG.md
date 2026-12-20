@@ -32,6 +32,7 @@ This version fixes the problems that two reviews of the whole program found. It 
 - A driver backup can be undone on a later day. The pause date for updates is right in every region. Delayed start of a service is kept.
 - A WSL distro on a drive that's unplugged or locked no longer counts as deleted.
 - A change to `.wslconfig` now works when a section or a setting is there twice.
+- `jumpbag pack validate` reports `Add-Type` in a pack's script, because it can't work in a release. The guide for pack authors said that it could.
 - Registry actions can change a key's default value. Undo puts back values of unusual types and sizes too.
 - When JumpBag saves a file, the new version is on the disk before it replaces the old one. If the power fails, one of the two is left.
 

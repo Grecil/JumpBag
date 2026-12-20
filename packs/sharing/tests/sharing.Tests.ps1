@@ -1,6 +1,7 @@
 # Pester 5 tests for the sharing pack's guards. Nothing is changed.
 
 BeforeAll {
+    function Get-SessionProtocolType { 0 } # JumpBag's own, only there in its engine
     . "$PSScriptRoot/../actions/sharing.ps1"
 }
 

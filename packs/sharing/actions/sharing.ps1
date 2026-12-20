@@ -184,38 +184,8 @@ function NoPolicyKeepsRdpOff {
     return $true
 }
 
-function Get-SessionProtocolType {
-    if (-not ('JumpBagSharingWts' -as [type])) {
-        Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-
-public static class JumpBagSharingWts {
-    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool WTSQuerySessionInformationW(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytesReturned);
-
-    [DllImport("wtsapi32.dll")]
-    private static extern void WTSFreeMemory(IntPtr memory);
-
-    public static int ClientProtocolType() {
-        IntPtr buffer;
-        int bytes;
-        // WTS_CURRENT_SESSION = -1, WTSClientProtocolType = 16 (0 console, 1 ICA, 2 RDP).
-        if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, 16, out buffer, out bytes) || buffer == IntPtr.Zero)
-            return -1;
-        try {
-            return bytes >= 2 ? (ushort)Marshal.ReadInt16(buffer) : -1;
-        } finally {
-            WTSFreeMemory(buffer);
-        }
-    }
-}
-'@
-    }
-    return [JumpBagSharingWts]::ClientProtocolType()
-}
-
 function NotInRemoteSession {
+    # A reconnected session can keep its old name, so the protocol (2 is Remote Desktop) counts too.
     if ("$env:SESSIONNAME" -like 'RDP-*' -or (Get-SessionProtocolType) -eq 2) {
         throw 'This session is itself a Remote Desktop connection; turning Remote Desktop off would cut it. Do it from the PC itself.'
     }

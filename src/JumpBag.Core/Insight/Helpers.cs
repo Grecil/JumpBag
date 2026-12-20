@@ -235,16 +235,24 @@ public static class Elevation
         return SessionUser() is { } person && !string.Equals(person, identity.Name, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>How the person is connected to this process's Windows session: 0 at the PC itself, 2 over Remote Desktop, -1 when it can't be read.</summary>
+    public static int SessionProtocolType() =>
+        SessionInfo(System.Diagnostics.Process.GetCurrentProcess().SessionId, WtsClientProtocolType, buffer => (int)(ushort)System.Runtime.InteropServices.Marshal.ReadInt16(buffer), -1);
+
     private const int WtsUserName = 5;
     private const int WtsDomainName = 7;
+    private const int WtsClientProtocolType = 16;
 
-    private static string? SessionText(int session, int infoClass)
+    private static string? SessionText(int session, int infoClass) =>
+        SessionInfo<string?>(session, infoClass, System.Runtime.InteropServices.Marshal.PtrToStringUni, null);
+
+    private static T SessionInfo<T>(int session, int infoClass, Func<IntPtr, T> read, T unknown)
     {
         if (!WTSQuerySessionInformation(IntPtr.Zero, session, infoClass, out var buffer, out _))
-            return null;
+            return unknown;
         try
         {
-            return System.Runtime.InteropServices.Marshal.PtrToStringUni(buffer);
+            return read(buffer);
         }
         finally
         {

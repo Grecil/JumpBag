@@ -159,11 +159,12 @@ Leave out `commands`, `apply`, `capture`, `verify` and `rollback`. The values ha
 
 ## Scripts
 
-A script is ordinary PowerShell in full language mode. It can use any command, .NET, `Add-Type` and modules.
+A script is ordinary PowerShell in full language mode. It can use any command, .NET and modules.
 
 - `Apply` gets the action's parameters as named parameters.
 - `Rollback` gets `-Captured`, the saved state. With one `capture` entry, it's a hashtable. With several, it's a list in the order of the manifest.
 - Don't catch and hide errors. Let them throw, and the engine rolls back. It runs with `$ErrorActionPreference = 'Stop'`.
+- `Add-Type` doesn't work in a JumpBag release, so `jumpbag pack validate` reports it. Use a .NET class that's already there, or run that part with `powershell.exe`.
 - The engine runs the script as text, so `$PSScriptRoot` is empty. `$PackFolder` is the pack's own folder, for data files that you ship.
 - A hazard is fine. The engine finds it in the apply script, and the plan names it (see [SAFETY.md](SAFETY.md#hazards)). Make sure that the way back works, and capture what the hazard changes.
 - The engine looks for hazards only in code that the action can reach: top-level statements, the apply function and the functions it calls. So several actions can share one script file.
@@ -184,6 +185,8 @@ Edit-PathVariable -Scope user|machine -Operation Dedupe|Remove|Add|Restore [-Ent
 ```
 Invoke-WslManagement -Operation Shutdown|Terminate|SetDefault|Move|Unregister|Update|Running [-Distro <name>] [-Location <folder>]
 ```
+
+**`Get-SessionProtocolType`** says how the person is connected: `0` at the PC itself, `2` over Remote Desktop, `-1` when Windows doesn't say.
 
 ### Boot changes
 

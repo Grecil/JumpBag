@@ -12,7 +12,7 @@ public sealed class ScriptFailedException(string message) : Exception(message);
 /// <summary>
 /// One full-language PowerShell runspace, reused for all script calls within a transaction (starting a runspace
 /// takes seconds). Each script file is loaded once. Pack scripts are the user's code and run with everything
-/// PowerShell offers: any command, .NET, Add-Type, modules.
+/// PowerShell offers: any command, .NET, modules. Only Add-Type can't work (see <see cref="ScriptHost.Inspect"/>).
 /// </summary>
 public sealed class ScriptSession : IDisposable
 {
@@ -55,6 +55,7 @@ public sealed class ScriptSession : IDisposable
         state.Commands.Add(new SessionStateCmdletEntry("Start-BootTrial", typeof(StartBootTrialCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Get-BootSetting", typeof(GetBootSettingCommand), null));
         state.Commands.Add(new SessionStateCmdletEntry("Undo-BootChange", typeof(UndoBootChangeCommand), null));
+        state.Commands.Add(new SessionStateCmdletEntry("Get-SessionProtocolType", typeof(GetSessionProtocolTypeCommand), null));
         return state;
     }
 
@@ -116,9 +117,17 @@ public sealed class ScriptSession : IDisposable
 public static partial class ScriptHost
 {
     /// <summary>
-    /// Problems that stop the code from running at all: syntax errors, and an entry function that isn't defined.
+    /// Problems that stop the code from running at all: syntax errors, an entry function that isn't defined, and
+    /// Add-Type. It compiles against reference files in PowerShell's own folder, and a release's single-file programs
+    /// have no such folder, so even its -AssemblyName form fails there.
     /// </summary>
-    public static List<string> Inspect(string scriptPath, string? entry = null) => Analyze(scriptPath, entry).Problems;
+    public static List<string> Inspect(string scriptPath, string? entry = null)
+    {
+        var (problems, reachable, _) = Analyze(scriptPath, entry);
+        problems.AddRange(reachable.Where(command => "Add-Type".Equals(command.GetCommandName(), StringComparison.OrdinalIgnoreCase))
+            .Select(command => $"{Path.GetFileName(scriptPath)}:{command.Extent.StartLineNumber}: Add-Type doesn't work in a JumpBag release. Use a .NET class that's already there, or run the part that needs it with powershell.exe."));
+        return problems;
+    }
 
     /// <summary>
     /// The hazards in the code that can run: top-level statements, plus <paramref name="entry"/> and every

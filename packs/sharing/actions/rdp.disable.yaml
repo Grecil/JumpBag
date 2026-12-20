@@ -14,7 +14,7 @@ applies: immediately
 # refuses running inside RDP). PackValidator requires a deadman when network is listed, and every
 # built-in deadman check fails on a PC with no gateway or network.
 touches: [registry]
-commands: [Add-Type, Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
+commands: [Get-SessionProtocolType, Get-ItemProperty, Set-ItemProperty, Get-NetFirewallRule, Set-NetFirewallRule, Sort-Object, Where-Object, ForEach-Object]
 
 preconditions:
   - script: sharing.ps1#NotInRemoteSession

@@ -576,6 +576,19 @@ public sealed class EngineTests : IDisposable
         Assert.Empty(TransactionEngine.AuthoringProblems(ActionCatalog.Load(Path.Combine(root, "packs")).Find("test.flag.set")!));
     }
 
+    // Add-Type compiles against PowerShell's reference files, which a release's single-file programs don't have.
+    [Fact]
+    public void AScriptThatNeedsAddTypeIsRefusedBecauseAReleaseCantRunIt()
+    {
+        const string unused = "\nfunction NobodyCallsThis { Add-Type -AssemblyName System.Windows.Forms }\n";
+        Setup(Manifest(), Script() + unused);
+        Assert.Empty(TransactionEngine.StaticProblems(ActionCatalog.Load(Path.Combine(root, "packs")).Find("test.flag.set")!));
+
+        Directory.Delete(Path.Combine(root, "packs"), recursive: true);
+        Setup(Manifest(), "Add-Type -AssemblyName System.Windows.Forms\n" + Script());
+        Assert.Contains("Add-Type", Assert.Single(TransactionEngine.StaticProblems(ActionCatalog.Load(Path.Combine(root, "packs")).Find("test.flag.set")!)), StringComparison.Ordinal);
+    }
+
     // Admin actions run from an elevated terminal; there's no other route to administrator rights.
     [Theory]
     [InlineData(false)]
