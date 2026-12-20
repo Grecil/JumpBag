@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
+using Microsoft.Win32;
 
 namespace JumpBag.Core.Insight;
 
@@ -51,7 +52,7 @@ public static class TriageDump
             parameters.Add(BinaryPrimitives.ReadUInt64LittleEndian(span[(0x40 + (8 * i))..]));
         var stack = StackDriverNames(span, drivers);
         var withCompany = stack.Select(n => new StackDriver(n, company(n))).ToList();
-        var (cause, why) = ProbableCause(parameters, drivers, withCompany);
+        var (cause, why) = ProbableCause(parameters, drivers, withCompany, company);
         return new DumpAnalysis(withCompany, cause, why);
     }
 
@@ -112,21 +113,33 @@ public static class TriageDump
 
     private static bool IsMicrosoft(StackDriver d) => d.Company?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) == true;
 
-    internal static (string? Cause, string? Why) ProbableCause(List<ulong> parameters, List<Driver> drivers, List<StackDriver> stack)
+    internal static (string? Cause, string? Why) ProbableCause(List<ulong> parameters, List<Driver> drivers, List<StackDriver> stack, Func<string, string?> company)
     {
         // A stop code parameter pointing into a driver is the most direct evidence (0xD1, 0x7E, 0x3B, 0x50 carry addresses).
+        // A part of Windows usually crashes because of what another driver gave it, so it only says where to look.
+        string? inside = null;
         foreach (var p in parameters)
         {
-            if (drivers.FirstOrDefault(d => d.Contains(p)) is { } named && !IsKernel(named.Name))
+            if (drivers.FirstOrDefault(d => d.Contains(p)) is not { } named || IsKernel(named.Name))
+                continue;
+            if (!IsMicrosoft(new StackDriver(named.Name, company(named.Name))))
                 return (named.Name, "a stop code parameter points into it");
+            inside ??= named.Name;
         }
 
-        if (stack.FirstOrDefault(d => !IsKernel(d.Name) && d.Company is not null && !IsMicrosoft(d)) is { } thirdParty)
-            return (thirdParty.Name, $"the first driver on the crashing stack not made by Microsoft ({thirdParty.Company})");
+        var where = inside is null ? "" : $", and the crash was in {inside}, part of Windows";
+        var others = stack.Where(d => !IsKernel(d.Name)).ToList();
+        if (others.FirstOrDefault(d => d.Company is not null && !IsMicrosoft(d)) is { } thirdParty)
+            return (thirdParty.Name, $"it's the first driver on the crashing stack not made by Microsoft ({thirdParty.Company}){where}");
 
-        if (stack.FirstOrDefault(d => !IsKernel(d.Name)) is { } windows && Area(windows.Name) is { } area)
-            return (null, $"only Windows' own drivers are on the stack ({string.Join(", ", stack.Where(d => !IsKernel(d.Name)).Take(4).Select(d => d.Name))}): {area}");
-        return (null, null);
+        var windows = inside ?? others.FirstOrDefault(IsMicrosoft)?.Name;
+        var area = windows is null ? null : Area(windows);
+        var unknown = others.Where(d => d.Company is null).Select(d => d.Name).ToList();
+        if (unknown.Count > 0)
+            return (null, $"JumpBag couldn't find who made {string.Join(", ", unknown.Take(4))}, on the crashing stack. Look the name up, because it can be the cause{(area is null ? "" : $". {windows} on the same stack points at {area}")}");
+        if (inside is not null)
+            return (null, $"the crash was in {inside}, part of Windows{(area is null ? "" : $": {area}")}");
+        return area is null ? (null, null) : (null, $"only Windows' own drivers are on the stack ({string.Join(", ", others.Take(4).Select(d => d.Name))}): {area}");
     }
 
     /// <summary>What a Windows driver on the stack points at, when no other company's driver is there.</summary>
@@ -148,7 +161,48 @@ public static class TriageDump
 
     private static readonly Dictionary<string, string?> Companies = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The company in a driver file's version information, from System32\drivers or System32.</summary>
+    /// <summary>
+    /// Where a loaded driver's file is. Many drivers never leave the driver store, and some belong to an app and stay
+    /// in its folder: their service says where.
+    /// </summary>
+    internal static string? FileOf(string name, IEnumerable<string> folders, IReadOnlyDictionary<string, string> services, string store)
+    {
+        if (folders.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists) is { } inWindows)
+            return inWindows;
+        if (services.TryGetValue(name, out var fromService) && File.Exists(fromService))
+            return fromService;
+        try
+        {
+            return Directory.Exists(store) ? Directory.EnumerateDirectories(store).Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The file of every driver that this PC has a service for, by file name.</summary>
+    internal static Dictionary<string, string> ServiceFiles()
+    {
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using var services = Reg.Open(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Services");
+        foreach (var service in services?.GetSubKeyNames() ?? [])
+        {
+            if (Reg.Str(RegistryHive.LocalMachine, $@"SYSTEM\CurrentControlSet\Services\{service}", "ImagePath") is not { } image || !image.EndsWith(".sys", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            var path = image.StartsWith(@"\??\", StringComparison.Ordinal) ? image[4..]
+                : image.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase) ? Path.Combine(windows, image[12..])
+                : Path.Combine(windows, Environment.ExpandEnvironmentVariables(image));
+            files.TryAdd(Path.GetFileName(path), path);
+        }
+
+        return files;
+    }
+
+    private static readonly Lazy<Dictionary<string, string>> Services = new(ServiceFiles);
+
+    /// <summary>The company in a driver file's version information. Null when the file can't be found or doesn't say.</summary>
     internal static string? CompanyOf(string name)
     {
         lock (Companies)
@@ -159,20 +213,14 @@ public static class TriageDump
 
         string? company = null;
         var system = Environment.SystemDirectory;
-        foreach (var candidate in new[] { Path.Combine(system, "drivers", name), Path.Combine(system, name) })
+        try
         {
-            try
-            {
-                if (File.Exists(candidate))
-                {
-                    company = FileVersionInfo.GetVersionInfo(candidate).CompanyName?.Trim();
-                    break;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Unknown maker: left null.
-            }
+            if (FileOf(name, [Path.Combine(system, "drivers"), system], Services.Value, Path.Combine(system, "DriverStore", "FileRepository")) is { } file)
+                company = FileVersionInfo.GetVersionInfo(file).CompanyName?.Trim() is { Length: > 0 } maker ? maker : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Unknown maker: left null.
         }
 
         lock (Companies)

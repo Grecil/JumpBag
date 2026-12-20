@@ -25,7 +25,12 @@ public sealed record DumpFile(
 }
 
 /// <summary>A blue screen or an unexpected shutdown from the System event log.</summary>
-public sealed record CrashEvent(DateTimeOffset Time, string Kind, string? BugCheck, string? BugCheckName, string? Meaning, string? Detail);
+public sealed record CrashEvent(DateTimeOffset Time, string Kind, string? BugCheck, string? BugCheckName, string? Meaning, string? Detail)
+{
+    /// <summary>From Windows' own crash report (WER 1001), not from the restart after it (Kernel-Power 41).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FromReport { get; init; }
+}
 
 public sealed record CrashReport
 {
@@ -67,10 +72,11 @@ public static partial class CrashCollector
 
     private static List<CrashEvent> Events(int days, List<string> notes)
     {
-        var result = new List<CrashEvent>();
+        var result = new List<(int Start, CrashEvent Event)>();
+        var starts = 0;
         var ms = ((long)TimeSpan.FromDays(days).TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
         var query = new EventLogQuery("System", PathType.LogName,
-            $"*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001)) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
+            $"*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or (Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12)) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
         try
         {
             using var reader = new EventLogReader(query);
@@ -78,11 +84,18 @@ public static partial class CrashCollector
             {
                 using (record)
                 {
+                    // Kernel-General 12 is the first event of each start. The log is read in the order it was written.
+                    if (record.Id == 12)
+                    {
+                        starts++;
+                        continue;
+                    }
+
                     var time = record.TimeCreated is { } t ? new DateTimeOffset(t) : DateTimeOffset.MinValue;
                     var data = XDocument.Parse(record.ToXml()).Descendants().Where(e => e.Name.LocalName == "Data")
                         .Select((e, i) => (Name: (string?)e.Attribute("Name") ?? $"param{i + 1}", e.Value))
                         .GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
-                    result.Add(record.Id == 41 ? FromKernelPower(time, data) : FromBugCheckEvent(time, data));
+                    result.Add((starts, record.Id == 41 ? FromKernelPower(time, data) : FromBugCheckEvent(time, data)));
                 }
             }
         }
@@ -91,8 +104,16 @@ public static partial class CrashCollector
             notes.Add("The System event log could not be read.");
         }
 
-        return result.OrderByDescending(e => e.Time).ToList();
+        return OnePerRestart(result).OrderByDescending(e => e.Time).ToList();
     }
+
+    /// <summary>
+    /// After a blue screen, Windows writes Kernel-Power 41 and WER 1001 at the same start. They're one crash, and
+    /// the second names the dump, so it's the one that's kept.
+    /// </summary>
+    internal static List<CrashEvent> OnePerRestart(IEnumerable<(int Start, CrashEvent Event)> events) =>
+        [.. events.GroupBy(e => e.Start).Select(g => g.Select(e => e.Event).ToList()).SelectMany(start =>
+            start.Where(e => e.FromReport).ToList() is { Count: > 0 } reports ? reports : start)];
 
     /// <summary>Kernel-Power 41: Windows started again without a clean shutdown.</summary>
     internal static CrashEvent FromKernelPower(DateTimeOffset time, IReadOnlyDictionary<string, string> data)
@@ -120,11 +141,11 @@ public static partial class CrashCollector
         var text = data.GetValueOrDefault("param1") ?? "";
         var match = BugCheckText().Match(text);
         if (!match.Success)
-            return new CrashEvent(time, "blue screen", null, null, null, text);
+            return new CrashEvent(time, "blue screen", null, null, null, text) { FromReport = true };
 
         var code = long.Parse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         var dump = data.GetValueOrDefault("param2");
-        return new CrashEvent(time, "blue screen", Hex(code), Name(code), Meaning(code), string.IsNullOrWhiteSpace(dump) ? "no dump was saved" : $"dump: {dump}");
+        return new CrashEvent(time, "blue screen", Hex(code), Name(code), Meaning(code), string.IsNullOrWhiteSpace(dump) ? "no dump was saved" : $"dump: {dump}") { FromReport = true };
     }
 
     [GeneratedRegex(@"0x([0-9a-fA-F]+)")]

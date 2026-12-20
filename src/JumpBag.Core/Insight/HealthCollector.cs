@@ -169,6 +169,9 @@ public static partial class HealthCollector
             .Where(r => r.Kind is not null)
             .ToList();
 
+        if (records.Any(r => r.Kind == "blue screen") && records.Any(r => r.Kind == "unexpected shutdown"))
+            notes.Add("Windows records an unexpected shutdown after a blue screen too, so one crash can be in both counts. get_crash_history tells them apart.");
+
         var causes = records.Any(r => r.Kind == "app crash") ? AppCrashCauses.Collect(days, notes) : [];
         if (stability.Index is null && records.Count == 0)
             return null;

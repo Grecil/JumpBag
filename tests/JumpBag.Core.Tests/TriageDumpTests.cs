@@ -67,9 +67,9 @@ public sealed class TriageDumpTests
     public void AStopCodeParameterPointingIntoADriverWins()
     {
         // 0xD1 DRIVER_IRQL_NOT_LESS_OR_EQUAL: parameter 4 is the faulting code address.
-        var analysis = Analyse(Dump(0xD1, [0x10, 2, 0, Graphics + 0x77], [Kernel + 0x10, Vendor + 0x10]));
+        var analysis = Analyse(Dump(0xD1, [0x10, 2, 0, Vendor + 0x77], [Kernel + 0x10, Graphics + 0x10]));
 
-        Assert.Equal("dxgkrnl.sys", analysis.ProbableCause);
+        Assert.Equal("nvlddmkm.sys", analysis.ProbableCause);
         Assert.Contains("parameter", analysis.Why, StringComparison.Ordinal);
     }
 
