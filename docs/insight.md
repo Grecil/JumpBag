@@ -2,7 +2,7 @@
 
 JumpBag's tools let an AI agent look at a Windows PC and explain it. There are three parts:
 
-- **Collectors** (`src/JumpBag.Core`) are plain C#. They read WMI, the registry, event logs, files and the process list. They also run a few Windows programs that only report, such as netsh, pnputil and powercfg. They write nothing.
+- **Collectors** (`src/JumpBag.Core`) are plain C#. They read WMI, the registry, event logs, files and the process list. They also run a few Windows programs that only report, such as netsh, pnputil and powercfg. They change nothing in Windows. Only `get_kernel_memory` can write a file, if you ask it to remember a sample: the pool sizes, in JumpBag's own folder.
 - **The MCP server** (`jumpbag-mcp.exe`) offers each collector as a tool.
 - **The skill** (`skill/jumpbag/playbooks/insight.md`) tells the model which tool answers which question, and how to explain the result.
 
@@ -30,7 +30,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_power_status` | Sleep states, the plan's processor limits and wake timers, processor speed, two weeks of wakes and what caused them, and what blocks sleep now (admin) |
 | `get_installed_apps` | Desktop and Store apps with version, publisher, date and size |
 | `get_services` | Services with state, start mode and publisher |
-| `get_security_status` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop, the last Windows update |
+| `get_security_status` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop and the last Windows update. It says which of these are off or out of date |
 | `get_hardware_health` | Disk health, battery wear, the stability index, app crashes and their likely causes, blue screens, failed updates |
 | `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
 | `query_event_log` | Any event log, filtered by source, ID, level and time, with repeats grouped. The Security log needs admin rights |
@@ -111,7 +111,29 @@ JumpBag itself sends nothing anywhere. The MCP server answers only the client th
 
 Nothing is masked or left out. The model client gets user and computer names, email addresses, serial numbers and Wi-Fi names as they are. It also gets MAC and Bluetooth addresses, environment variables and process command lines.
 
-`jumpbag snapshot --redact` masks user and computer names, emails and this PC's addresses. Use it for output that you want to post in public.
+`jumpbag snapshot --redact` is for output that you want to post in public. It puts a placeholder in place of each of these:
+
+| What | Placeholder | What stays |
+| --- | --- | --- |
+| The names of accounts: yours anywhere, other people's in paths and as `PC\name` | `<user>`, `<user 2>` | Your name, if it's also the brand of the PC |
+| The name of the PC and its domain | `<computer>`, `<domain>` | |
+| Account IDs (SIDs) | `<sid>` | Windows' own, such as `S-1-5-18` |
+| IP addresses | `<private ip>`, `<public ip>`, `<link-local ip>` | `127.0.0.1`, `0.0.0.0`, masks and well-known public DNS servers |
+| MAC and Bluetooth addresses | `<address>` | |
+| Names that people give to network adapters and VPNs | `<adapter>` | Windows' own names, such as `Wi-Fi` and `Ethernet 2` |
+| Wi-Fi names | `<network>` | |
+| Volume labels | `<volume>` | |
+| Emails and serial numbers | `<email>`, `<serial>` | |
+
+The same thing gets the same placeholder everywhere, so the report still makes sense.
+
+It can't tell what is private in other names. These stay as they are:
+
+- names of files, folders, apps and scheduled tasks, such as the largest files on a disk
+- what's on a command line, such as a password or the name of another PC
+- a user or PC name of fewer than four letters, outside a path or `PC\name`
+
+So read the result before you post it.
 
 ## What setup does
 
@@ -139,7 +161,7 @@ jumpbag snapshot --only system,disk --out snapshot.json
 | `--only <sections>` | Reads only these sections |
 | `--out <file>` | Writes to a file |
 | `--disk-budget <seconds>` | Limits the time of the disk scan. The default is 25 |
-| `--redact` | Masks names, emails, serial numbers, network names and addresses |
+| `--redact` | [Hides names, addresses and serial numbers](#privacy) |
 
 ## Known limits
 

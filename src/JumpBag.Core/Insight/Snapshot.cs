@@ -71,7 +71,7 @@ public static class InsightJson
     {
         var node = JsonSerializer.SerializeToNode(value, Options);
         if (redact)
-            Redactor.ForCurrentUser.Apply(node);
+            Redactor.ForCurrentUser().Apply(node);
         return node?.ToJsonString(Options) ?? "null";
     }
 }

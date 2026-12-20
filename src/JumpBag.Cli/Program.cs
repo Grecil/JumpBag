@@ -587,7 +587,7 @@ internal static class Cli
         writer.WriteLine("      --only <sections>             Comma-separated: " + string.Join(",", Snapshot.Sections));
         writer.WriteLine("      --out <file>                  Write to a file instead of the console.");
         writer.WriteLine("      --disk-budget <seconds>       Time limit for the disk scan (default 25).");
-        writer.WriteLine("      --redact                      Mask names, emails, serial numbers, network names and addresses, for posting in public.");
+        writer.WriteLine("      --redact                      Hide names, addresses, emails and serial numbers, for posting in public.");
         writer.WriteLine("  jumpbag network diagnose [--deep]   Check the network layer by layer and suggest fixes");
         writer.WriteLine("      [--text]                      (JSON, or readable text with --text).");
         writer.WriteLine("  jumpbag network benchmark [--speed] Measure Wi-Fi, latency, jitter, DNS and (with --speed)");

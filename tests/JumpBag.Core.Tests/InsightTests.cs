@@ -6,7 +6,7 @@ namespace JumpBag.Core.Tests;
 
 public class RedactorTests
 {
-    private static readonly Redactor Redactor = new("Lenovo", @"C:\Users\Lenovo", "LAPTOP-7Q2X", "LAPTOP-7Q2X");
+    private readonly Redactor Redactor = new("Lenovo", @"C:\Users\Lenovo", "LAPTOP-7Q2X", "LAPTOP-7Q2X", maker: "LENOVO");
 
     [Fact]
     public void MasksTheProfilePath()
@@ -58,8 +58,8 @@ public class RedactorTests
 
         Assert.Equal("<serial>", node!["computer"]!["serialNumber"]!.GetValue<string>());
         Assert.Equal("<network>", node["connection"]!["ssid"]!.GetValue<string>());
-        Assert.Equal(Redactor.AddressToken, node["connection"]!["bssid"]!.GetValue<string>());
-        Assert.Equal(Redactor.AddressToken, node["adapters"]![0]!["macAddress"]!.GetValue<string>());
+        Assert.Equal("<address>", node["connection"]!["bssid"]!.GetValue<string>());
+        Assert.Equal("<address 2>", node["adapters"]![0]!["macAddress"]!.GetValue<string>());
         Assert.Equal("Wi-Fi", node["adapters"]![0]!["name"]!.GetValue<string>());
         Assert.Equal("<network>", node["networks"]![0]!["networkName"]!.GetValue<string>());
     }
