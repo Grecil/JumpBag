@@ -172,6 +172,21 @@ public sealed class RecipeTests : IDisposable
         Assert.NotEqual(name, Path.GetFileName(RecipeSource.CloneFolder(longUrl + "2")));
     }
 
+    [Theory]
+    [InlineData("https://git.example.com/a_b/c", "https://git.example.com/a/b_c")]
+    [InlineData("https://git.example.com:8080/a/b", "https://git.example.com/8080/a/b")]
+    [InlineData("https://git.example.com/a~b", "https://git.example.com/a+b")]
+    public void TwoRepositoriesNeverShareAFolder(string one, string other) =>
+        Assert.NotEqual(RecipeSource.CloneFolder(one), RecipeSource.CloneFolder(other), StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void AParameterWithoutAValueIsAProblemNotACrash()
+    {
+        var ex = Assert.Throws<RecipeException>(() => Recipe.Parse("format: 1\nsteps:\n  - action: a.b.c\n    params: { name: }\n", "recipe.yaml"));
+
+        Assert.Contains("step 1: name has no value", ex.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ApplyRefusesAGitRecipeNeverShown()
     {

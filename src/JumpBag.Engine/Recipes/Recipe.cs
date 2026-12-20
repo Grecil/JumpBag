@@ -65,6 +65,8 @@ public sealed class Recipe
                 problems.Add($"step {i + 1}: exec is a list: the program, then each argument.");
             else if (step.Ps is { } ps && string.IsNullOrWhiteSpace(ps))
                 problems.Add($"step {i + 1}: ps is empty.");
+            foreach (var name in step.Params.Where(p => p.Value is null).Select(p => p.Key))
+                problems.Add($"step {i + 1}: {name} has no value. Write \"\" for an empty one.");
             if (step.Action is null && step.Params.Count > 0)
                 problems.Add($"step {i + 1}: params go with an action; a command's arguments are part of exec.");
             if (step.Action is not null && (step.Check is not null || step.CheckPs is not null))

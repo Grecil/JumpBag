@@ -38,12 +38,13 @@ public static partial class RecipeSource
         if (name.Length == 0)
             name = "recipe";
 
-        // A long URL keeps its end (the owner and repository) and a hash of the whole, so the clone's own paths
-        // stay inside Windows' path limit and two URLs ending alike don't share a folder.
-        if (name.Length > 48)
+        // A long URL keeps its end (the owner and repository), so the clone's own paths stay inside Windows' path limit.
+        // Then, and when "_" in the name could stand for something else than a "/", a hash of the URL keeps two
+        // repositories from sharing a folder.
+        if (name.Length > 48 || Regex.IsMatch(trimmed, @"[^A-Za-z0-9.:/-]|:[0-9]", RegexOptions.CultureInvariant))
         {
-            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url.Trim())))[..8];
-            name = name[^40..].TrimStart('_', '.', '-') + "-" + hash;
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(trimmed)))[..8];
+            name = (name.Length > 40 ? name[^40..].TrimStart('_', '.', '-') : name) + "-" + hash;
         }
 
         return Path.Combine(CacheDirectory, name);
