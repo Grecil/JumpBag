@@ -221,13 +221,33 @@ public static class InstallLayout
     public static bool IsOurSkill(string folder) => File.Exists(Path.Combine(folder, SkillMarker));
 
     /// <summary>
-    /// Keeps a client's config as it was before JumpBag first touched it: the backup is written once and never
-    /// overwritten, so a second run doesn't replace the original with JumpBag's own edit.
+    /// Keeps a client's config as it was before JumpBag first touched it: that backup is written once and never
+    /// overwritten, so a second run doesn't replace the original with JumpBag's own edit. An edit that loses the file's
+    /// comments gets a dated backup too, because the first one may be older than they are.
     /// </summary>
-    public static void BackUpOnce(string file)
+    public static void BackUp(string file, bool losesComments)
     {
         var backup = file + ".jumpbag-backup";
         if (!File.Exists(backup))
             File.Copy(file, backup);
+        else if (losesComments)
+            File.Copy(file, $"{backup}-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true);
+    }
+
+    /// <summary>
+    /// Makes a folder the same as another, file by file. Nothing is deleted before its replacement is there, so a file
+    /// that a program holds leaves a folder that still works, and that a later setup recognizes and finishes.
+    /// </summary>
+    public static void Mirror(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from).Order(StringComparer.Ordinal)) // the marker file comes first
+            File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
+        foreach (var folder in Directory.GetDirectories(from))
+            Mirror(folder, Path.Combine(to, Path.GetFileName(folder)));
+        foreach (var file in Directory.GetFiles(to).Where(f => !File.Exists(Path.Combine(from, Path.GetFileName(f)))))
+            File.Delete(file);
+        foreach (var folder in Directory.GetDirectories(to).Where(f => !Directory.Exists(Path.Combine(from, Path.GetFileName(f)))))
+            Directory.Delete(folder, recursive: true);
     }
 }

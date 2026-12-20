@@ -93,11 +93,11 @@ internal static class SetupCommand
         if (remove)
         {
             foreach (var client in clients)
-                failed |= !Unregister(client, stdout, stderr);
+                failed |= !Try(client.Name, () => Unregister(client, stdout, stderr), stderr);
             if (everything)
-                failed |= !TakeOffPath(stdout, stderr);
+                failed |= !Try("PATH", () => TakeOffPath(stdout, stderr), stderr);
             if (everything || tray)
-                RemoveTray(asked: tray, stdout);
+                failed |= !Try("The tray", () => { RemoveTray(asked: tray, stdout); return true; }, stderr);
             if (service || (everything && ServiceInstalled()))
             {
                 if (Elevation.IsElevated())
@@ -151,13 +151,13 @@ internal static class SetupCommand
             failed = true;
         }
 
-        failed |= !PutOnPath(stdout, stderr);
+        failed |= !Try("PATH", () => PutOnPath(stdout, stderr), stderr);
         var trayWasOn = TrayOn();
         if (tray || trayWasOn)
-            failed |= !StartTray(kept: !tray, stdout, stderr);
+            failed |= !Try("The tray", () => StartTray(kept: !tray, stdout, stderr), stderr);
 
         foreach (var client in clients)
-            failed |= !Register(client, server, source, stdout, stderr);
+            failed |= !Try(client.Name, () => Register(client, server, source, stdout, stderr), stderr);
         if (clients.Count == 0)
             stdout.WriteLine($"No AI client found here ({string.Join(", ", known.Select(c => c.Name))}): install one and open it once, then run jumpbag setup again.");
 
@@ -184,6 +184,20 @@ internal static class SetupCommand
         if (extras.Count > 0)
             stdout.WriteLine($"Optional, and off unless you ask: {string.Join("; ", extras)}.");
         return 0;
+    }
+
+    /// <summary>Runs one part of setup. A file that another program holds, or that can't be written, fails that part only.</summary>
+    private static bool Try(string what, Func<bool> part, TextWriter stderr)
+    {
+        try
+        {
+            return part();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            stderr.WriteLine($"{what}: {ex.Message} The rest of setup went on. Run it again to finish this part.");
+            return false;
+        }
     }
 
     /// <summary>The full informational version, with the commit: 0.1.0+2b60719d...</summary>
@@ -250,13 +264,6 @@ internal static class SetupCommand
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-
-    private static void ReplaceFolder(string from, string to)
-    {
-        if (Directory.Exists(to))
-            Directory.Delete(to, recursive: true);
-        CopyFolder(from, to);
-    }
 
     private static void CopyFolder(string from, string to)
     {
@@ -456,9 +463,15 @@ internal static class SetupCommand
                     continue;
                 }
 
+                if (server.Equals(McpClients.RegisteredCommand(client.Format, existing), StringComparison.OrdinalIgnoreCase))
+                {
+                    stdout.WriteLine($"{client.Name}: already registered in {file}.");
+                    continue;
+                }
+
                 var updated = McpClients.Edit(client.Format, existing, server);
                 if (existing is not null)
-                    InstallLayout.BackUpOnce(file);
+                    InstallLayout.BackUp(file, McpClients.DropsComments(client.Format, existing));
                 AtomicFile.Write(file, updated);
                 stdout.WriteLine($"{client.Name}: registered in {file}{(existing is null ? "" : " (the file as it was before JumpBag is kept as .jumpbag-backup)")}.");
             }
@@ -495,8 +508,12 @@ internal static class SetupCommand
                 return false;
             }
 
-            if (existing.ExitCode == 0)
-                Claude(claude, ["mcp", "remove", McpClients.ServerName, "--scope", "user"]);
+            if (existing.ExitCode == 0 && Claude(claude, ["mcp", "remove", McpClients.ServerName, "--scope", "user"]) is not { ExitCode: 0 })
+            {
+                stderr.WriteLine($"Claude Code: 'claude mcp remove {McpClients.ServerName}' failed, so nothing was removed. Run setup --remove again.");
+                return false;
+            }
+
             RemoveOurSkill(Path.Combine(SkillsFolder, SkillName));
             stdout.WriteLine(existing.ExitCode == 0
                 ? "Claude Code: unregistered, and the jumpbag skill removed."
@@ -512,7 +529,7 @@ internal static class SetupCommand
                 var existing = File.ReadAllText(file);
                 if (McpClients.RegisteredCommand(client.Format, existing) is not { } current || !IsOurs(current))
                     continue;
-                InstallLayout.BackUpOnce(file);
+                InstallLayout.BackUp(file, McpClients.DropsComments(client.Format, existing));
                 AtomicFile.Write(file, McpClients.Edit(client.Format, existing, null));
                 stdout.WriteLine($"{client.Name}: unregistered from {file}.");
             }
@@ -562,7 +579,7 @@ internal static class SetupCommand
             return false;
         }
 
-        ReplaceFolder(Path.Combine(source, "skill", SkillName), target);
+        InstallLayout.Mirror(Path.Combine(source, "skill", SkillName), target);
         stdout.WriteLine($"Claude Code: registered, and the jumpbag skill installed in {SkillsFolder}.");
         return true;
     }
@@ -624,7 +641,7 @@ internal static class SetupCommand
         try
         {
             stdout.WriteLine($"Installing the watcher service to {root}");
-            ReplaceFolder(Path.Combine(source, "packs"), Path.Combine(root, "packs"));
+            InstallLayout.Mirror(Path.Combine(source, "packs"), Path.Combine(root, "packs"));
             var serviceDir = Path.Combine(root, "service");
             Directory.CreateDirectory(serviceDir);
             File.Copy(Path.Combine(source, "jumpbag-service.exe"), Path.Combine(serviceDir, "jumpbag-service.exe"), overwrite: true);

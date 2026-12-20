@@ -161,13 +161,58 @@ public sealed class InstallLayoutTests : IDisposable
     }
 
     [Fact]
+    public void ASettingsFileWithCommentsGetsAnotherBackupBecauseAnEditDropsThem()
+    {
+        var config = Path.Combine(root, "mcp.json");
+        File.WriteAllText(config, "{ }");
+        InstallLayout.BackUp(config, losesComments: false);
+        File.WriteAllText(config, "{ /* mine */ }");
+        InstallLayout.BackUp(config, losesComments: true);
+
+        var backups = Directory.GetFiles(root, "mcp.json.jumpbag-backup*").Select(File.ReadAllText).Order(StringComparer.Ordinal);
+        Assert.Equal(["{ /* mine */ }", "{ }"], backups);
+    }
+
+    [Theory]
+    [InlineData("{ \"servers\": {}, }", false)] // a comma at the end is no comment
+    [InlineData("{ // mine\n \"servers\": {} }", true)]
+    [InlineData("{ \"a\": \"http://x\" }", false)]
+    [InlineData(null, false)]
+    public void KnowsWhenAnEditWouldDropComments(string? existing, bool drops) =>
+        Assert.Equal(drops, McpClients.DropsComments(McpConfigFormat.VsCodeJson, existing));
+
+    [Fact]
+    public void MirroringAFolderRemovesWhatIsGoneAndNeverLeavesItWithoutItsMarker()
+    {
+        var from = Directory.CreateDirectory(Path.Combine(root, "from", "playbooks")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(from, InstallLayout.SkillMarker), "");
+        File.WriteAllText(Path.Combine(from, "SKILL.md"), "new");
+        File.WriteAllText(Path.Combine(from, "playbooks", "wsl.md"), "new");
+        var to = Directory.CreateDirectory(Path.Combine(root, "to", "playbooks", "gone")).Parent!.Parent!.FullName;
+        File.WriteAllText(Path.Combine(to, InstallLayout.SkillMarker), "");
+        File.WriteAllText(Path.Combine(to, "SKILL.md"), "old");
+        File.WriteAllText(Path.Combine(to, "playbooks", "old.md"), "old");
+        File.WriteAllText(Path.Combine(to, "playbooks", "gone", "x.md"), "old");
+
+        using (File.Open(Path.Combine(to, "SKILL.md"), FileMode.Open, FileAccess.Read, FileShare.Read)) // an editor has it open
+            Assert.Throws<IOException>(() => InstallLayout.Mirror(from, to));
+        Assert.True(InstallLayout.IsOurSkill(to)); // so the next setup can finish it
+
+        InstallLayout.Mirror(from, to);
+
+        Assert.Equal("new", File.ReadAllText(Path.Combine(to, "SKILL.md")));
+        Assert.Equal([InstallLayout.SkillMarker, "SKILL.md", @"playbooks\wsl.md"], Directory.GetFiles(to, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(to, f)).Order(StringComparer.Ordinal));
+        Assert.False(Directory.Exists(Path.Combine(to, "playbooks", "gone")));
+    }
+
+    [Fact]
     public void TheFirstBackupIsKept()
     {
         var config = Path.Combine(root, "settings.json");
         File.WriteAllText(config, "original");
-        InstallLayout.BackUpOnce(config);
+        InstallLayout.BackUp(config, losesComments: false);
         File.WriteAllText(config, "edited by setup");
-        InstallLayout.BackUpOnce(config);
+        InstallLayout.BackUp(config, losesComments: false);
 
         Assert.Equal("original", File.ReadAllText(config + ".jumpbag-backup"));
     }

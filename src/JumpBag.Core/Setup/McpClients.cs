@@ -65,6 +65,23 @@ public static class McpClients
     }
 
     private static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    /// <summary>Whether Edit would drop comments from this file. Codex's TOML keeps its own.</summary>
+    public static bool DropsComments(McpConfigFormat format, string? existing)
+    {
+        if (format == McpConfigFormat.CodexToml || string.IsNullOrWhiteSpace(existing))
+            return false;
+        try
+        {
+            using var withoutComments = JsonDocument.Parse(existing, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Disallow, AllowTrailingCommas = true });
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     /// <summary>
