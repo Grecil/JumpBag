@@ -62,3 +62,77 @@ Describe 'RollBack' {
         @($script:calls | Where-Object { $_[0] -eq '/export-driver' }).Count | Should -Be 0
     }
 }
+
+Describe 'Restore' {
+    BeforeAll {
+        function Get-BackupRoot { return $TestDrive }
+        function pnputil.exe { $script:calls += , $args; $global:LASTEXITCODE = 0 }
+    }
+
+    BeforeEach {
+        $script:calls = @()
+    }
+
+    It 'does not fail when the backup is missing and the driver never changed' {
+        Mock GetDeviceDriver { @{ device = 'Dev'; present = $true; version = '1.2.3'; provider = 'Acme' } }
+        { Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' } } | Should -Not -Throw
+        $script:calls | Should -BeNullOrEmpty
+    }
+
+    It 'fails when the backup is missing and the driver version changed' {
+        Mock GetDeviceDriver { @{ device = 'Dev'; present = $true; version = '1.0.0'; provider = 'Acme' } }
+        { Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' } } | Should -Throw '*backup*missing*'
+    }
+}
+
+Describe 'drivers.backup' {
+    BeforeAll {
+        function Get-BackupRoot { return $TestDrive }
+    }
+
+    BeforeEach {
+        $script:BackupFolder = $null
+        $script:KeptBackup = $false
+    }
+
+    It 'removes and verifies the saved day folder when undone on a later day' {
+        $oldFolder = Join-Path $TestDrive 'all-2026-01-15'
+        New-Item -ItemType Directory -Path $oldFolder -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $oldFolder 'oem1.inf') -Value ''
+        $captured = @{ folder = $oldFolder; existed = $false }
+
+        RemoveBackup -Captured $captured
+        Test-Path -LiteralPath $oldFolder | Should -BeFalse
+        $state = GetBackupState
+        $state.folder | Should -Be $oldFolder
+        $state.existed | Should -BeFalse
+    }
+
+    It 'does not fail when the user already deleted the backup folder' {
+        $oldFolder = Join-Path $TestDrive 'all-2026-01-16'
+        $captured = @{ folder = $oldFolder; existed = $false }
+
+        { RemoveBackup -Captured $captured } | Should -Not -Throw
+        $state = GetBackupState
+        $state.folder | Should -Be $oldFolder
+        $state.existed | Should -BeFalse
+    }
+
+    It 'does not fail when a person deleted a folder that was there before the backup' {
+        $captured = @{ folder = (Join-Path $TestDrive 'all-2026-01-17'); existed = $true }
+        RemoveBackup -Captured $captured
+        (GetBackupState).existed | Should -BeTrue
+    }
+
+    It 'uses Gregorian year in backup folder names under non-Gregorian cultures' {
+        $saved = [Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('th-TH')
+            $expectedYear = [datetime]::Now.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+            (GetBackupState).folder | Should -Be (Join-Path $TestDrive "all-$expectedYear")
+        }
+        finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $saved
+        }
+    }
+}

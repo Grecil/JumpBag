@@ -144,6 +144,9 @@ function Restore {
     param([string] $Device, [hashtable] $Captured)
 
     if (-not $Captured.present) { return }
+    # Nothing to reinstall when the change never took effect or is already undone.
+    $now = GetDeviceDriver -Device $Device
+    if ($now.present -and $now.version -eq $Captured.version -and (-not $Captured.provider -or $now.provider -eq $Captured.provider)) { return }
     $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $Captured.version
     $infs = @(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue)
     if ($infs.Count -eq 0) { throw "The backup of $($Captured.version) ($backup) is missing, so it can't be reinstalled." }
@@ -157,13 +160,23 @@ function Restore {
 
 # ----- backup of every third-party driver -----
 
+$script:BackupFolder = $null
+$script:KeptBackup = $false
+
+function Get-BackupFolder {
+    if ($script:BackupFolder) { return $script:BackupFolder }
+    return Join-Path (Get-BackupRoot) ('all-' + (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture))
+}
+
 function GetBackupState {
-    $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
-    return @{ folder = $folder; existed = (Test-Path -LiteralPath $folder) }
+    $folder = Get-BackupFolder
+    $script:BackupFolder = $folder
+    return @{ folder = $folder; existed = ($script:KeptBackup -or (Test-Path -LiteralPath $folder)) }
 }
 
 function BackUpAll {
-    $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
+    $folder = Get-BackupFolder
+    $script:BackupFolder = $folder
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     pnputil.exe /export-driver * $folder | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Exporting drivers failed (exit code $LASTEXITCODE)." }
@@ -171,7 +184,7 @@ function BackUpAll {
 }
 
 function TestBackedUp {
-    $folder = Join-Path (Get-BackupRoot) ('all-' + (Get-Date -Format 'yyyy-MM-dd'))
+    $folder = Get-BackupFolder
     if (@(Get-ChildItem -LiteralPath $folder -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
     # pnputil exports only drivers added to Windows (oem*.inf). A PC with none has nothing to back up,
     # and an empty backup is the right result there, not a failure.
@@ -180,7 +193,11 @@ function TestBackedUp {
 
 function RemoveBackup {
     param([hashtable] $Captured)
-    if (-not $Captured.existed -and (Test-Path -LiteralPath $Captured.folder)) {
+    # Remember the saved folder so the follow-up GetBackupState check inspects that day's folder, not today's.
+    if ($Captured.folder) { $script:BackupFolder = $Captured.folder }
+    # A folder that was there before isn't ours to remove, so it doesn't matter if a person deleted it since.
+    $script:KeptBackup = [bool]$Captured.existed
+    if (-not $Captured.existed -and $Captured.folder -and (Test-Path -LiteralPath $Captured.folder)) {
         Remove-Item -LiteralPath $Captured.folder -Recurse -Force
     }
 }
