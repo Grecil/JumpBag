@@ -26,7 +26,7 @@
 
 ## New PC: export and import
 
-1. On the old PC: `winget export -o "%USERPROFILE%\Desktop\apps.json"` (read-only; apps winget can't match are reported and skipped).
+1. On the old PC: `winget export -o "$env:USERPROFILE\Desktop\apps.json"` (read-only; apps winget can't match are reported and skipped).
 2. Review the list with the user and remove what they don't want.
 3. On the new PC: `winget import -i apps.json` (Confirm tier: it installs everything listed).
 

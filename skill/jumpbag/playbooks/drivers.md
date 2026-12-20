@@ -5,7 +5,7 @@
 ## Rules
 
 - **Start with `get_devices`.** It lists problem devices with Device Manager's code explained, and for graphics, network, audio, Bluetooth, storage, camera and USB devices plus anything with a non-Microsoft driver: the installed driver and its age, older versions still on the PC (and which one a rollback would return to), and newer versions on disk but not in use. `windows_update: true` also searches Windows Update for driver updates (online, up to a minute).
-- **Official sources only** (Safety principle 7): Windows Update (Settings, Windows Update, Advanced options, Optional updates) or the PC or device maker's site. Never driver-updater tools or driver-download sites.
+- **Official sources only:** Windows Update (Settings, Windows Update, Advanced options, Optional updates) or the PC or device maker's site. Never driver-updater tools or driver-download sites.
 - **Rollbacks go through the drivers pack**, which exports the current driver first so undo can reinstall it:
   - `drivers.rollback`: audio, camera, Bluetooth, scanner, fingerprint and printer devices.
   - `drivers.rollback-network`: Wi-Fi and Ethernet. The connection drops for a while, including this session's; if the router doesn't answer within 90 seconds afterwards, it reverts on its own.

@@ -24,15 +24,15 @@ robocopy copies folder contents (not the folder itself). Quote paths with spaces
 
 | Goal | Command |
 | --- | --- |
-| Copy everything, keep timestamps, resumable, with a log | `robocopy "C:\Data" "E:\Data" /E /COPY:DAT /DCOPY:DAT /Z /R:2 /W:5 /MT:8 /LOG:"%USERPROFILE%\Desktop\copy.log" /TEE /NP` |
+| Copy everything, keep timestamps, resumable, with a log | `robocopy "C:\Data" "E:\Data" /E /COPY:DAT /DCOPY:DAT /Z /R:2 /W:5 /MT:8 /LOG:"$env:USERPROFILE\Desktop\copy.log" /TEE /NP` |
 | Dry run of the same | add `/L` |
 | Mirror a backup (deletes extras in the destination) | `robocopy "C:\Users\you\Documents" "E:\Backup\Documents" /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /MT:8 /LOG:... /TEE /NP` (after a `/L` run and an explicit yes) |
 | Only newer or changed files | the default behavior; add `/XO` to skip files that are older in the source |
-| Skip folders or files | `/XD node_modules .git "$RECYCLE.BIN"` and `/XF *.tmp *.log` |
+| Skip folders or files | `/XD node_modules .git '$RECYCLE.BIN'` and `/XF *.tmp *.log` |
 | Move to another drive | `/E /MOVE`, after a `/L` run and an explicit yes; check the copy before anything else is deleted |
 | Files in use or protected (admin) | `/B` (backup mode), from an elevated terminal |
 
-Option notes: `/E` includes empty subfolders; `/COPY:DAT` copies data, attributes and timestamps (`/COPYALL` also copies permissions and owner, which needs admin and is rarely wanted for personal backups); `/R:2 /W:5` limits retries (the default of a million retries hangs on locked files); `/MT:8` copies with 8 threads (good for many small files; use fewer on HDDs).
+Option notes: `/E` includes empty subfolders; `/COPY:DAT` copies data, attributes and timestamps (`/COPYALL` also copies permissions and owner, which needs admin and is rarely wanted for personal backups); `/R:2 /W:5` limits retries (the default of a million retries hangs on locked files); `/MT:8` copies with 8 threads (good for many small files; use fewer on HDDs). In PowerShell, keep the single quotes around `'$RECYCLE.BIN'`: in double quotes it loses its name.
 
 ## Exit codes
 

@@ -22,7 +22,7 @@
 ```
 gpresult /r                                  # summary for the current user and computer
 gpresult /scope computer /r                  # computer part (admin)
-gpresult /h "%USERPROFILE%\Desktop\gp.html"  # full HTML report (admin for the computer part)
+gpresult /h "$env:USERPROFILE\Desktop\gp.html"  # full HTML report (admin for the computer part)
 ```
 
 Look for "Applied Group Policy Objects" (domain) or "Local Group Policy". For MDM, Settings, Accounts, Access work or school, Info, shows the policies an organization pushes, and can create a report.

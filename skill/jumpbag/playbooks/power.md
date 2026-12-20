@@ -13,13 +13,13 @@
 
 | Question | Command | Admin |
 | --- | --- | --- |
-| How worn is the battery? | `powercfg /batteryreport /output "%USERPROFILE%\Desktop\battery-report.html"` | No |
-| Why did it drain overnight or in standby? | `powercfg /sleepstudy /output "%USERPROFILE%\Desktop\sleep-study.html"` (Modern Standby devices) | Yes |
+| How worn is the battery? | `powercfg /batteryreport /output "$env:USERPROFILE\Desktop\battery-report.html"` | No |
+| Why did it drain overnight or in standby? | `powercfg /sleepstudy /output "$env:USERPROFILE\Desktop\sleep-study.html"` (Modern Standby devices) | Yes |
 | What keeps it awake right now? | `powercfg /requests` | Yes |
 | What woke it up last time? | `powercfg /lastwake` | No |
 | What may wake it in future? | `powercfg /waketimers` and `powercfg /devicequery wake_armed` | Yes / No |
 | Which sleep states work? | `powercfg /a` | No |
-| General power problems | `powercfg /energy /output "%USERPROFILE%\Desktop\energy-report.html"` (watches for 60 s) | Yes |
+| General power problems | `powercfg /energy /output "$env:USERPROFILE\Desktop\energy-report.html"` (watches for 60 s) | Yes |
 | Which plan is active? | `powercfg /getactivescheme` and `powercfg /list` | No |
 
 `get_hardware_health` already gives battery wear and cycle count; the battery report adds history and estimated runtime.

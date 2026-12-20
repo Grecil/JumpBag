@@ -10,7 +10,7 @@
   - `repair.sfc` (Confirm): `sfc /scannow`; verified from the CBS log.
   - `repair.wu-cache.reset` (Confirm, with undo): sets the Windows Update download cache aside and starts with an empty one.
   Show `jumpbag plan <action>`, get a yes, then `jumpbag run <action> --yes` through a session (`jumpbag session start`) or from an elevated terminal. DISM and SFC replace damaged files with good copies, so there is nothing to undo, and the plan says so.
-- **Read-only checks run freely:** `/ScanHealth`, `/AnalyzeComponentStore`, `sfc /verifyonly`, `chkdsk C: /scan`, and reading logs.
+- **Read-only checks run freely:** `/ScanHealth`, `/AnalyzeComponentStore`, `sfc /verifyonly`, and reading logs. `chkdsk C: /scan` runs online and can repair NTFS errors online (add `/forceofflinefix` to skip online repair).
 - `chkdsk /f` isn't in the pack yet. After the user agrees, run it with administrator rights (`jumpbag exec -- chkdsk D: /f` in a session). On the system drive it can't run while Windows is using it: it asks to schedule the check for the next restart, so have the user run `chkdsk C: /f` in an elevated terminal and answer Y.
 - **Never run `DISM /StartComponentCleanup /ResetBase`** unless the user explicitly wants it and understands it: it makes every installed update permanent (they can no longer be uninstalled).
 - All of these need administrator rights.
@@ -54,12 +54,12 @@ The `:1` is the image index; list them with `DISM /Get-WimInfo /WimFile:E:\sourc
 
 ## Logs
 
-- SFC: `%windir%\Logs\CBS\CBS.log`. Search it for `[SR]` lines: `findstr /c:"[SR]" %windir%\Logs\CBS\CBS.log`. Lines with "Cannot repair member file" name the files SFC couldn't fix.
-- DISM: `%windir%\Logs\DISM\dism.log`. The last error lines explain failures.
+- SFC: `$env:windir\Logs\CBS\CBS.log`. Search it for `[SR]` lines: `findstr /c:"[SR]" $env:windir\Logs\CBS\CBS.log`. Lines with "Cannot repair member file" name the files SFC couldn't fix.
+- DISM: `$env:windir\Logs\DISM\dism.log`. The last error lines explain failures.
 
 ## chkdsk
 
-- `chkdsk C: /scan` checks the file system online and read-only. It is safe any time.
+- `chkdsk C: /scan` checks an NTFS file system online and can repair errors online. Add `/forceofflinefix` to skip online repair and queue defects for `/spotfix` instead.
 - If it reports errors: `chkdsk C: /f` schedules a repair at the next reboot for the system drive. That boot takes longer. Use `/r` (find bad sectors) only on HDDs; it is slow, and on a failing drive it can make things worse, so back up first.
 - Prefer `Repair-Volume -DriveLetter C -Scan` and then `-SpotFix` (the modern equivalent), which fixes only what the scan found.
 

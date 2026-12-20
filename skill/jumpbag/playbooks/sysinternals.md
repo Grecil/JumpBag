@@ -15,7 +15,7 @@
 
 | Question | Tool | How |
 | --- | --- | --- |
-| What starts with Windows, all of it? | Autoruns / `autorunsc` | `autorunsc -a * -c -h -s -m -accepteula > "%USERPROFILE%\Desktop\autoruns.csv"` lists every autostart place as CSV, with hashes and signatures, hiding Microsoft entries (`-m`) |
+| What starts with Windows, all of it? | Autoruns / `autorunsc` | `autorunsc -a * -c -h -s -m -accepteula > "$env:USERPROFILE\Desktop\autoruns.csv"` lists every autostart place as CSV, with hashes and signatures, hiding Microsoft entries (`-m`) |
 | Is this process legitimate? | Process Explorer | Check the Company and Verified Signer columns (Options, Verify Image Signatures); the VirusTotal column (Options, Check VirusTotal) uploads hashes only |
 | What is a program doing? | Process Monitor | Set a filter first (Process Name is X), capture briefly, then stop. Unfiltered captures are huge |
 | What is locking this file? | Handle | `handle.exe -accepteula "<part of the path or file name>"` names the process holding it |

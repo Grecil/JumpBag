@@ -35,7 +35,7 @@ Get-Volume | Format-Table DriveLetter, FileSystemLabel, FileSystem, Size, SizeRe
 
 ## MBR or GPT
 
-`PartitionStyle` from `Get-Disk`: GPT is required for UEFI boot and disks over 2 TB. Converting a data disk with `convert gpt` erases it. Converting the system disk without data loss uses `mbr2gpt /validate` (read-only check) and then `mbr2gpt /convert`, and the firmware must then be switched to UEFI. It is Confirm tier with a backup first.
+`PartitionStyle` from `Get-Disk`: GPT is required for UEFI boot and disks over 2 TB. Converting a data disk with `convert gpt` erases it. Converting the system disk without data loss uses `mbr2gpt /validate` (read-only check) and then `mbr2gpt /convert` (add `/allowFullOS` when running from Windows instead of Windows PE), and the firmware must then be switched to UEFI. It is Confirm tier with a backup first.
 
 ## Health first
 

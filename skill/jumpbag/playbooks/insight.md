@@ -2,7 +2,7 @@
 
 # Windows insight (read-only)
 
-The read-only tools from the `jumpbag` MCP server describe this PC and change nothing. The rules in [SKILL.md](../SKILL.md) apply; these add to them.
+The diagnostic tools from the `jumpbag` MCP server describe this PC and change nothing in Windows. Only `get_kernel_memory` with `remember=true` writes a small sample file in `%LOCALAPPDATA%\JumpBag`. The rules in [SKILL.md](../SKILL.md) apply; these add to them.
 
 ## Rules
 
@@ -21,7 +21,7 @@ The read-only tools from the `jumpbag` MCP server describe this PC and change no
 | "Where did my disk space go", "free up space" | `get_disk_usage` |
 | "Why is boot slow", "what starts with Windows" | `get_boot_performance`, `get_startup_items`, `get_services` |
 | "Why is my PC slow", "what's using memory or CPU" | `get_memory_usage`, `get_system_overview` |
-| "Slower and slower until I restart", memory full with little open, error 1450 | `get_kernel_memory`: kernel pools, the pool tags and drivers using them, growth since a remembered sample (a leak), trace sessions near the limit, handle leaks |
+| "Slower and slower until I restart", memory full with little open, error 1450 | `get_kernel_memory`: kernel pools, the pool tags and drivers using them, growth since a remembered sample (`remember=true` saves one), trace sessions near the limit, handle leaks |
 | "Disk at 100%", "fans loud", "game stutters", "what is busy right now" | `get_activity`: CPU, disk I/O, GPU and video memory per process, how busy each disk is, and Windows' own background work (updates, scans, indexing) |
 | Sleep, wake-ups, battery drain in sleep, slow on battery, throttling | `get_power_status`, then the **power** playbook |
 | Crashes, freezes, blue screens, battery, disk health | `get_hardware_health` |
@@ -52,8 +52,8 @@ Follow the matching playbook for the full method:
 ## Reading results
 
 - Every result has `notes`. Read them: they say what was missing and why. Most often it's "needs administrator rights".
-- If important data needs admin rights, tell the user once. They can get it by starting Claude Code from an elevated terminal (right-click Terminal, then "Run as administrator").
-- Changes that need admin rights need this client started elevated (SKILL.md, rule 5).
+- If important data needs admin rights, tell the user once. Start a session (`jumpbag session start` or the `start_session` tool) and run JumpBag's read-only commands through it, such as `jumpbag events` or `jumpbag snapshot` (SKILL.md, rule 5).
+- Changes that need admin rights also use a session (`jumpbag session start` or the `start_session` tool), unless the client is already elevated (SKILL.md, rule 5).
 - `partial: true` on disk results means the scan hit its time budget, so sizes are lower bounds. Call again with a larger `budget_seconds` (for example 90) if the answer depends on it.
 - Sizes come as bytes plus a readable `size`. Report them with units, rounded (for example "14.8 GB").
 

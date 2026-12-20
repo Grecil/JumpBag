@@ -54,7 +54,7 @@ WSL disks grow and never shrink by themselves. The tool reports each distro's di
 
 - Move a big distro to another drive: `wsl.distro.move` (undo moves it back).
 - Docker: move its data in Docker Desktop (Settings, Resources, Advanced, Disk image location). `docker system df` shows what fills it. Pruning deletes images and volumes, so it's the user's call.
-- Clean inside the distro (caches, old builds) first. A sparse disk gives freed space back to Windows on its own (`wsl --manage <distro> --set-sparse true`), but the pack doesn't switch it yet. If the user wants it, they run it themselves after a backup (`wsl --export`).
+- Clean inside the distro (caches, old builds) first. A sparse disk gives freed space back to Windows on its own, but Microsoft disables it by default because it can corrupt data (especially if the Windows drive runs out of space). Recent WSL requires `wsl --manage <distro> --set-sparse true --allow-unsafe`, and the pack doesn't switch it. Only if the user accepts that risk and backs up first (`wsl --export`), have them run it themselves.
 
 ## Putting WSL and Docker on another drive
 

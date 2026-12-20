@@ -15,7 +15,7 @@
 ```powershell
 manage-bde -status C:
 Get-BitLockerVolume | Format-Table MountPoint, VolumeStatus, ProtectionStatus, EncryptionPercentage, KeyProtector
-manage-bde -protectors -get C:        # lists protectors; this also shows the key, so don't paste its output
+(Get-BitLockerVolume -MountPoint C:).KeyProtector | Format-Table KeyProtectorType, KeyProtectorId  # types and IDs only, never the key
 ```
 
 | Field | Meaning |
@@ -27,7 +27,7 @@ manage-bde -protectors -get C:        # lists protectors; this also shows the ke
 
 ## Is the recovery key backed up?
 
-- Microsoft account: the user signs in at `aka.ms/myrecoverykey` and checks that the key ID matches the one shown by `manage-bde -protectors -get C:` (compare only the first characters of the ID, not the key).
+- Microsoft account: the user signs in at `aka.ms/myrecoverykey` and checks that the key ID matches the one shown by `(Get-BitLockerVolume -MountPoint C:).KeyProtector | Select-Object KeyProtectorType, KeyProtectorId` (compare only the first characters of the ID, and don't run `manage-bde -protectors -get`, because it prints the key).
 - Work or school PCs: the organization stores it (Entra ID or Active Directory); IT can retrieve it.
 - Otherwise: a printed copy or a file on a USB drive. If none exists, back it up before anything else: Control Panel, BitLocker Drive Encryption, "Back up your recovery key".
 

@@ -56,4 +56,4 @@ Filter by `ProviderName` when IDs are reused by different sources. Use `-MaxEven
 
 ## Exporting for someone else
 
-`wevtutil epl System "%USERPROFILE%\Desktop\system.evtx" /q:"*[System[TimeCreated[timediff(@SystemTime) <= 604800000]]]"` exports the last 7 days (read-only for the source). Tell the user it contains personal details before they share it.
+`wevtutil epl System "$env:USERPROFILE\Desktop\system.evtx" /q:"*[System[TimeCreated[timediff(@SystemTime) <= 604800000]]]"` exports the last 7 days (read-only for the source). Tell the user it contains personal details before they share it.

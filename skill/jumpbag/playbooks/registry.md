@@ -19,7 +19,7 @@ The registry is Windows' settings database. Almost every setting lives there. Th
 2. **Read the current value** with `query_registry`, for example path `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` and value `HideFileExt`. It reads every hive this process can open; the SAM and SECURITY hives need SYSTEM.
 3. **Plan the change.** `jumpbag plan` validates it and shows each step without changing anything.
 4. **Ask the user.** Give the current value, the new value, the effect, when it applies, and the undo command.
-5. **Run it** once the user has agreed, with `--yes`. HKLM changes need this client started elevated.
+5. **Run it** once the user has agreed, with `--yes`. For HKLM changes, start a session (`jumpbag session start` or the `start_session` tool) unless the client is already elevated.
 6. **Make it take effect.** Tell the user whether it needs nothing, an Explorer restart, a sign-out or a reboot. Don't restart Explorer or reboot yourself; ask.
 7. **Confirm it worked.** If it didn't, check [troubleshooting](registry/editing.md#troubleshooting), and offer `jumpbag undo`.
 
@@ -48,7 +48,7 @@ jumpbag undo <entry-id>
 
 Which `jumpbag.exe` to run:
 
-- **Run** `jumpbag ...`: setup puts it on PATH, and the full path is `$env:LOCALAPPDATA\JumpBag\current\jumpbag.exe`. Actions marked `elevation: required` (every HKLM change) need it run from an elevated terminal: start this client with Run as administrator, or give the user the command to run in one.
+- **Run** `jumpbag ...`: setup puts it on PATH, and the full path is `$env:LOCALAPPDATA\JumpBag\current\jumpbag.exe`. For actions marked `elevation: required` (every HKLM change), start a session (`jumpbag session start` or the `start_session` tool), or run the command in an elevated terminal.
 - One journal, `%LOCALAPPDATA%\JumpBag\journal`, holds every change, elevated or not. Changes made before this version as administrator are in `%ProgramData%\JumpBag\journal`: pass `--journal` with that folder to undo one.
 
 ## Reference

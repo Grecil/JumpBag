@@ -20,7 +20,7 @@ Windows searches the machine PATH first, then the user PATH. The first match win
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `python` or `python3` opens the Microsoft Store | The Store's placeholder in WindowsApps comes first, or it's the only `python3` (python.org installs no `python3.exe`) | Settings, Apps, Advanced app settings, App execution aliases: turn off "App Installer python.exe" and "python3.exe". Use `py` (the Python launcher) or `python` |
-| An old Python, Node or Java runs | Another copy sits earlier on PATH (the tool lists what it hides) | `dev.path.add entry="<folder of the one you want>" position=start`, or remove the old one's folder. A version manager (pyenv-win, nvm, fnm) is better for several versions |
+| An old Python, Node or Java runs | Another copy sits earlier on PATH (the tool lists what it hides) | `dev.path.add entry="<folder of the one you want>" position=start` changes the user PATH only, so it won't beat a copy in the machine PATH (which comes first). Remove the old copy's folder instead (`dev.path.remove-machine` for the machine PATH). A version manager (pyenv-win, nvm, fnm) is better for several versions |
 | "is not recognized as an internal or external command" | Its folder isn't on PATH, or the terminal was opened before the install | Open a new terminal; else `dev.path.add` with the folder that holds the .exe |
 | PATH repeats or lists dead folders | Installers add and never remove | `dev.path.dedupe`, `dev.path.remove`. The tool skips folders that installers create later (`.dotnet\tools`, `go\bin`, `.cargo\bin`) |
 

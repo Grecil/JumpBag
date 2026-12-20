@@ -10,7 +10,7 @@ There's no pack: create tasks with PowerShell's ScheduledTasks cmdlets or `schta
 - **Put the user's tasks in their own folder**, such as `\Jobs\`, so they're easy to list and never mixed with Windows' own (`\Microsoft\Windows\`). Don't use `\JumpBag\`: JumpBag's own tasks live there.
 - **Put the command in a script file** and have the task run the script. Long command lines with nested quotes break, and a script can log its own output.
 - **Use the PowerShell cmdlets for anything beyond the simplest task.** `schtasks /create` can't set the working directory or the power and battery conditions.
-- **Admin rights:** a task that runs as the user, only while they're signed in, needs none. Running as SYSTEM, with highest privileges, as another account, or while signed out usually needs the session: `jumpbag exec --ps "..."`.
+- **Admin rights:** a task that runs as the user, only while they're signed in, needs none. Running as SYSTEM, with highest privileges, as another account, or while signed out usually needs the session: `jumpbag exec --ps "..."`. A script that a task runs as SYSTEM or elevated must be in a folder that only administrators can write to.
 - **Never handle the user's password.** A task that runs while signed out as the user with network access needs their password stored with it. Have the user enter it themselves in Task Scheduler (task, Properties, "Run whether user is logged on or not") or run the command in their own terminal. Offer S4U or SYSTEM first (see below).
 
 ## Defaults that bite

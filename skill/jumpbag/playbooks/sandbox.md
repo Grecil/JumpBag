@@ -15,7 +15,8 @@
 
 ```powershell
 Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM   # State: Enabled or Disabled (admin)
-(Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled                 # must be True
+(Get-CimInstance Win32_ComputerSystem).HypervisorPresent                        # True if a hypervisor already runs
+(Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled                 # True if it's on in the firmware; False means nothing while a hypervisor runs
 ```
 
 ## Configuration files (.wsb)

@@ -83,7 +83,7 @@ VBS and Memory Integrity (`...\Control\DeviceGuard`) are hazard keys: the plan n
 | `HKCU\Environment` | any variable name | String or ExpandString | User environment variables | New processes |
 | `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` | any variable name | String or ExpandString | Machine environment variables (`windir`, `SystemRoot`, `ComSpec`, `PATHEXT` are hazards: programs can stop starting) | New processes |
 
-For `Path`, read the whole current value, add to it, and write it back as the same type (usually ExpandString). Never replace it with a single folder.
+For `Path`, use the dev pack so `%VARIABLES%` stay intact. If editing by hand, don't read `Path` with `Get-ItemProperty`, because PowerShell expands `%VARIABLES%` when reading and writing it back loses them. Read the raw value with `(Get-Item HKCU:\Environment).GetValue('Path', $null, 'DoNotExpandEnvironmentNames')` or `reg query`, add to it, and write it back as the same type (usually ExpandString). Never replace it with a single folder.
 
 ## Windows Update and privacy policies
 
