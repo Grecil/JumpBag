@@ -26,7 +26,7 @@ public sealed partial class ExecRunner(Journal journal)
     {
         var name = Path.GetFileNameWithoutExtension(program);
         if (name.Equals("powershell", StringComparison.OrdinalIgnoreCase) || name.Equals("pwsh", StringComparison.OrdinalIgnoreCase))
-            return PowerShellScript(arguments, directory) is { } script ? ScriptText(script, directory) : [];
+            return PowerShellScript(arguments, directory, isPwsh: name.Equals("pwsh", StringComparison.OrdinalIgnoreCase)) is { } script ? ScriptText(script, directory) : [];
         if (name.Equals("cmd", StringComparison.OrdinalIgnoreCase))
             return CmdScript(arguments) is { } line ? Chained(line, directory) : [];
         return Command(name, arguments, directory);
@@ -312,51 +312,109 @@ public sealed partial class ExecRunner(Journal journal)
         return Hazards.Service(name, type, StepRunner.CurrentStartType(name)) is { } hazard ? [hazard] : [];
     }
 
-    /// <summary>PowerShell's options that take a value: skipped to find the command after them.</summary>
-    private static readonly HashSet<string> ValueOptions = new(StringComparer.OrdinalIgnoreCase)
+    private enum PowerShellOptionKind { Switch, Value, Command, EncodedCommand, File, Help }
+
+    private sealed record PowerShellOption(string Full, int MinLength, PowerShellOptionKind Kind, string[] Aliases, bool PwshOnly = false, bool WindowsOnly = false);
+
+    // Windows PowerShell and PowerShell 7 accept -, -- or / and unambiguous prefixes (plus short aliases).
+    // Ordered so longer prefixes such as settingsfile and configurationname match before shorter ones.
+    private static readonly PowerShellOption[] PowerShellOptions =
+    [
+        new("command", 1, PowerShellOptionKind.Command, ["c"]),
+        new("commandwithargs", 8, PowerShellOptionKind.Command, ["cwa"], PwshOnly: true),
+        new("encodedarguments", 8, PowerShellOptionKind.Value, ["ea"]),
+        new("encodedcommand", 2, PowerShellOptionKind.EncodedCommand, ["e", "ec"]),
+        new("executionpolicy", 2, PowerShellOptionKind.Value, ["ep"]),
+        new("file", 1, PowerShellOptionKind.File, ["f"]),
+        new("help", 1, PowerShellOptionKind.Help, ["?"]),
+        new("configurationfile", 14, PowerShellOptionKind.Value, [], PwshOnly: true),
+        new("configurationname", 6, PowerShellOptionKind.Value, ["config"]),
+        new("custompipename", 2, PowerShellOptionKind.Value, [], PwshOnly: true),
+        new("importsystemmodules", 3, PowerShellOptionKind.Switch, [], WindowsOnly: true),
+        new("interactive", 3, PowerShellOptionKind.Switch, ["i"], PwshOnly: true),
+        new("inputformat", 3, PowerShellOptionKind.Value, ["if"], PwshOnly: true),
+        new("inputformat", 1, PowerShellOptionKind.Value, ["if"], WindowsOnly: true),
+        new("login", 1, PowerShellOptionKind.Switch, [], PwshOnly: true),
+        new("mta", 1, PowerShellOptionKind.Switch, []),
+        new("noexit", 3, PowerShellOptionKind.Switch, []),
+        new("nologo", 3, PowerShellOptionKind.Switch, []),
+        new("noninteractive", 4, PowerShellOptionKind.Switch, []),
+        new("noprofileloadtime", 10, PowerShellOptionKind.Switch, [], PwshOnly: true),
+        new("noprofile", 3, PowerShellOptionKind.Switch, []),
+        new("outputformat", 1, PowerShellOptionKind.Value, ["of"]),
+        new("psconsolefile", 13, PowerShellOptionKind.Value, [], WindowsOnly: true),
+        new("settingsfile", 2, PowerShellOptionKind.Value, ["settings"], PwshOnly: true),
+        new("sshservermode", 3, PowerShellOptionKind.Switch, ["sshs"], PwshOnly: true),
+        new("sta", 1, PowerShellOptionKind.Switch, []),
+        new("version", 1, PowerShellOptionKind.Value, [], WindowsOnly: true),
+        new("workingdirectory", 2, PowerShellOptionKind.Value, ["wd"]),
+        new("windowstyle", 1, PowerShellOptionKind.Value, ["w"]),
+    ];
+
+    private static string? PowerShellOptionName(string argument)
     {
-        "-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-inputformat", "-if", "-outputformat", "-of", "-version", "-v", "-configurationname", "-workingdirectory", "-wd", "-psconsolefile", "-settingsfile",
-    };
+        if (argument.StartsWith("--", StringComparison.Ordinal))
+            return argument.Length > 2 ? argument[2..] : null;
+        if (argument.Length > 1 && argument[0] is '-' or '/')
+            return argument[1..];
+        return null;
+    }
+
+    private static PowerShellOptionKind? MatchPowerShellOption(string name, bool isPwsh)
+    {
+        foreach (var option in PowerShellOptions)
+        {
+            if ((option.PwshOnly && !isPwsh) || (option.WindowsOnly && isPwsh))
+                continue;
+            if (option.Aliases.Any(alias => name.Equals(alias, StringComparison.OrdinalIgnoreCase)))
+                return option.Kind;
+            if (name.Length >= option.MinLength && name.Length <= option.Full.Length && option.Full.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                return option.Kind;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The script a PowerShell command line runs: -Command's text, -EncodedCommand decoded, -File's contents (read
     /// from <paramref name="directory"/> when relative), or, after its options, the rest as a command.
     /// </summary>
-    internal static string? PowerShellScript(IReadOnlyList<string> arguments, string? directory = null)
+    internal static string? PowerShellScript(IReadOnlyList<string> arguments, string? directory = null, bool isPwsh = false)
     {
         for (var i = 0; i < arguments.Count; i++)
         {
-            var option = arguments[i].ToLowerInvariant();
-            if (option is "-command" or "-c" or "/command" or "/c")
-                return string.Join(' ', arguments.Skip(i + 1));
-            if (option is "-encodedcommand" or "-enc" or "-e" or "-ec")
-            {
-                try
-                {
-                    return i + 1 < arguments.Count ? Encoding.Unicode.GetString(Convert.FromBase64String(arguments[i + 1])) : null;
-                }
-                catch (FormatException)
-                {
-                    return arguments[i + 1]; // not base64: PowerShell refuses it, but check the text anyway
-                }
-            }
+            if (arguments[i] == "--")
+                return i + 1 < arguments.Count ? string.Join(' ', arguments.Skip(i + 1)) : null;
 
-            if (option is "-file" or "-f")
+            if (PowerShellOptionName(arguments[i]) is not { } name || MatchPowerShellOption(name, isPwsh) is not { } kind)
+                return string.Join(' ', arguments.Skip(i)); // the first word that isn't a known option starts the command
+
+            switch (kind)
             {
-                if (i + 1 >= arguments.Count)
+                case PowerShellOptionKind.Command:
+                    return string.Join(' ', arguments.Skip(i + 1));
+                case PowerShellOptionKind.EncodedCommand:
+                    if (i + 1 >= arguments.Count)
+                        return null;
+                    try
+                    {
+                        return Encoding.Unicode.GetString(Convert.FromBase64String(arguments[i + 1]));
+                    }
+                    catch (FormatException)
+                    {
+                        return arguments[i + 1]; // not base64: PowerShell refuses it, but check the text anyway
+                    }
+                case PowerShellOptionKind.File:
+                    if (i + 1 >= arguments.Count || arguments[i + 1] == "-")
+                        return null;
+                    var path = Path.IsPathRooted(arguments[i + 1]) ? arguments[i + 1] : Path.Combine(directory ?? Environment.CurrentDirectory, arguments[i + 1]);
+                    return File.Exists(path) ? File.ReadAllText(path) : null;
+                case PowerShellOptionKind.Help:
                     return null;
-                var path = Path.IsPathRooted(arguments[i + 1]) ? arguments[i + 1] : Path.Combine(directory ?? Environment.CurrentDirectory, arguments[i + 1]);
-                return File.Exists(path) ? File.ReadAllText(path) : null;
+                case PowerShellOptionKind.Value:
+                    i++; // its value
+                    break;
             }
-
-            if (ValueOptions.Contains(option))
-            {
-                i++; // its value
-                continue;
-            }
-
-            if (!option.StartsWith('-'))
-                return string.Join(' ', arguments.Skip(i)); // the first word that isn't an option starts the command
         }
 
         return null;
