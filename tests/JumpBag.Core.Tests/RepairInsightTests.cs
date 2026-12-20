@@ -184,6 +184,61 @@ public class RepairStatusTests
         Assert.StartsWith("[l:20]'shell32.dll'", Assert.Single(scan.UnrepairableExamples), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AFileThatWasRepairedLaterIsNoLongerAProblem()
+    {
+        var scan = RepairCollector.ParseCbs(
+        [
+            .. Run("2026-11-20 10", ["[SR] Cannot repair member file [l:20]'shell32.dll' of Microsoft-Windows-Shell32, version 10.0.26300.1, arch amd64, versionScope neutral", "[SR] Cannot repair member file [l:20]'user32.dll' of Microsoft-Windows-User32, version 10.0.26300.1, arch amd64, versionScope neutral"]),
+            .. Run("2026-11-20 11", ["[SR] Cannot repair member file [l:20]'user32.dll' of Microsoft-Windows-User32, version 10.0.26300.1, arch amd64, versionScope neutral", "[SR] Repairing corrupted file [l:23 ml:24]\"\\??\\C:\\WINDOWS\\System32\"\\[l:22]\"shell32.dll\" from store"]),
+        ]);
+
+        Assert.Equal((1, 1), (scan.RepairedFiles, scan.UnrepairableFiles));
+        Assert.Contains("user32.dll", Assert.Single(scan.UnrepairableExamples), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACleanLaterScanEndsOldFailures()
+    {
+        const string failure = "[SR] Cannot repair member file [l:20]'shell32.dll' of Microsoft-Windows-Shell32, version 10.0.26300.1, arch amd64, versionScope neutral";
+
+        // DISM repaired the store and the file, so the next scan finds nothing and says nothing about it.
+        var clean = RepairCollector.ParseCbs([.. Run("2026-11-20 10", [failure, failure]), .. Run("2026-11-20 11", [])]);
+        Assert.Equal((0, 0), (clean.RepairedFiles, clean.UnrepairableFiles));
+        Assert.Empty(RepairCollector.Findings(null, clean, [], [], [], null));
+
+        // The other way round it's a problem, and one file in two lines of a scan is one file.
+        var broken = RepairCollector.ParseCbs([.. Run("2026-11-20 10", []), .. Run("2026-11-20 11", [failure, failure])]);
+        Assert.Equal(1, broken.UnrepairableFiles);
+
+        // A scan that was stopped early proves nothing about the files it didn't reach.
+        var stopped = RepairCollector.ParseCbs([.. Run("2026-11-20 10", [failure]), .. Run("2026-11-20 11", []).Take(3)]);
+        Assert.Equal(1, stopped.UnrepairableFiles);
+    }
+
+    /// <summary>One scan as SFC logs it: components in hundreds, then the rest.</summary>
+    private static IEnumerable<string> Run(string hour, string[] during)
+    {
+        string At(int minute, string text) => $"{hour}:{minute:00}:00, Info                  CSI    0000000{minute} {text}";
+        yield return At(0, "[SR] Verifying 100 components");
+        yield return At(0, "[SR] Beginning Verify and Repair transaction");
+        yield return At(1, "[SR] Verify complete");
+        yield return At(1, "[SR] Verifying 100 components");
+        foreach (var line in during)
+            yield return At(2, line);
+        yield return At(2, "[SR] Verify complete");
+        yield return At(3, "[SR] Verifying 37 components");
+        yield return At(3, "[SR] Verify complete");
+    }
+
+    [Fact]
+    public void DoesntGiveAnErrorCodeTheWrongMeaning()
+    {
+        Assert.Contains("memory", RepairCollector.UpdateErrorMeaning("0x80070008"), StringComparison.Ordinal);
+        Assert.Contains("unexpected", RepairCollector.UpdateErrorMeaning("0x80240FFF"), StringComparison.Ordinal);
+        Assert.Contains("doesn't apply", RepairCollector.UpdateErrorMeaning("0x80240017"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("0x80070002", "reset the Windows Update cache")]
     [InlineData("0X800F081F", "DISM RestoreHealth")]

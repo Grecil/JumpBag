@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using JumpBag.Core.Accounts;
 using JumpBag.Core.Network;
 using JumpBag.Core.Sharing;
@@ -35,7 +36,7 @@ public sealed record SecurityReport
 }
 
 /// <summary>Reports security posture. It only reads settings; it never changes them.</summary>
-public static class SecurityCollector
+public static partial class SecurityCollector
 {
     public static SecurityReport Collect()
     {
@@ -186,18 +187,23 @@ public static class SecurityCollector
             if (total == 0)
                 return null;
 
-            dynamic history = searcher.QueryHistory(0, Math.Min(total, 50));
-            int count = history.Count;
-            for (var i = 0; i < count; i++)
+            // Newest first. Definition updates alone can fill weeks of it, so look further back until one is found.
+            const int page = 100;
+            for (var start = 0; start < Math.Min(total, 10 * page); start += page)
             {
-                dynamic entry = history.Item(i);
-                int result = entry.ResultCode;
-                int operation = entry.Operation;
-                string title = entry.Title;
-                if (result == 2 && operation == 1 && !IsDefinitionUpdate(title)) // succeeded installation
+                dynamic history = searcher.QueryHistory(start, Math.Min(total - start, page));
+                int count = history.Count;
+                for (var i = 0; i < count; i++)
                 {
-                    DateTime date = entry.Date;
-                    return new LastUpdate(date.ToLocalTime(), title);
+                    dynamic entry = history.Item(i);
+                    int result = entry.ResultCode;
+                    int operation = entry.Operation;
+                    string title = entry.Title;
+                    if (result == 2 && operation == 1 && UpdatesWindows(title)) // succeeded installation
+                    {
+                        DateTime date = entry.Date;
+                        return new LastUpdate(date.ToLocalTime(), title);
+                    }
                 }
             }
         }
@@ -209,8 +215,14 @@ public static class SecurityCollector
         return null;
     }
 
-    /// <summary>Antivirus definition updates arrive daily and say nothing about whether Windows itself is current.</summary>
-    internal static bool IsDefinitionUpdate(string title) =>
-        title.Contains("Security Intelligence Update", StringComparison.OrdinalIgnoreCase)
-        || title.Contains("Definition Update", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether an installed update says that Windows itself is current. Titles are in the display language, so this goes
+    /// by the parts that aren't: "Windows 11", or the build in brackets. Drivers, Store apps, .NET, and what Defender
+    /// and the security platform get on their own say nothing about it.
+    /// </summary>
+    internal static bool UpdatesWindows(string title) =>
+        WindowsOrBuild().IsMatch(title) && !title.Contains(".NET", StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"\bWindows 1\d\b|\(\d{5}\.\d+\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WindowsOrBuild();
 }

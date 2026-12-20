@@ -137,11 +137,22 @@ public class InsightParsingTests
     }
 
     [Theory]
-    [InlineData("Security Intelligence Update for Microsoft Defender Antivirus - KB2267602", true)]
-    [InlineData("2026-11 Cumulative Update for Windows 11 Version 26H2", false)]
-    public void IgnoresDefinitionUpdates(string title, bool isDefinition)
+    [InlineData("Security Intelligence Update for Microsoft Defender Antivirus - KB2267602", false)]
+    [InlineData("Mise à jour de la veille de sécurité pour Microsoft Defender Antivirus - KB2267602 (version 1.467.8.0)", false)]
+    [InlineData("Windows Malicious Software Removal Tool x64 - v5.148 (KB890830)", false)]
+    [InlineData("Lenovo System Driver Update (26.10.0.6)", false)]
+    [InlineData("2026-12 .NET 10.0.16 Security Update for x64 Client (KB5137383)", false)]
+    [InlineData("2026-10 Kumulatives Update für .NET Framework 3.5 und 4.8.1 für Windows 11, version 25H2 für x64 (KB5130000)", false)]
+    [InlineData("Security Update for Microsoft Office 2016 (KB5002700) 64-Bit Edition", false)]
+    [InlineData("Update for Windows Security platform - KB5007651 (Version 10.0.29700.1004)", false)]
+    [InlineData("2026-10 Mise à jour cumulative pour Windows 11, version 25H2 pour les systèmes x64 (KB5130001)", true)]
+    [InlineData("9NBLGGH4NNS1-Microsoft.DesktopAppInstaller", false)]
+    [InlineData("2026-12 Update (KB5143899) (26300.10253)", true)]
+    [InlineData("2026-12 Sicherheitsupdate (KB5143579) (26300.10251)", true)]
+    [InlineData("Windows 11, version 26H2", true)]
+    public void OnlyAnUpdateOfWindowsItselfSaysThatWindowsIsCurrent(string title, bool windows)
     {
-        Assert.Equal(isDefinition, SecurityCollector.IsDefinitionUpdate(title));
+        Assert.Equal(windows, SecurityCollector.UpdatesWindows(title));
     }
 
     [Theory]

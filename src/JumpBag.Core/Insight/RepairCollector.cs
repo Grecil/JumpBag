@@ -1,6 +1,7 @@
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
@@ -32,7 +33,7 @@ public sealed record RepairReport
 /// Whether Windows needs repair: component store health, system files SFC couldn't repair, pending restarts,
 /// Windows Update failures with their codes explained, and the update services. Read-only.
 /// </summary>
-public static class RepairCollector
+public static partial class RepairCollector
 {
     private static readonly string[] UpdateServiceNames = ["wuauserv", "BITS", "CryptSvc", "TrustedInstaller", "UsoSvc"];
 
@@ -191,13 +192,15 @@ public static class RepairCollector
         "0X80073712" or "0X80073701" or "0X800F0831" or "0X800F081F" => "the component store is damaged or missing files: run DISM RestoreHealth, then SFC",
         "0X800F0922" => "it couldn't finish: often a VPN or proxy, or the System Reserved partition is too small",
         "0X80070643" => "the installer failed; for some security updates the recovery partition is too small",
-        "0X80070070" or "0X80070008" => "not enough disk space",
+        "0X80070070" => "not enough disk space",
+        "0X80070008" => "not enough memory was free: close programs or restart, then try again",
         "0X80070005" => "access was denied: security software may be blocking it",
         "0X80070020" => "a file was in use, often by security software",
         "0X8024402C" or "0X80072EE2" or "0X80072EFD" or "0X8024401C" or "0X80244022" or "0X80072F8F" => "Windows Update couldn't reach Microsoft's servers: the network, a proxy, a VPN, or the clock",
         "0X800705B4" => "it timed out",
         "0XC1900101" => "a driver blocked the upgrade: update drivers (especially storage, graphics and Wi-Fi) and unplug extra devices",
-        "0X80240FFF" => "the update doesn't apply or is blocked by a policy",
+        "0X80240017" => "the update doesn't apply to this PC",
+        "0X80240FFF" => "an unexpected error that Windows Update has no other code for: the Windows Update log says more (Get-WindowsUpdateLog)",
         _ => null,
     };
 
@@ -223,36 +226,79 @@ public static class RepairCollector
         }
     }
 
-    /// <summary>SFC and servicing write "[SR]" lines to CBS.log; it is written in English whatever the display language.</summary>
+    /// <summary>One scan in the log: how many components it checked, and what it couldn't repair (key, example).</summary>
+    private sealed class FileScan
+    {
+        public int Components { get; set; }
+        public Dictionary<(string Name, bool Wow), (DateTimeOffset? Time, string Text)> Unrepaired { get; } = [];
+    }
+
+    /// <summary>
+    /// SFC writes "[SR]" lines to CBS.log, in English whatever the display language. A file it couldn't repair counts
+    /// until a later line says it was repaired, or a later scan of as many components doesn't name it.
+    /// </summary>
     internal static SystemFileScan ParseCbs(IEnumerable<string> lines)
     {
-        int repaired = 0, unrepaired = 0;
-        DateTimeOffset? last = null;
-        var examples = new List<string>();
+        var scans = new List<FileScan> { new() };
+        var repaired = new Dictionary<(string Name, bool Wow), DateTimeOffset?>();
+        DateTimeOffset? before = null;
+        var batch = 0;
         foreach (var line in lines.Where(l => l.Contains("[SR]", StringComparison.Ordinal)))
         {
-            var cannot = line.Contains("Cannot repair member file", StringComparison.Ordinal);
-            var fixedFile = line.Contains("Repaired file", StringComparison.Ordinal) || line.Contains("Repairing corrupted file", StringComparison.Ordinal);
-            if (!cannot && !fixedFile)
-                continue;
-
-            if (cannot)
+            DateTimeOffset? at = line.Length >= 19 && DateTime.TryParseExact(line[..19], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var time)
+                ? new DateTimeOffset(time) : null;
+            if (VerifyingLine().Match(line) is { Success: true } verifying && int.TryParse(verifying.Groups[1].Value, CultureInfo.InvariantCulture, out var count))
             {
-                unrepaired++;
-                if (examples.Count < 5 && line.IndexOf("[l:", StringComparison.Ordinal) is var at and >= 0)
-                    examples.Add(line[at..Math.Min(line.Length, at + 120)]);
+                // A scan takes the components a hundred at a time and the rest last, so a batch after a smaller one
+                // starts another scan. So does a long silence.
+                if (batch > 0 && (count > batch || at - before > TimeSpan.FromMinutes(30)))
+                    scans.Add(new FileScan());
+                batch = count;
+                scans[^1].Components += count;
             }
-            else
+            else if (CannotLine().Match(line) is { Success: true } cannot)
             {
-                repaired++;
+                var start = cannot.Groups[1].Index;
+                scans[^1].Unrepaired[(FileName(cannot.Groups[1].Value), line.Contains("Guest= x86", StringComparison.OrdinalIgnoreCase) || line.Contains("arch x86", StringComparison.OrdinalIgnoreCase))] =
+                    (at, line[start..Math.Min(line.Length, start + 120)]);
+            }
+            else if (RepairedLine().Match(line) is { Success: true } repair)
+            {
+                var key = (FileName(repair.Groups[1].Value), line.Contains(@"\SysWOW64", StringComparison.OrdinalIgnoreCase));
+                repaired[key] = at;
+                foreach (var scan in scans)
+                    scan.Unrepaired.Remove(key);
             }
 
-            if (line.Length >= 19 && DateTime.TryParseExact(line[..19], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var time))
-                last = new DateTimeOffset(time);
+            before = at ?? before;
         }
 
-        return new SystemFileScan(repaired, unrepaired, last, examples);
+        for (var i = 0; i < scans.Count; i++)
+        {
+            // A scan that was stopped early says nothing about what it didn't reach. Updates add and remove components.
+            if (scans.Skip(i + 1).Any(later => later.Components > 0 && later.Components >= scans[i].Components * 9L / 10))
+                scans[i].Unrepaired.Clear();
+        }
+
+        var current = scans.SelectMany(s => s.Unrepaired).GroupBy(u => u.Key, u => u.Value).Select(g => g.Last()).ToList();
+        return new SystemFileScan(repaired.Count, current.Count, current.Count > 0 ? current.Max(u => u.Time) : repaired.Values.Max(), [.. current.Take(5).Select(u => u.Text)]);
     }
+
+    /// <summary>The file's name in a log line, which writes it as [l:12]'x.dll', as "\??\C:\Windows\System32"\[l:12]"x.dll" or plain.</summary>
+    private static string FileName(string text) =>
+        LengthMark().Replace(text, "").Replace("\"", "", StringComparison.Ordinal).Replace("'", "", StringComparison.Ordinal).Split('\\')[^1].Trim().ToLowerInvariant();
+
+    [GeneratedRegex(@"\[SR\] Verifying (\d+)")]
+    private static partial Regex VerifyingLine();
+
+    [GeneratedRegex(@"Cannot repair member file (.+?)(?: of |$)")]
+    private static partial Regex CannotLine();
+
+    [GeneratedRegex(@"(?:Repairing corrupted file|Repairing file|Repaired file) (.+?)(?: from store| by copying|$)")]
+    private static partial Regex RepairedLine();
+
+    [GeneratedRegex(@"\[[^\]]*\]")]
+    private static partial Regex LengthMark();
 
     private static double? FolderGb(string folder)
     {
