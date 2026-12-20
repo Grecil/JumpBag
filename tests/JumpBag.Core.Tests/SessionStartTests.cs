@@ -133,6 +133,38 @@ public sealed class SessionStartTests : IDisposable
     }
 
     [Fact]
+    public async Task AProgramThatSaysNothingIsDroppedWhileTheSessionGoesOn()
+    {
+        var self = ProcessTree.Identify(Environment.ProcessId)!;
+        var broker = new SessionBroker(self, TimeSpan.FromMinutes(5), new Journal(Path.Combine(root, "journal")), new CheckpointStore(Path.Combine(root, "checkpoints")))
+        {
+            CreateCheckpoint = _ => throw new IOException("not needed here"),
+            CreatePipe = Pipe,
+            RequestTimeout = TimeSpan.FromMilliseconds(200),
+        };
+        var serve = Task.Run(broker.Serve);
+        using var silent = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
+        await silent.ConnectAsync(5000);
+
+        // The broker closes the connection, so the read ends with nothing.
+        Assert.Equal(0, await silent.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(serve.IsCompleted);
+
+        using var ender = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
+        await ender.ConnectAsync(5000);
+        await ender.WriteAsync("{\"op\":\"end\"}\n"u8.ToArray());
+        Assert.Contains("ended", await new StreamReader(ender).ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)), StringComparison.Ordinal);
+        Assert.Equal(0, await serve.WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
+    private System.IO.Pipes.NamedPipeServerStream Pipe(bool first) => new(
+        pipeName,
+        System.IO.Pipes.PipeDirection.InOut,
+        System.IO.Pipes.NamedPipeServerStream.MaxAllowedServerInstances,
+        System.IO.Pipes.PipeTransmissionMode.Byte,
+        System.IO.Pipes.PipeOptions.Asynchronous | (first ? System.IO.Pipes.PipeOptions.FirstPipeInstance : System.IO.Pipes.PipeOptions.None));
+
+    [Fact]
     public async Task SecondBrokerReturnsBusyExitCodeWhileFirstHoldsMutex()
     {
         using var acquired = new ManualResetEventSlim();

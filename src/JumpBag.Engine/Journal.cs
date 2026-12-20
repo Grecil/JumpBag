@@ -232,16 +232,34 @@ public sealed class Journal(string directory)
     /// Only one change runs at a time. The lock file is held open (and deleted on close) while a change runs;
     /// the operating system releases it if the process dies, so a crash never leaves it stuck.
     /// </summary>
-    public IDisposable AcquireLock()
+    /// <param name="wait">How long to wait for another holder before giving up. Not at all by default.</param>
+    public IDisposable AcquireLock(TimeSpan wait = default)
     {
         System.IO.Directory.CreateDirectory(Directory);
-        try
+        var path = Path.Combine(Directory, "ENGINE.lock");
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
         {
-            return new FileStream(Path.Combine(Directory, "ENGINE.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        }
-        catch (IOException)
-        {
-            throw new EngineException("Another change is in progress. Wait for it to finish, then try again.");
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException) when (waited.Elapsed < wait)
+            {
+                Thread.Sleep(25);
+            }
+            catch (IOException)
+            {
+                throw new EngineException("Another change is in progress. Wait for it to finish, then try again.");
+            }
+            catch (UnauthorizedAccessException) when (waited.Elapsed < wait || waited.Elapsed < TimeSpan.FromSeconds(1))
+            {
+                Thread.Sleep(25); // Windows refuses access for the moment in which it deletes the last holder's file
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw new EngineException($"Windows refuses access to {path}, which JumpBag needs before it changes anything. Check the permissions of that folder.");
+            }
         }
     }
 

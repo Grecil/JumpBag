@@ -58,8 +58,8 @@ public static class DeadmanBackstop
         </Task>
         """;
 
-    /// <summary>A path as one argument: a backslash before the closing quote is doubled, or it would escape the quote.</summary>
-    private static string Quoted(string path) => $"\"{SecurityElement.Escape(path)}{(path.EndsWith('\\') ? "\\" : "")}\"";
+    /// <summary>A path as one argument: the backslashes before the closing quote are doubled, or they would escape the quote.</summary>
+    private static string Quoted(string path) => $"\"{SecurityElement.Escape(path)}{path[path.TrimEnd('\\').Length..]}\"";
 
     /// <summary>Registers the task; disposing the result deletes it. Null when it couldn't be registered.</summary>
     public static IDisposable? Arm(string entryId, TimeSpan window, string exe, string journal, string packs, Action<string>? warn = null, string? dll = null)

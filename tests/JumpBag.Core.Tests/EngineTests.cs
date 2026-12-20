@@ -401,6 +401,45 @@ public sealed class EngineTests : IDisposable
         Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
     }
 
+    [Fact]
+    public async Task ABriefHolderOfTheLockIsWaitedFor()
+    {
+        var (_, journal) = Setup(Manifest(), Script());
+
+        var held = journal.AcquireLock();
+        var next = Task.Run(() => journal.AcquireLock(TimeSpan.FromSeconds(30)));
+        Assert.NotSame(next, await Task.WhenAny(next, Task.Delay(200)));
+        held.Dispose();
+        (await next).Dispose();
+    }
+
+    /// <summary>Windows also refuses access while it deletes the last holder's file. After a moment that's a real refusal, and it says so.</summary>
+    [Fact]
+    public void ALockFileThatWindowsRefusesIsNotAChangeInProgress()
+    {
+        var (_, journal) = Setup(Manifest(), Script());
+        var path = Path.Combine(Directory.CreateDirectory(journal.Directory).FullName, "ENGINE.lock");
+        File.WriteAllText(path, "");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Contains("ENGINE.lock", Assert.Throws<EngineException>(() => journal.AcquireLock()).Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    }
+
+    /// <summary>An agent runs commands in parallel: each takes the lock for a moment, and none may be refused for it.</summary>
+    [Fact]
+    public void CommandsThatCheckAtTheSameMomentAllGetTheirTurn()
+    {
+        var (_, journal) = Setup(Manifest(), Script());
+
+        Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ => journal.AcquireLock(TimeSpan.FromSeconds(30)).Dispose());
+    }
+
     private string Tweak(string tier = "auto-undo") => $"""
         id: test.flag.set
         version: 1.0.0

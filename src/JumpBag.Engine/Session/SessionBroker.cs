@@ -30,6 +30,9 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
     internal Func<CheckpointRequest, CheckpointInfo>? CreateCheckpoint { get; init; }
     internal Func<bool, NamedPipeServerStream> CreatePipe { get; init; } = NewPipe;
 
+    /// <summary>How long a program that connected may take to send its request.</summary>
+    internal TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     public SessionState State { get; } = new();
 
     /// <summary>Takes the session's checkpoint, then serves until the session ends. Returns the process's exit code.</summary>
@@ -181,7 +184,7 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
 
                 // The request comes first and at once: a program that connects and says nothing must not keep the session open.
                 using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                patience.CancelAfter(TimeSpan.FromSeconds(30));
+                patience.CancelAfter(RequestTimeout);
                 if (reader.ReadLineAsync(patience.Token).AsTask().GetAwaiter().GetResult() is not { } line || JsonSerializer.Deserialize<SessionRequest>(line, SessionState.Json) is not { } request)
                     return;
 
@@ -195,9 +198,10 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
                         stop.Cancel();
                         break;
                     case "exec":
-                        if (ClientId(pipe) is not { } client || !ProcessTree.Descends(client, agent))
+                        var client = ClientId(pipe);
+                        if (client is null || !ProcessTree.Descends(client.Value, agent))
                         {
-                            Write(new SessionReply { Type = "refused", Text = $"This session belongs to {agent.Name} (process {agent.Id}) and takes commands only from it and its children. Nothing was run." });
+                            Write(new SessionReply { Type = "refused", Text = WhyNotYours(agent, client is { } id ? ProcessTree.LostAt(id) : null) });
                             break;
                         }
 
@@ -213,6 +217,16 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
                 // It said nothing, or the client went away mid-command; the command itself has finished or been stopped.
             }
         }
+    }
+
+    /// <param name="lostAt">Where the way from the caller up to its agent breaks off, if it does.</param>
+    internal static string WhyNotYours(ProcessIdentity agent, ProcessIdentity? lostAt)
+    {
+        // Git Bash replaces the process that runs a script file, so the script's parent is gone while it runs.
+        var script = lostAt?.Name is "bash" or "sh"
+            ? " This command comes from a script file that Git Bash runs, and that hides who started it. Run jumpbag outside the script, or load the script into your shell ('. script.sh')."
+            : "";
+        return $"This session belongs to {agent.Name} (process {agent.Id}) and takes commands only from it and its children.{script} Nothing was run.";
     }
 
     private static int? ClientId(NamedPipeServerStream pipe) =>

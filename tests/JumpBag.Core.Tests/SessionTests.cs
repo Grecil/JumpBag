@@ -208,6 +208,33 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void FindsWhereTheWayUpToTheAgentBreaksOff()
+    {
+        // cmd is gone while ping still runs, like the process in between when Git Bash runs a script file.
+        using var between = Process.Start(new ProcessStartInfo("cmd.exe", "/c start \"\" /b ping.exe -n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        between.WaitForExit();
+        using var orphan = Process.GetProcessById(ProcessTree.Parents().Single(p => p.Value == between.Id && ProcessTree.Identify(p.Key)?.Name.Equals("ping", StringComparison.OrdinalIgnoreCase) == true).Key);
+        try
+        {
+            Assert.Equal(orphan.Id, ProcessTree.LostAt(orphan.Id)!.Id);
+        }
+        finally
+        {
+            orphan.Kill();
+        }
+    }
+
+    [Fact]
+    public void ARefusedScriptHearsWhatToDoInstead()
+    {
+        var agent = new ProcessIdentity(22684, DateTime.UtcNow, "claude");
+
+        Assert.Contains("script.sh", SessionBroker.WhyNotYours(agent, new(12460, DateTime.UtcNow, "bash")), StringComparison.Ordinal);
+        Assert.DoesNotContain("script", SessionBroker.WhyNotYours(agent, new(1, DateTime.UtcNow, "notepad")), StringComparison.Ordinal);
+        Assert.DoesNotContain("script", SessionBroker.WhyNotYours(agent, null), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReadOnlyCommandsAreForwardedButThoseThatFixThingsArent()
     {
         Assert.Contains("events", SessionRequest.ForwardedCommands);

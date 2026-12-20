@@ -90,6 +90,20 @@ public static class ProcessTree
         return false;
     }
 
+    /// <summary>The process at which the way up ends because its parent is gone. Null when it leads to the top.</summary>
+    internal static ProcessIdentity? LostAt(int pid)
+    {
+        var parents = Parents();
+        for (var depth = 0; depth < 64 && Identify(pid) is { } current && !Hosts.Contains(current.Name); depth++)
+        {
+            if (!parents.TryGetValue(pid, out var parent) || Identify(parent) is not { } next || next.Started > current.Started)
+                return current;
+            pid = parent;
+        }
+
+        return null;
+    }
+
     public static ProcessIdentity? Identify(int pid)
     {
         try
