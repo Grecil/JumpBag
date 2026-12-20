@@ -195,7 +195,7 @@ internal static class SetupCommand
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            stderr.WriteLine($"{what}: {ex.Message} The rest of setup went on. Run it again to finish this part.");
+            stderr.WriteLine($"{what}: {ex.Message} Everything else went on. Run the same command again to finish this part.");
             return false;
         }
     }
@@ -470,10 +470,9 @@ internal static class SetupCommand
                 }
 
                 var updated = McpClients.Edit(client.Format, existing, server);
-                if (existing is not null)
-                    InstallLayout.BackUp(file, McpClients.DropsComments(client.Format, existing));
+                var kept = existing is null ? "" : $" {Kept(client.Format, file, existing)}";
                 AtomicFile.Write(file, updated);
-                stdout.WriteLine($"{client.Name}: registered in {file}{(existing is null ? "" : " (the file as it was before JumpBag is kept as .jumpbag-backup)")}.");
+                stdout.WriteLine($"{client.Name}: registered in {file}.{kept}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
             {
@@ -483,6 +482,16 @@ internal static class SetupCommand
         }
 
         return ok;
+    }
+
+    /// <summary>Saves a client's file before JumpBag edits it, and says where. The edit keeps every setting but no comments.</summary>
+    private static string Kept(McpConfigFormat format, string file, string existing)
+    {
+        var loses = McpClients.DropsComments(format, existing);
+        var backup = Path.GetFileName(InstallLayout.BackUp(file, loses));
+        return loses
+            ? $"The edit removed the file's comments. The file with them is kept beside it as {backup}."
+            : $"The file as it was before JumpBag is kept beside it as {backup}.";
     }
 
     private static bool Unregister(McpClient client, TextWriter stdout, TextWriter stderr)
@@ -514,7 +523,7 @@ internal static class SetupCommand
                 return false;
             }
 
-            RemoveOurSkill(Path.Combine(SkillsFolder, SkillName));
+            InstallLayout.RemoveSkill(Path.Combine(SkillsFolder, SkillName));
             stdout.WriteLine(existing.ExitCode == 0
                 ? "Claude Code: unregistered, and the jumpbag skill removed."
                 : "Claude Code: no jumpbag server was registered, and any jumpbag skill was removed.");
@@ -529,9 +538,9 @@ internal static class SetupCommand
                 var existing = File.ReadAllText(file);
                 if (McpClients.RegisteredCommand(client.Format, existing) is not { } current || !IsOurs(current))
                     continue;
-                InstallLayout.BackUp(file, McpClients.DropsComments(client.Format, existing));
+                var kept = Kept(client.Format, file, existing);
                 AtomicFile.Write(file, McpClients.Edit(client.Format, existing, null));
-                stdout.WriteLine($"{client.Name}: unregistered from {file}.");
+                stdout.WriteLine($"{client.Name}: unregistered from {file}. {kept}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
             {
@@ -587,12 +596,6 @@ internal static class SetupCommand
     private const string SkillName = "jumpbag";
 
     private static string SkillsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "skills");
-
-    private static void RemoveOurSkill(string folder)
-    {
-        if (Directory.Exists(folder) && InstallLayout.IsOurSkill(folder))
-            Directory.Delete(folder, recursive: true);
-    }
 
     private static ProcessResult? Claude(string claude, string[] arguments) =>
         ProcessRunner.Run(claude, arguments, TimeSpan.FromSeconds(60));

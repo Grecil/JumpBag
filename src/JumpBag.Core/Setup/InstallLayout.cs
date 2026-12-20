@@ -223,15 +223,21 @@ public static class InstallLayout
     /// <summary>
     /// Keeps a client's config as it was before JumpBag first touched it: that backup is written once and never
     /// overwritten, so a second run doesn't replace the original with JumpBag's own edit. An edit that loses the file's
-    /// comments gets a dated backup too, because the first one may be older than they are.
+    /// comments gets a dated backup too, because the first one may be older than they are. Returns the backup that
+    /// holds the file as it was before JumpBag, or, when comments go, as it is now.
     /// </summary>
-    public static void BackUp(string file, bool losesComments)
+    public static string BackUp(string file, bool losesComments)
     {
         var backup = file + ".jumpbag-backup";
-        if (!File.Exists(backup))
-            File.Copy(file, backup);
-        else if (losesComments)
-            File.Copy(file, $"{backup}-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true);
+        if (File.Exists(backup))
+        {
+            if (!losesComments)
+                return backup;
+            backup += $"-{DateTime.Now:yyyyMMdd-HHmmss}";
+        }
+
+        File.Copy(file, backup, overwrite: true);
+        return backup;
     }
 
     /// <summary>
@@ -241,7 +247,7 @@ public static class InstallLayout
     public static void Mirror(string from, string to)
     {
         Directory.CreateDirectory(to);
-        foreach (var file in Directory.GetFiles(from).Order(StringComparer.Ordinal)) // the marker file comes first
+        foreach (var file in Directory.GetFiles(from).OrderByDescending(f => Path.GetFileName(f) == SkillMarker))
             File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
         foreach (var folder in Directory.GetDirectories(from))
             Mirror(folder, Path.Combine(to, Path.GetFileName(folder)));
@@ -249,5 +255,17 @@ public static class InstallLayout
             File.Delete(file);
         foreach (var folder in Directory.GetDirectories(to).Where(f => !Directory.Exists(Path.Combine(from, Path.GetFileName(f)))))
             Directory.Delete(folder, recursive: true);
+    }
+
+    /// <summary>Removes JumpBag's skill. The marker goes last, so a file that a program holds leaves a folder that the next run still recognizes.</summary>
+    public static void RemoveSkill(string folder)
+    {
+        if (!Directory.Exists(folder) || !IsOurSkill(folder))
+            return;
+        foreach (var inside in Directory.GetDirectories(folder))
+            Directory.Delete(inside, recursive: true);
+        foreach (var file in Directory.GetFiles(folder).Where(f => Path.GetFileName(f) != SkillMarker))
+            File.Delete(file);
+        Directory.Delete(folder, recursive: true);
     }
 }

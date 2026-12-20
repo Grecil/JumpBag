@@ -167,7 +167,9 @@ public sealed class InstallLayoutTests : IDisposable
         File.WriteAllText(config, "{ }");
         InstallLayout.BackUp(config, losesComments: false);
         File.WriteAllText(config, "{ /* mine */ }");
-        InstallLayout.BackUp(config, losesComments: true);
+        var withComments = InstallLayout.BackUp(config, losesComments: true);
+        Assert.NotEqual(config + ".jumpbag-backup", withComments);
+        Assert.Equal(File.ReadAllText(config), File.ReadAllText(withComments)); // the one setup names
 
         var backups = Directory.GetFiles(root, "mcp.json.jumpbag-backup*").Select(File.ReadAllText).Order(StringComparer.Ordinal);
         Assert.Equal(["{ /* mine */ }", "{ }"], backups);
@@ -203,6 +205,21 @@ public sealed class InstallLayoutTests : IDisposable
         Assert.Equal("new", File.ReadAllText(Path.Combine(to, "SKILL.md")));
         Assert.Equal([InstallLayout.SkillMarker, "SKILL.md", @"playbooks\wsl.md"], Directory.GetFiles(to, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(to, f)).Order(StringComparer.Ordinal));
         Assert.False(Directory.Exists(Path.Combine(to, "playbooks", "gone")));
+    }
+
+    [Fact]
+    public void ASkillWithAnOpenFileIsStillOursOnTheNextRemoval()
+    {
+        var skill = Directory.CreateDirectory(Path.Combine(root, "skill", "playbooks")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(skill, InstallLayout.SkillMarker), "");
+        File.WriteAllText(Path.Combine(skill, "SKILL.md"), "x");
+
+        using (File.Open(Path.Combine(skill, "SKILL.md"), FileMode.Open, FileAccess.Read, FileShare.Read)) // an editor has it open
+            Assert.Throws<IOException>(() => InstallLayout.RemoveSkill(skill));
+        Assert.True(InstallLayout.IsOurSkill(skill));
+
+        InstallLayout.RemoveSkill(skill);
+        Assert.False(Directory.Exists(skill));
     }
 
     [Fact]
