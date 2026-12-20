@@ -23,13 +23,13 @@
 
 **Old drivers.** `get_devices` flags graphics, network, audio and Bluetooth drivers three or more years old. Newer ones from Windows Update or the maker often fix drops, crashes and sleep problems. Laptops: prefer the PC maker's support page (it matches the exact model).
 
-**"A newer driver is on disk but not in use."** A restart usually switches to it. If not, Device Manager, the device, Update driver, Browse my computer, Let me pick, shows every version on the PC.
+**"A newer driver is on disk but not in use."** If it arrived since the last restart, restart first. Otherwise Windows didn't switch by itself: in Device Manager, open the device, Update driver, Search automatically for drivers. "Browse my computer, Let me pick" shows every version on the PC.
 
 **Blue screens naming a driver.** See the bsod playbook; a rollback of that driver is often the quickest test.
 
 ## What rollback does
 
-Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\JumpBag\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. When `fallbackIfRemoved` is newer than the installed driver (`newerInStore` is set), a rollback would move forward, so the action refuses: a restart usually switches to the newer one. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
+Like Device Manager's "Roll Back Driver": the installed package is exported to `%ProgramData%\JumpBag\driver-backups\<device>\<version>`, removed from the device and the driver store, and Windows installs the best remaining version (`fallbackIfRemoved` in `get_devices`). Undo reinstalls the exported package. When `fallbackIfRemoved` is newer than the installed driver (`newerInStore` is set), a rollback would move forward, so the action refuses. The paragraph above says how to switch to the newer one. Windows Update may offer the newer driver again; to stop that, the user can hide it with Microsoft's "Show or hide updates" tool or a device-installation policy.
 
 ## Without the model: `jumpbag drivers fix`
 

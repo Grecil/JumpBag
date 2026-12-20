@@ -143,7 +143,10 @@ public static class DevicesCollector
             // Previous versions from a maker. Windows' generic built-in drivers would only repeat on every device;
             // where a removal would land, generic or not, is FallbackIfRemoved.
             var older = installed is null ? [] : others.Where(p => !p.Inbox && Compare(p, installed) < 0).OrderByDescending(p => p.Date).ToList();
-            var newer = installed is null ? null : others.Where(p => Compare(p, installed) > 0 && !p.Inbox).OrderByDescending(p => p.Date).FirstOrDefault();
+            // Windows never switches to a package that it ranks lower, however new it is.
+            var newer = installed is null ? null : others
+                .Where(p => Compare(p, installed) > 0 && !p.Inbox && RankValue(p.Rank) <= RankValue(installed.Rank))
+                .OrderByDescending(p => p.Date).FirstOrDefault();
 
             // Lower rank values win; Windows would pick the best-ranked package that remains.
             var fallback = others.OrderBy(p => RankValue(p.Rank)).ThenByDescending(p => p.Date).FirstOrDefault();
@@ -274,7 +277,7 @@ public static class DevicesCollector
             findings.Add($"{d.Name} uses a driver from {d.Installed!.Date:yyyy} ({d.Installed.Version}). Newer ones from Windows Update or {d.Installed.Provider} often fix crashes, drops and sleep problems.");
 
         foreach (var d in devices.Where(d => d.NewerInStore is not null))
-            findings.Add($"{d.Name}: a newer driver ({d.NewerInStore!.Version}, {d.NewerInStore.Inf}) is already on this PC but {d.Installed?.Version} is still in use. A restart usually switches to it.");
+            findings.Add($"{d.Name}: a newer driver ({d.NewerInStore!.Version}, {d.NewerInStore.Inf}) is already on this PC but {d.Installed?.Version} is still in use. If it arrived since the last restart, restart first. Otherwise Windows didn't switch by itself: in Device Manager, open the device, Update driver, Search automatically for drivers.");
 
         if (offers is { Count: > 0 })
             findings.Add($"Windows Update offers {offers.Count} driver update(s): {string.Join("; ", offers.Take(5).Select(o => o.Title))}. Install them from Settings, Windows Update, Advanced options, Optional updates.");

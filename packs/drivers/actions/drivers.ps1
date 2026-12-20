@@ -65,7 +65,7 @@ function Test-Rollback {
     $fallback = $others[0]
     $current = @($packages | Where-Object { $_.Inf -eq $inf })[0]
     if ($current -and (Test-Newer -Package $fallback -Than $current)) {
-        throw "Removing the driver '$Device' uses ($($current.Version)) would make Windows install $($fallback.Version), which is newer, not older: a newer driver is already on this PC. Restarting usually switches to it; to go back to an older one, use Device Manager (Update driver, Browse my computer, Let me pick)."
+        throw "Removing the driver '$Device' uses ($($current.Version)) would make Windows install $($fallback.Version), which is newer, not older: a newer driver is already on this PC. Device Manager (Update driver, Browse my computer, Let me pick) switches to it, or to an older one."
     }
     if ($NoGenericFallback -and $fallback.Inf -notmatch '^oem\d+\.inf$') {
         throw "Rolling back '$Device' would leave Windows' basic driver ($($fallback.Inf)), with low resolution and no acceleration. Install the previous version from the maker instead."

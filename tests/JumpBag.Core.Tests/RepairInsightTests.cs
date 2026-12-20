@@ -58,6 +58,24 @@ public class DevicesTests
     }
 
     [Fact]
+    public void ANewerDriverThatWindowsRanksLowerIsNotOneItWouldSwitchTo()
+    {
+        // A generic match (higher rank number) loses to the installed exact one, however new it is.
+        var audio = DevicesCollector.Parse(Xml.Replace("4.65.0.12</DriverVersion><Rank>00FF0000", "4.65.0.12</DriverVersion><Rank>00FF2001", StringComparison.Ordinal))[1];
+
+        Assert.Null(audio.NewerInStore);
+    }
+
+    [Fact]
+    public void SaysHowToSwitchToANewerDriverBecauseARestartMayNot()
+    {
+        var finding = Assert.Single(DevicesCollector.Findings([], [DevicesCollector.Parse(Xml)[1]], null, new DateOnly(2026, 11, 23)), f => f.Contains("newer driver", StringComparison.Ordinal));
+
+        Assert.Contains("Device Manager", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("usually switches", finding, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void FlagsOldDriversWhateverTheClassNamesCase()
     {
         var wifi = DevicesCollector.Parse(Xml)[0] with { AgeYears = 4 };
