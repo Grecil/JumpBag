@@ -10,16 +10,59 @@ public sealed class StartupMissingProgramTests
     [InlineData("C:\\Program Files\\Vendor\\app.exe --minimized", "C:\\Program Files\\Vendor\\app.exe")] // unquoted, with spaces
     [InlineData("C:\\Tools\\run.cmd /quiet", "C:\\Tools\\run.cmd")]
     [InlineData("ctfmon.exe", "ctfmon.exe")]
-    [InlineData("", null)]
-    public void FindsTheProgram(string command, string? expected) =>
-        Assert.Equal(expected, StartupCollector.ProgramPath(command));
+    public void FindsTheProgram(string command, string expected) =>
+        Assert.Contains(expected, StartupCollector.Readings(command));
+
+    [Fact]
+    public void AnEmptyCommandHasNoProgram()
+    {
+        Assert.Empty(StartupCollector.Readings(""));
+        Assert.Empty(StartupCollector.Readings(null));
+        Assert.Empty(StartupCollector.Readings("\"\""));
+    }
 
     // The Startup folder sits under "Start Menu", so an unquoted script path would be cut at the space.
+    // Windows tries each longer part of an unquoted line, and adds .exe. So must we before saying a program is gone.
+    [Theory]
+    [InlineData(@"C:\Program Files\My Tool\agent -min", @"C:\Program Files\My Tool\agent.exe")]
+    [InlineData(@"C:\Program Files\My Tool\agent", @"C:\Program Files\My Tool\agent.exe")]
+    [InlineData(@"C:\Program Files\My Tool\start.cmd /quiet", @"C:\Program Files\My Tool\start.cmd")]
+    [InlineData("\"C:\\Program Files\\My Tool\\agent\" -min", @"C:\Program Files\My Tool\agent.exe")]
+    [InlineData(@"C:\Program Files\My Tool\agent.exe /log C:\temp files\a.log", @"C:\Program Files\My Tool\agent.exe")]
+    public void AProgramIsMissingOnlyWhenNoReadingOfTheLineFindsIt(string command, string there)
+    {
+        Assert.False(StartupCollector.IsMissing(command, p => p.Equals(there, StringComparison.OrdinalIgnoreCase)));
+        Assert.True(StartupCollector.IsMissing(command, _ => false));
+    }
+
+    [Fact]
+    public void ArgumentsThatCantBeAPathDontHideAMissingProgram()
+    {
+        // Asking Windows about the whole line gives "invalid name", which is no answer.
+        Assert.True(StartupCollector.IsMissing(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "app") + " /x:\"a b\" |"));
+        Assert.True(StartupCollector.IsMissing(@"C:\Gone\app.exe \\server\share", p => p.Contains("server", StringComparison.Ordinal) ? null : false));
+    }
+
+    [Fact]
+    public void AFolderOnTheWayIsNotTheProgram()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "My")).FullName;
+        try
+        {
+            Assert.True(StartupCollector.IsMissing(folder + @" Tool\app.exe"));
+            Assert.False(StartupCollector.IsMissing(folder)); // an entry can open a folder
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(folder)!, recursive: true);
+        }
+    }
+
     [Fact]
     public void AStartupFolderScriptKeepsItsFullPath()
     {
         const string script = @"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\sync.bat";
-        Assert.Equal(script, StartupCollector.ProgramPath(StartupCollector.CommandLine(script, null)));
+        Assert.Equal([script], StartupCollector.Readings(StartupCollector.CommandLine(script, null)));
     }
 
     [Fact]
@@ -39,7 +82,7 @@ public sealed class StartupMissingProgramTests
     [Fact]
     public void ExpandsEnvironmentVariables() =>
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"),
-            StartupCollector.ProgramPath("%SystemRoot%\\notepad.exe /x"), ignoreCase: true);
+            Assert.Single(StartupCollector.Readings("%SystemRoot%\\notepad.exe /x")), ignoreCase: true);
 
     [Fact]
     public void OnlyAnEnabledEntryWithAMissingProgramIsAFinding()
@@ -64,7 +107,7 @@ public sealed class StartupMissingProgramTests
         var report = StartupCollector.Collect();
 
         // Every finding names an entry that is enabled and really points at a missing file.
-        Assert.All(report.Items.Where(i => i.ProgramMissing), i => Assert.False(File.Exists(StartupCollector.ProgramPath(i.Command))));
+        Assert.All(report.Items.Where(i => i.ProgramMissing), i => Assert.DoesNotContain(StartupCollector.Readings(i.Command), File.Exists));
         Assert.Equal(report.Items.Count(i => i.ProgramMissing && i.Enabled) + report.ScheduledTasks.Count(t => t.ProgramMissing && t.Enabled), report.Findings.Count);
     }
 

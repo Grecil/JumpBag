@@ -125,9 +125,10 @@ public static class StartupCollector
     internal static bool IsMissing(string? command, Func<string, bool?>? exists = null)
     {
         exists ??= Exists;
-        if (ProgramPath(command) is not { } path || !Path.IsPathFullyQualified(path))
-            return false;
-        return Candidates(path).All(candidate => exists(candidate) == false);
+        var readings = Readings(command);
+        return readings.Count > 0 && readings.TrueForAll(Path.IsPathFullyQualified)
+            && !Directory.Exists(Expand(command).Trim('"')) // an entry can open a folder
+            && readings.SelectMany(Candidates).All(candidate => exists(candidate) == false);
     }
 
     private static IEnumerable<string> Candidates(string path)
@@ -151,8 +152,7 @@ public static class StartupCollector
     {
         try
         {
-            File.GetAttributes(path);
-            return true;
+            return !File.GetAttributes(path).HasFlag(FileAttributes.Directory);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -164,35 +164,49 @@ public static class StartupCollector
         }
     }
 
+    private static string Expand(string? command) => Environment.ExpandEnvironmentVariables(command?.Trim() ?? "");
+
     /// <summary>
-    /// The program a startup command runs: the quoted part, or an unquoted path up to ".exe" (paths with spaces
-    /// are often left unquoted), or the first word. Environment variables are expanded. Null when there is none.
+    /// Every program Windows could start for a command, in its order. That's the quoted part, or for an unquoted line
+    /// each longer part up to a space ("C:\Program", then "C:\Program Files\Tool"), also with .exe when it has no extension.
     /// </summary>
-    internal static string? ProgramPath(string? command)
+    internal static List<string> Readings(string? command)
     {
-        var text = command?.Trim();
-        if (string.IsNullOrEmpty(text))
-            return null;
-
-        string program;
-        if (text[0] == '"')
+        var text = Expand(command);
+        var readings = new List<string>();
+        if (text.StartsWith('"'))
         {
-            var end = text.IndexOf('"', 1);
-            program = end < 0 ? text[1..] : text[1..end];
-        }
-        else
-        {
-            var exe = text.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-            program = exe >= 0 && (exe + 4 == text.Length || text[exe + 4] == ' ')
-                ? text[..(exe + 4)]
-                : text.Split(' ', 2)[0];
+            Add(text[1..].Split('"')[0]);
+            return readings;
         }
 
-        program = Environment.ExpandEnvironmentVariables(program.Trim());
-        return program.Length == 0 ? null : program;
+        for (var end = 0; end < text.Length;)
+        {
+            end = text.IndexOf(' ', end + 1);
+            if (end < 0)
+                end = text.Length;
+            var part = text[..end];
+            // From a quote, a second colon or the like on, it's arguments: no path holds those.
+            if (part.Length > 2 && part.AsSpan(2).IndexOfAny("\"<>|?*:") >= 0)
+                break;
+            Add(part.TrimEnd());
+            if (part.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                break;
+        }
+
+        return readings;
+
+        void Add(string program)
+        {
+            if (program.Length == 0)
+                return;
+            readings.Add(program);
+            if (!Path.HasExtension(program))
+                readings.Add(program + ".exe");
+        }
     }
 
-    /// <summary>A command line with the program quoted, so ProgramPath keeps a path with spaces whole.</summary>
+    /// <summary>A command line with the program quoted, so that a path with spaces stays whole.</summary>
     internal static string? CommandLine(string? program, string? arguments)
     {
         var path = program?.Trim();
