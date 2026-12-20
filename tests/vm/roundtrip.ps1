@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Phase 3 acceptance test: apply every tuning action, undo everything from the journal, and check
+    Tuning round-trip acceptance test: apply every tuning action, undo everything from the journal, and check
     the system is back where it started. Runs INSIDE a disposable Windows (Windows Sandbox or a VM).
 
 .DESCRIPTION
@@ -68,7 +68,7 @@ $tweakIds = @(& $JumpBag actions --packs $Packs | ForEach-Object { ($_ -split '\
     Where-Object { $_ -match '^(privacy|gaming|explorer)\.' })
 foreach ($id in $tweakIds) {
     Log "-- $id"
-    Invoke-JumpBag @('run', $id, '--yes', '--reason', 'phase 3 round trip') | Out-Null
+    Invoke-JumpBag @('run', $id, '--yes', '--reason', 'tuning round trip') | Out-Null
 }
 
 Log "== Removing each preinstalled app that can be removed with undo"

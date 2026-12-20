@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Phase 5 repair test: run the repair pack for real inside a disposable Windows (Windows Sandbox
+    Repair pack acceptance test: run the repair pack for real inside a disposable Windows (Windows Sandbox
     with networking, or a VM): reset the Windows Update cache and undo it, then SFC, then DISM
     RestoreHealth, and check what each left behind.
 

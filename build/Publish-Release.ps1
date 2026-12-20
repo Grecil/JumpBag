@@ -51,9 +51,20 @@ if (-not $Version) {
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Version must look like 1.2.3 or 1.2.3-beta.1 (got '$Version')." }
 
 $projects = 'JumpBag.Cli', 'JumpBag.Mcp', 'JumpBag.Service', 'JumpBag.Tray'
+$marker = '.jumpbag-release-out'
 if ($Build) {
-    if (Test-Path $Out) { Remove-Item -LiteralPath $Out -Recurse -Force }
+    if (Test-Path -LiteralPath $Out) {
+        $item = Get-Item -LiteralPath $Out -Force
+        if (-not $item.PSIsContainer) { throw "$Out is a file, not a folder. Pick an empty folder or one made by this script." }
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$Out is a link, not a folder. Nothing was deleted." }
+        $entries = @(Get-ChildItem -LiteralPath $Out -Force)
+        if ($entries.Count -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $Out $marker) -PathType Leaf)) {
+            throw "$Out isn't empty and wasn't made by this script (no $marker file). Nothing was deleted. Pick another folder or clear it yourself."
+        }
+        Remove-Item -LiteralPath $Out -Recurse -Force
+    }
     New-Item -ItemType Directory -Path $Out | Out-Null
+    Set-Content -LiteralPath (Join-Path $Out $marker) -Value 'Created by build/Publish-Release.ps1. Safe to replace.' -NoNewline
 }
 
 foreach ($rid in $Runtime) {

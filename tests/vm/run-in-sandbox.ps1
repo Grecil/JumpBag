@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Runs an acceptance test inside Windows Sandbox and reports the result: the Phase 3 round trip
-    (roundtrip.ps1), the Phase 4 network faults (network-faults.ps1) or the Phase 5 repair pack (repair.ps1).
+    Runs an acceptance test inside Windows Sandbox and reports the result: the tuning round trip
+    (roundtrip.ps1), the network faults test (network-faults.ps1) or the repair pack test (repair.ps1).
 
 .DESCRIPTION
     1. Publishes a self-contained CLI (the sandbox has no .NET) and copies the packs and the test.
@@ -32,8 +32,19 @@ if (-not (Get-Command WindowsSandbox.exe -ErrorAction SilentlyContinue)) {
     throw 'Windows Sandbox is not available. Turn on the "Windows Sandbox" feature (Pro or higher) and restart first.'
 }
 
-if (Test-Path $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+$marker = '.jumpbag-sandbox-work'
+if (Test-Path -LiteralPath $root) {
+    $item = Get-Item -LiteralPath $root -Force
+    if (-not $item.PSIsContainer) { throw "$root is a file, not a folder. Pick an empty folder or one made by this script." }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$root is a link, not a folder. Nothing was deleted." }
+    $entries = @(Get-ChildItem -LiteralPath $root -Force)
+    if ($entries.Count -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $root $marker) -PathType Leaf)) {
+        throw "$root isn't empty and wasn't made by this script (no $marker file). Nothing was deleted. Pick another -WorkFolder or clear it yourself."
+    }
+    Remove-Item -LiteralPath $root -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $app, $results | Out-Null
+Set-Content -LiteralPath (Join-Path $root $marker) -Value 'Created by tests/vm/run-in-sandbox.ps1. Safe to replace.' -NoNewline
 
 Write-Host 'Publishing a self-contained CLI'
 dotnet publish (Join-Path $repo 'src\JumpBag.Cli') --configuration Release --runtime win-x64 --self-contained --output (Join-Path $app 'cli') --nologo | Out-Null

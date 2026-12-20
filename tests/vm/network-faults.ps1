@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Phase 4 acceptance test: plant common network faults one at a time, check that the diagnosis
+    Network faults acceptance test: plant common network faults one at a time, check that the diagnosis
     finds each one and suggests the right fix, run that fix through the engine, and check the
     network works again. Runs INSIDE a disposable Windows (Windows Sandbox with networking, or a VM).
 

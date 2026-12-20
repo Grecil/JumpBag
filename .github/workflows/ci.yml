@@ -35,6 +35,8 @@ jobs:
 
       - name: Pack tests (Pester)
         shell: pwsh
+        env:
+          JUMPBAG_RUN_DEBLOAT_TEST: '1'
         run: |
           Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
           Import-Module Pester -MinimumVersion 5.5.0

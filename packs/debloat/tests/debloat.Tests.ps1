@@ -1,5 +1,5 @@
-# Pester 5 tests for the debloat pack. On a fresh CI VM they remove and restore a real
-# preinstalled app (Microsoft Solitaire Collection) when it is present.
+# Pester 5 tests for the debloat pack. The real remove-and-restore test runs only when
+# JUMPBAG_RUN_DEBLOAT_TEST=1 (set in CI on a fresh VM), so contributor runs leave Solitaire alone.
 
 BeforeAll {
     . "$PSScriptRoot/../actions/debloat.ps1"
@@ -16,7 +16,7 @@ Describe 'debloat' {
         { CanRemoveApp -App 'solitaire' } | Should -Throw '*isn''t installed*'
     }
 
-    It 'removes and restores a provisioned app' -Skip:($null -eq (Get-AppxPackage -Name 'Microsoft.MicrosoftSolitaireCollection')) {
+    It 'removes and restores a provisioned app' -Skip:($env:JUMPBAG_RUN_DEBLOAT_TEST -ne '1' -or $null -eq (Get-AppxPackage -Name 'Microsoft.MicrosoftSolitaireCollection')) {
         CanRemoveApp -App 'solitaire' | Should -BeTrue
         $captured = AppState -App 'solitaire'
         RemoveApp -App 'solitaire'
