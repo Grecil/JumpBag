@@ -112,7 +112,128 @@ public sealed class DeadmanBackstopTests : IDisposable
         var (journal, catalog, id) = ChangeThenDieDuringTheWindow();
         using var stillRunning = journal.AcquireLock();
 
-        Assert.Null(new TransactionEngine(catalog, journal, TestEngineOptions.Safe()).Settle(id));
+        Assert.Null(new TransactionEngine(catalog, journal, TestEngineOptions.Safe()).Settle(id, lockWait: TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void RevertsWithoutRecheckingWhenProcessDiedAfterFailedDeadmanResult()
+    {
+        var (journal, catalog, id) = ChangeThenDieDuringTheWindow();
+        var entry = journal.Load(id)!;
+        entry.Record("deadman", "gateway_reachable", false, "no gateway");
+        entry.Outcome = Outcomes.Applying;
+        journal.Save(entry);
+
+        Assert.True(TransactionEngine.DeadmanPending(entry));
+
+        var rechecked = false;
+        var backstop = new TransactionEngine(catalog, journal, TestEngineOptions.Safe(new EngineOptions
+        {
+            DeadmanCheck = _ =>
+            {
+                rechecked = true;
+                return new CheckResult(true, "looks ok now");
+            },
+        }));
+
+        var settled = backstop.Settle(id)!;
+
+        Assert.False(rechecked);
+        Assert.Equal(Outcomes.RolledBack, settled.Outcome);
+        Assert.Null(Registry.GetValue($@"HKEY_CURRENT_USER\{keySubpath}", "Flag", null));
+
+        var passed = journal.Load(id)!;
+        passed.Outcome = Outcomes.Applying;
+        passed.UndoneBy = null;
+        passed.Steps.Add(new StepRecord(DateTimeOffset.Now, "deadman", "gateway_reachable", true, "recovered"));
+        Assert.False(TransactionEngine.DeadmanPending(passed));
+    }
+
+    [Fact]
+    public async Task WaitsBrieflyForTheLockBeforeGivingUp()
+    {
+        var (journal, catalog, id) = ChangeThenDieDuringTheWindow();
+        var held = journal.AcquireLock();
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            held.Dispose();
+        });
+        var backstop = new TransactionEngine(catalog, journal, TestEngineOptions.Safe(new EngineOptions
+        {
+            DeadmanCheck = _ => new CheckResult(true, "gateway answers"),
+        }));
+
+        var settled = backstop.Settle(id);
+        await release;
+
+        Assert.NotNull(settled);
+        Assert.Equal(Outcomes.Committed, settled.Outcome);
+    }
+
+    [Fact]
+    public void PersistsFailedDeadmanResultBeforeRevert()
+    {
+        var journalDir = Path.Combine(scratch, "journal-persist");
+        var markerPath = Path.Combine(scratch, "deadman-seen.txt");
+        var psJournalDir = journalDir.Replace("'", "''", StringComparison.Ordinal);
+        var psMarkerPath = markerPath.Replace("'", "''", StringComparison.Ordinal);
+        var psKeyPath = $@"HKCU:\{keySubpath}".Replace("'", "''", StringComparison.Ordinal);
+        using var scriptPack = new TempPack()
+            .Write("pack.yaml", TempPack.PackYaml)
+            .Write("actions/flag.set.yaml", $$"""
+                id: demo.flag.set
+                version: 1.0.0
+                title: Set a flag with a scripted rollback that inspects the journal
+                tier: auto-undo
+                elevation: none
+                reboot: none
+                touches: [registry, network]
+                commands: [Set-ItemProperty, Remove-ItemProperty]
+                capture:
+                  - registry_value: { path: 'HKCU:\{{keySubpath}}', name: Flag }
+                apply: flag.ps1#Apply
+                verify:
+                  - registry_value_equals: { path: 'HKCU:\{{keySubpath}}', name: Flag, value: '1' }
+                rollback: flag.ps1#Rollback
+                deadman:
+                  window_s: 15
+                  check: gateway_reachable
+                """)
+            .Write("actions/flag.ps1", $$"""
+                function Apply {
+                    if (-not (Test-Path '{{psKeyPath}}')) {
+                        New-Item -Path '{{psKeyPath}}' -Force | Out-Null
+                    }
+                    Set-ItemProperty -Path '{{psKeyPath}}' -Name Flag -Value 1 -Type DWord
+                }
+                function Rollback {
+                    param($Captured)
+                    $files = @(Get-ChildItem -Path '{{psJournalDir}}' -Filter '*.json')
+                    if ($files.Count -ne 1) { throw "Expected 1 journal file, found $($files.Count)" }
+                    $entry = Get-Content -Path $files[0].FullName -Raw | ConvertFrom-Json
+                    $checks = @($entry.steps | Where-Object { $_.phase -eq 'deadman' })
+                    $lastOk = if ($checks.Count -gt 0) { [string]$checks[$checks.Count - 1].ok } else { 'none' }
+                    Set-Content -Path '{{psMarkerPath}}' -Value "$($checks.Count):$lastOk" -NoNewline
+                    Remove-ItemProperty -Path '{{psKeyPath}}' -Name Flag -ErrorAction SilentlyContinue
+                }
+                """)
+            .Write("tests/flag.Tests.ps1", TempPack.TestScript);
+
+        var journal = new Journal(journalDir);
+        var catalog = ActionCatalog.Load(Path.GetDirectoryName(scriptPack.Dir)!);
+        Assert.Empty(catalog.Problems);
+        var engine = new TransactionEngine(catalog, journal, TestEngineOptions.Safe(new EngineOptions
+        {
+            DeadmanWindowOverride = TimeSpan.Zero,
+            DeadmanCheck = _ => new CheckResult(false, "no gateway", Definite: true),
+        }));
+
+        var result = engine.Run("demo.flag.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
+
+        Assert.Equal(Outcomes.RolledBack, result.Outcome);
+        Assert.True(File.Exists(markerPath));
+        Assert.Equal("2:False", File.ReadAllText(markerPath));
     }
 
     [Fact]

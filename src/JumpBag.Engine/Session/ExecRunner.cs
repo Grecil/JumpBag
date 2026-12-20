@@ -15,6 +15,7 @@ namespace JumpBag.Engine.Session;
 public sealed partial class ExecRunner(Journal journal)
 {
     public const string ActionId = "exec";
+    public const int MaxTimeoutSeconds = 24 * 3600;
 
     /// <summary>
     /// The command's hazards. PowerShell is parsed like a pack script; cmd is split at &amp;, &amp;&amp;, || and |, and each
@@ -554,7 +555,7 @@ public sealed partial class ExecRunner(Journal journal)
             process.StandardInput.Close(); // a command that asks for input gets end-of-input, not a hang
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            if (!process.WaitForExit(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds, 1, 24 * 3600))))
+            if (!process.WaitForExit(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds, 1, MaxTimeoutSeconds))))
             {
                 try
                 {

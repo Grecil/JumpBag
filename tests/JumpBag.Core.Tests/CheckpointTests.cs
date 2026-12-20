@@ -578,6 +578,16 @@ public class CheckpointAreaTests
         Assert.False(TasksArea.IsNoise(@"\Microsoft\Windows\AppID\PolicyConverter"));
     }
 
+    [Theory]
+    [InlineData(@"\JumpBag\boot-trial")]
+    [InlineData(@"\JumpBag\deadman-123")]
+    [InlineData(@"\JumpBag\Defender real-time protection back on")]
+    public void JumpBagSafetyTasksAreNoise(string path)
+    {
+        Assert.True(TasksArea.IsNoise(path));
+        Assert.Empty(TasksArea.Compare([], [new(path, true, "<Task/>")]));
+    }
+
     private static RegistrySnapshot Snapshot(string key, string name, RegValue value) => new()
     {
         Roots = [key],

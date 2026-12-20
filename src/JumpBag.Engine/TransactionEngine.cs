@@ -398,6 +398,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
 
             entry.Record("deadman", deadman.Check, result.Ok, result.Detail);
+            journal.Save(entry);
             if (!result.Ok)
             {
                 // A person answers at once; an automatic check fails only after the wait.
@@ -412,15 +413,17 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     /// <summary>
     /// Finishes a dead-man check that its process didn't (it died during the window): runs the check now,
-    /// keeps the change if it passes and reverts it if not. Does nothing while the original process still
-    /// holds the journal lock, or when the check was already decided.
+    /// keeps the change if it passes and reverts it if not. Waits briefly for the journal lock in case the
+    /// original process is still shutting down; does nothing if it still holds the lock, or when the check
+    /// was already decided. If the check had already failed before the process stopped during rollback,
+    /// reverts immediately without checking again.
     /// </summary>
-    public JournalEntry? Settle(string entryId)
+    public JournalEntry? Settle(string entryId, TimeSpan? lockWait = null)
     {
         IDisposable lockHandle;
         try
         {
-            lockHandle = journal.AcquireLock();
+            lockHandle = journal.AcquireLock(lockWait ?? TimeSpan.FromSeconds(30));
         }
         catch (EngineException)
         {
@@ -446,6 +449,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
 
             using var runner = new StepRunner(action, parameters);
+            var checks = entry.Steps.Where(s => s.Phase == "deadman").ToList();
+            if (checks.Count >= 2 && !checks[^1].Ok)
+            {
+                return Rollback(entry, action, runner,
+                    $"Dead-man's switch: {deadman.Check} had already failed ({checks[^1].Detail}); the backstop finished reverting after jumpbag.exe stopped during rollback.");
+            }
+
             var result = new CheckResult(false, "not run");
             for (var attempt = 1; attempt <= options.DeadmanAttempts && !result.Ok && !result.Definite; attempt++)
             {
@@ -455,17 +465,21 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
 
             entry.Record("deadman", deadman.Check, result.Ok, $"{result.Detail} (finished by the backstop: jumpbag.exe stopped during the window)");
+            journal.Save(entry);
             return result.Ok
                 ? Finish(entry, Outcomes.Committed, null)
                 : Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
         }
     }
 
-    /// <summary>The wait was recorded, but no result: its process stopped before deciding.</summary>
-    internal static bool DeadmanPending(JournalEntry entry) =>
-        entry.UndoneBy is null
-        && entry.Outcome is Outcomes.Applying or Outcomes.Interrupted
-        && entry.Steps.Count(s => s.Phase == "deadman") == 1;
+    /// <summary>The wait was recorded without a result, or a failed result was recorded without finishing rollback.</summary>
+    internal static bool DeadmanPending(JournalEntry entry)
+    {
+        if (entry.UndoneBy is not null || entry.Outcome is not (Outcomes.Applying or Outcomes.Interrupted))
+            return false;
+        var checks = entry.Steps.Where(s => s.Phase == "deadman").ToList();
+        return checks.Count == 1 || (checks.Count >= 2 && !checks[^1].Ok);
+    }
 
     /// <summary>Restores the state captured by an earlier change, and verifies it.</summary>
     public JournalEntry Undo(string entryId, RunRequest request)

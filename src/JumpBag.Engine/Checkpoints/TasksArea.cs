@@ -218,6 +218,8 @@ internal sealed partial class TasksArea : ICheckpointArea
         @"\\Microsoft\\Windows\\UpdateOrchestrator\\Schedule (Wake To )?Work",
         // The tips Windows shows, each with tasks of its own.
         @"\\SoftLanding\\S-1-[0-9-]+\\.+",
+        // JumpBag's own safety timers (boot trial, dead-man backstop, Defender pause restore).
+        @"\\JumpBag\\.+",
     ];
 
     private static readonly Regex Noise = new(string.Join('|', NoisePatterns.Select(p => $"^(?:{p})$")),

@@ -206,7 +206,7 @@ internal static class SessionCommands
         var all = arguments.ToList();
         if (JumpBag.Core.ProcessRunner.HostedDll(exe) is { } dll)
             all.Insert(0, dll);
-        var request = new SessionRequest { Op = "exec", Program = exe, Arguments = all, Directory = Environment.CurrentDirectory, TimeoutSeconds = 3600, Forwarded = true, Approved = false };
+        var request = new SessionRequest { Op = "exec", Program = exe, Arguments = all, Directory = Environment.CurrentDirectory, TimeoutSeconds = ExecRunner.MaxTimeoutSeconds, Forwarded = true, Approved = false };
         void Print(SessionReply reply) => (reply.Type == "err" ? stderr : stdout).WriteLine(reply.Text);
         try
         {
