@@ -127,9 +127,10 @@ public static class Doctors
         foreach (var d in r.ProblemDevices.Where(d => d.ProblemCode == 28))
             advice.Add($"{d.Name} has no driver: get one from the PC or device maker's support page, or Windows Update's optional updates.");
         foreach (var d in r.ProblemDevices.Where(d => d.ProblemCode is not (22 or 28) && d.FallbackIfRemoved is { } newer && d.Installed is not null
-                     && !DevicesCollector.IsOlder(newer, d.Installed)))
-            advice.Add($"{d.Name} uses an older driver than one already on this PC: the newer driver ({DriverPackageText.Describe(d.FallbackIfRemoved!)}) is what a rollback would install. If it arrived since the last restart, restart first. Otherwise pick it in Device Manager (Update driver, Browse my computer, Let me pick).");
-        foreach (var d in r.ProblemDevices.Where(d => d.ProblemCode is not (22 or 28) && d.FallbackIfRemoved is null))
+                     && DevicesCollector.IsOlder(d.Installed, newer)))
+            advice.Add($"{d.Name} uses an older driver than one already on this PC: the newer driver ({DriverPackageText.Describe(d.FallbackIfRemoved!)}) is what a rollback would install. {(d.NewerInStore is null ? "Windows doesn't switch to it by itself. To try it, pick" : "If it arrived since the last restart, restart first. Otherwise pick")} it in Device Manager (Update driver, Browse my computer, Let me pick).");
+        foreach (var d in r.ProblemDevices.Where(d => d.ProblemCode is not (22 or 28)
+                     && (d.FallbackIfRemoved is not { } other || d.Installed is not null && !DevicesCollector.IsOlder(other, d.Installed) && !DevicesCollector.IsOlder(d.Installed, other))))
             advice.Add($"{d.Name} has no earlier driver to go back to: reinstall its driver from the maker, or remove the device in Device Manager and restart so Windows sets it up again.");
 
         return new DoctorReport(

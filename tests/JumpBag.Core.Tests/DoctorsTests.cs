@@ -116,6 +116,30 @@ public sealed class DoctorsTests
 
         Assert.Empty(report.Fixes);
         Assert.Contains("newer driver (3.0 from Contoso", report.Advice, StringComparison.Ordinal);
+        Assert.DoesNotContain("restart first", report.Advice, StringComparison.Ordinal); // Windows wouldn't switch to it
+    }
+
+    [Fact]
+    public void SaysToRestartFirstOnlyWhenWindowsWouldSwitch()
+    {
+        var newer = Package("oem7.inf", "3.0");
+        var device = Device("Contoso Device", "Media", 43, fallback: true) with { FallbackIfRemoved = newer, NewerInStore = newer };
+
+        var report = Doctors.Drivers(new DevicesReport { DevicesChecked = 100, ProblemDevices = [device] });
+
+        Assert.Contains("restart first", report.Advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSameVersionTwiceIsNotANewerOne()
+    {
+        var device = Device("Contoso Device", "Media", 43, fallback: true) with { FallbackIfRemoved = Package("oem7.inf", "2.0") };
+
+        var report = Doctors.Drivers(new DevicesReport { DevicesChecked = 100, ProblemDevices = [device] });
+
+        Assert.Empty(report.Fixes);
+        Assert.DoesNotContain("newer driver", report.Advice, StringComparison.Ordinal);
+        Assert.Contains("no earlier driver", report.Advice, StringComparison.Ordinal);
     }
 
     [Theory]
