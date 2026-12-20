@@ -10,18 +10,31 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build-and-test:
     runs-on: windows-latest
     permissions:
-      contents: write   # to create the release
-      id-token: write   # for signing with Azure Trusted Signing through OIDC, once set up
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
+      - name: Check that the tag is on main
+        shell: pwsh
+        env:
+          TAG_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin main
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't fetch main." }
+          git merge-base --is-ancestor "$env:TAG_SHA" origin/main
+          if ($LASTEXITCODE -ne 0) { throw "The tagged commit isn't on main." }
 
       - name: Version from the tag
         id: version
@@ -37,7 +50,9 @@ jobs:
 
       - name: Release notes from CHANGELOG.md
         shell: pwsh
-        run: ./build/Get-ReleaseNotes.ps1 -Version ${{ steps.version.outputs.version }} -Out "$env:RUNNER_TEMP/notes.md"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build/Get-ReleaseNotes.ps1 -Version $env:VERSION -Out "$env:RUNNER_TEMP/notes.md"
 
       # One command a step: in a step with two, only the last one's exit code stops the release.
       - name: Test
@@ -48,7 +63,39 @@ jobs:
 
       - name: Build (x64 and ARM64, self-contained single files)
         shell: pwsh
-        run: ./build/Publish-Release.ps1 -Build -Version ${{ steps.version.outputs.version }} -Out artifacts/release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build/Publish-Release.ps1 -Build -Version $env:VERSION -Out artifacts/release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: artifacts/release
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only this job may write to the repository, and it runs none of the code it publishes.
+  publish:
+    needs: build-and-test
+    runs-on: windows-latest
+    permissions:
+      contents: write   # to create the release
+      id-token: write   # for signing with Azure Trusted Signing through OIDC, once set up
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: artifacts/release
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.build-and-test.outputs.version }}
+        run: ./build/Get-ReleaseNotes.ps1 -Version $env:VERSION -Out "$env:RUNNER_TEMP/notes.md"
 
       # Signing is off until an account exists (SignPath's free plan for open-source projects, or Azure
       # Trusted Signing). To turn on Azure Trusted Signing: set the repository variable CODE_SIGNING to
@@ -73,13 +120,15 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: ./build/Publish-Release.ps1 -Package -Version ${{ steps.version.outputs.version }} -Out artifacts/release
+        env:
+          VERSION: ${{ needs.build-and-test.outputs.version }}
+        run: ./build/Publish-Release.ps1 -Package -Version $env:VERSION -Out artifacts/release
 
       - name: Publish the GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build-and-test.outputs.version }}
         run: |
           $files = @(Get-ChildItem artifacts/release -Filter *.zip | ForEach-Object FullName) + 'artifacts/release/SHA256SUMS.txt'
           $prerelease = if ($env:VERSION -like '*-*') { '--prerelease' } else { $null }
