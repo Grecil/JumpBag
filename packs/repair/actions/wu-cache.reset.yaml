@@ -15,7 +15,7 @@ reboot: none
 applies: immediately
 recipe: one-off
 touches: [updates, services, files]
-commands: [Stop-Service, Start-Service, Rename-Item, Remove-Item, Test-Path, Join-Path, Start-Sleep]
+commands: [Get-Service, Stop-Service, Start-Service, Rename-Item, Remove-Item, Test-Path, Join-Path, Start-Sleep, Select-Object]
 
 preconditions:
   - script: repair.ps1#CanResetUpdateCache

@@ -15,12 +15,15 @@ function RestoreHealth {
 }
 
 $script:SfcScanStart = $null
+$script:SfcExitCode = $null
 
 function ScanSystemFiles {
     # Truncate to whole seconds: CBS.log stamps have no fractions, so a failure in the start second would otherwise sort before it.
     $now = Get-Date
     $script:SfcScanStart = [datetime]::new($now.Year, $now.Month, $now.Day, $now.Hour, $now.Minute, $now.Second, $now.Kind)
+    $script:SfcExitCode = $null
     $null = sfc.exe /scannow
+    $script:SfcExitCode = $LASTEXITCODE
     return @{ exitCode = $LASTEXITCODE }
 }
 
@@ -34,6 +37,19 @@ function Select-LastScan {
     }
     if ($start -ge $Lines.Count) { return @() }
     return $Lines[$start..($Lines.Count - 1)]
+}
+
+function Test-ScanRecorded {
+    param([string[]] $Lines, [datetime] $ScanStart)
+
+    foreach ($line in $Lines) {
+        if ($line -notmatch '\[SR\] (Beginning Verify and Repair transaction|Verify complete)' -or $line.Length -lt 19) { continue }
+        $stamp = [datetime]::MinValue
+        if ([datetime]::TryParseExact($line.Substring(0, 19), 'yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeLocal, [ref] $stamp) -and $stamp -ge $ScanStart) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Select-ScanUnrepairable {
@@ -55,9 +71,15 @@ function TestSystemFilesRepaired {
     # SFC writes "[SR] Cannot repair member file" to the CBS log (always in English) for files it couldn't fix.
     # Only the latest scan counts: SFC run again after DISM would otherwise fail on the first run's lines.
     $log = Join-Path $env:windir 'Logs\CBS\CBS.log'
-    $lines = @(Select-String -LiteralPath $log -Pattern '\[SR\] Beginning Verify and Repair transaction', '\[SR\] Cannot repair member file' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+    $lines = @(Select-String -LiteralPath $log -Pattern '\[SR\] Beginning Verify and Repair transaction', '\[SR\] Verify complete', '\[SR\] Cannot repair member file' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+    if ($null -ne $script:SfcScanStart -and -not (Test-ScanRecorded -Lines $lines -ScanStart $script:SfcScanStart)) {
+        throw "SFC didn't scan (exit code $($script:SfcExitCode)): CBS.log has no scan since it started. Restart the PC if a repair or update is waiting, then run repair.sfc again."
+    }
     if (@(Select-ScanUnrepairable -Lines $lines -ScanStart $script:SfcScanStart).Count -gt 0) {
         throw 'SFC found system files it could not repair. Run repair.dism-restorehealth first, then SFC again.'
+    }
+    if ($script:SfcExitCode) {
+        throw "SFC stopped before it finished (exit code $($script:SfcExitCode)). Restart the PC if a repair or update is waiting, then run repair.sfc again."
     }
     return $true
 }
@@ -83,11 +105,34 @@ function GetUpdateCacheState {
     return @{ cache = (Test-Path -LiteralPath $paths.Cache); backup = (Test-Path -LiteralPath $paths.Backup) }
 }
 
+function Invoke-WithUpdateServicesStopped {
+    param([scriptblock] $Script, [string[]] $AlsoStartOnSuccess = @())
+
+    $names = @('wuauserv', 'bits', 'usosvc')
+    $wasRunning = @($names | Where-Object {
+        $service = Get-Service -Name $_ -ErrorAction SilentlyContinue
+        $service -and "$($service.Status)" -eq 'Running'
+    })
+    $succeeded = $false
+    try {
+        Stop-Service -Name $names -Force -ErrorAction SilentlyContinue
+        & $Script
+        $succeeded = $true
+    }
+    finally {
+        $toStart = if ($succeeded) { @($wasRunning + $AlsoStartOnSuccess | Select-Object -Unique) } else { $wasRunning }
+        # Start one at a time so one failure never leaves the other services stopped.
+        foreach ($name in $toStart) {
+            Start-Service -Name $name -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function ResetUpdateCache {
     $paths = Get-CachePaths
-    Stop-Service -Name wuauserv, bits, usosvc -Force -ErrorAction SilentlyContinue
-    Rename-Item -LiteralPath $paths.Cache -NewName 'SoftwareDistribution.agent-backup'
-    Start-Service -Name bits, wuauserv
+    Invoke-WithUpdateServicesStopped -AlsoStartOnSuccess @('bits', 'wuauserv') -Script {
+        Rename-Item -LiteralPath $paths.Cache -NewName 'SoftwareDistribution.agent-backup'
+    }
 }
 
 function TestUpdateCacheReset {
@@ -101,9 +146,12 @@ function RestoreUpdateCache {
     param([hashtable] $Captured)
 
     $paths = Get-CachePaths
-    if (-not (Test-Path -LiteralPath $paths.Backup)) { throw "The backup ($($paths.Backup)) is gone, so the old cache can't be put back." }
-    Stop-Service -Name wuauserv, bits, usosvc -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $paths.Cache) { Remove-Item -LiteralPath $paths.Cache -Recurse -Force }
-    Rename-Item -LiteralPath $paths.Backup -NewName 'SoftwareDistribution'
-    Start-Service -Name bits, wuauserv
+    $cacheExists = Test-Path -LiteralPath $paths.Cache
+    $backupExists = Test-Path -LiteralPath $paths.Backup
+    if ($cacheExists -eq [bool]$Captured.cache -and $backupExists -eq [bool]$Captured.backup) { return }
+    if (-not $backupExists) { throw "The backup ($($paths.Backup)) is gone, so the old cache can't be put back." }
+    Invoke-WithUpdateServicesStopped -Script {
+        if (Test-Path -LiteralPath $paths.Cache) { Remove-Item -LiteralPath $paths.Cache -Recurse -Force }
+        Rename-Item -LiteralPath $paths.Backup -NewName 'SoftwareDistribution'
+    }
 }

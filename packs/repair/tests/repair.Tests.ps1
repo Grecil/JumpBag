@@ -87,3 +87,116 @@ Describe 'CBS log' {
         @(Select-ScanUnrepairable -Lines $staleOnly -Now ([datetime] '2026-11-23 11:00:00')) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'SFC exit and log verification' {
+    BeforeEach {
+        $script:SfcScanStart = $null
+        $script:SfcExitCode = $null
+    }
+
+    It 'fails when sfc.exe exits non-zero' {
+        function sfc.exe { $global:LASTEXITCODE = 1 }
+        Mock Test-ScanRecorded { $true }
+        Mock Select-ScanUnrepairable { @() }
+        ScanSystemFiles | Out-Null
+        { TestSystemFilesRepaired } | Should -Throw '*before it finished (exit code 1)*'
+    }
+
+    It 'fails verify when CBS.log has no scan entry since SFC started' {
+        $windir = Join-Path $TestDrive 'Windows'
+        $logDir = Join-Path $windir 'Logs\CBS'
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $logDir 'CBS.log') -Value '2020-01-01 00:00:00, Info  CSI  00000001 [SR] Verify complete'
+        $savedWindir = $env:windir
+        $env:windir = $windir
+        try {
+            $script:SfcScanStart = [datetime] '2026-12-20 10:00:00'
+            { TestSystemFilesRepaired } | Should -Throw '*CBS.log*'
+        }
+        finally {
+            $env:windir = $savedWindir
+        }
+    }
+
+    It 'passes verify when CBS.log records a scan since SFC started with no unrepairable files' {
+        $windir = Join-Path $TestDrive 'WindowsOk'
+        $logDir = Join-Path $windir 'Logs\CBS'
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $logDir 'CBS.log') -Value @(
+            '2026-12-20 10:00:01, Info  CSI  00000001 [SR] Beginning Verify and Repair transaction'
+            '2026-12-20 10:00:05, Info  CSI  00000002 [SR] Verify complete'
+        )
+        $savedWindir = $env:windir
+        $env:windir = $windir
+        try {
+            $script:SfcScanStart = [datetime] '2026-12-20 10:00:00'
+            TestSystemFilesRepaired | Should -BeTrue
+        }
+        finally {
+            $env:windir = $savedWindir
+        }
+    }
+}
+
+Describe 'Windows Update cache reset and restore' {
+    BeforeEach {
+        $script:started = @()
+        $script:stopped = @()
+        $script:running = @('wuauserv', 'bits', 'usosvc')
+        Mock Get-CachePaths {
+            @{
+                Cache = (Join-Path $TestDrive 'SoftwareDistribution')
+                Backup = (Join-Path $TestDrive 'SoftwareDistribution.agent-backup')
+            }
+        }
+        Mock Get-Service {
+            param($Name)
+            $status = if ($script:running -contains $Name) { 'Running' } else { 'Stopped' }
+            [pscustomobject] @{ Name = $Name; Status = $status }
+        }
+        Mock Stop-Service { param($Name) $script:stopped += $Name }
+        Mock Start-Service { param($Name) $script:started += $Name }
+    }
+
+    It 'starts every service that was running again after a successful reset' {
+        Mock Rename-Item { }
+        ResetUpdateCache
+        $script:started | Should -Contain 'wuauserv'
+        $script:started | Should -Contain 'bits'
+        $script:started | Should -Contain 'usosvc'
+    }
+
+    It 'starts every service that was running again when renaming fails' {
+        Mock Rename-Item { throw 'file in use' }
+        { ResetUpdateCache } | Should -Throw '*file in use*'
+        $script:started | Should -Contain 'wuauserv'
+        $script:started | Should -Contain 'bits'
+        $script:started | Should -Contain 'usosvc'
+    }
+
+    It 'does not fail or touch services on restore when nothing changed' {
+        $paths = Get-CachePaths
+        New-Item -ItemType Directory -Path $paths.Cache -Force | Out-Null
+        Remove-Item -LiteralPath $paths.Backup -Recurse -Force -ErrorAction SilentlyContinue
+        { RestoreUpdateCache -Captured @{ cache = $true; backup = $false } } | Should -Not -Throw
+        $script:stopped | Should -BeNullOrEmpty
+        $script:started | Should -BeNullOrEmpty
+    }
+
+    It 'throws on restore when backup is missing and cache is not as captured' {
+        $paths = Get-CachePaths
+        Remove-Item -LiteralPath $paths.Cache -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $paths.Backup -Recurse -Force -ErrorAction SilentlyContinue
+        { RestoreUpdateCache -Captured @{ cache = $true; backup = $false } } | Should -Throw '*backup*gone*'
+    }
+
+    It 'starts every service that was running again when restore renaming fails' {
+        $paths = Get-CachePaths
+        New-Item -ItemType Directory -Path $paths.Backup -Force | Out-Null
+        Mock Rename-Item { throw 'access denied' }
+        { RestoreUpdateCache -Captured @{ cache = $true; backup = $false } } | Should -Throw '*access denied*'
+        $script:started | Should -Contain 'wuauserv'
+        $script:started | Should -Contain 'bits'
+        $script:started | Should -Contain 'usosvc'
+    }
+}

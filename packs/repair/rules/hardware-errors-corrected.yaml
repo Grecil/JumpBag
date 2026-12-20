@@ -13,5 +13,6 @@ explain: >-
   by themselves, but this many usually means a PCIe device with power saving problems, an unstable
   overclock, or a part starting to fail.
 next: >-
-  The event messages name the device. PCIe link power management (the power pack) and a BIOS or
-  chipset driver update are the usual fixes; get_devices for the device.
+  The event messages name the device. Update the BIOS or chipset driver, or try turning off PCIe
+  link state power management in Control Panel, Power Options, Change plan settings, Change
+  advanced power settings, PCI Express. Run get_devices for the device.
