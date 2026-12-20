@@ -39,10 +39,10 @@
 | Wake timers wake it at night | Settings for scheduled maintenance, or turn off "Allow wake timers" in the plan's advanced settings |
 | An app blocks sleep | Close or update it; `powercfg /requestsoverride` exists but hides the cause, so prefer fixing the app |
 | Laptop hot in a bag | Check `/sleepstudy` and `/lastwake`; set lid close to Hibernate on battery (Control Panel, Power Options) |
-| Need hibernation (and Fast Startup) | `powercfg /hibernate on`; `off` removes `hiberfil.sys` and disables Fast Startup too |
+| Need hibernation (and Fast Startup) | `power.hibernation.enable`. `power.hibernation.disable` removes `hiberfil.sys` and turns Fast Startup off too |
 
 ## Power plans
 
-- Plans are listed by GUID: `powercfg /list`. Switching: `powercfg /setactive <GUID>` (note the old GUID first).
+- Plans are listed by GUID: `powercfg /list`. `power.plan.set` switches, and undo goes back to the old plan.
 - Many modern laptops expose only "Balanced", with Best performance and Best power efficiency modes in Settings (Power mode). Don't recreate hidden plans unless the user asks.
 - On desktops, "High performance" is mostly about keeping the CPU at high clocks; it doesn't speed up most work and uses more power.

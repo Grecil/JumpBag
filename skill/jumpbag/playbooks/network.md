@@ -104,5 +104,4 @@ Wi-Fi settings themselves aren't automated yet. For a longer history, `netsh wla
 
 ## Manual steps (not automated yet, Confirm tier)
 
-- **Machine-wide WinHTTP proxy** (used by Windows Update and services): `netsh winhttp show proxy`; remove a stale one with `netsh winhttp reset proxy` as administrator.
 - **Resetting the network stack** (last resort): `netsh winsock reset`, then `netsh int ip reset`, then reboot. It removes fixed IPs, DNS servers and some VPN components, so save `ipconfig /all` first.

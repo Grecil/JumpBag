@@ -68,7 +68,7 @@ Use it only when step 2 failed. It needs **administrator rights** and a **destin
    - `regular` for NTFS drives and files deleted recently. Fast.
    - `extensive` for files deleted a while ago, formatted or corrupted drives, and FAT or exFAT drives (most USB sticks and SD cards). Slow; it may not recover file names.
 3. **Filter narrowly.** A whole-drive recovery can be huge, so match only what was lost: `filter=*.docx`, `filter=\Users\<name>\Documents\Thesis\`, or several separated by `;`.
-4. **Plan, then run** once the user agrees. This needs an elevated terminal:
+4. **Plan, then run** once the user agrees. This needs administrator rights (a session, or an elevated terminal):
    ```
    jumpbag plan recovery.winfr.run source=C: destination=E:\Recovered mode=regular "filter=\Users\<name>\Documents\*.docx"
    jumpbag run  recovery.winfr.run source=C: destination=E:\Recovered mode=regular "filter=\Users\<name>\Documents\*.docx" --yes

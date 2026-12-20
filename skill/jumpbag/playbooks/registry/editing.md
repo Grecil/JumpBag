@@ -23,7 +23,7 @@ jumpbag run registry.user-value.set "path=HKCU:\Control Panel\Mouse" name=MouseS
 # Delete a value (saved first, so it can be restored)
 jumpbag run registry.user-value.delete "path=HKCU:\Software\Example" name=OldSetting --yes
 
-# Machine-wide (HKLM) needs an elevated terminal
+# Machine-wide (HKLM) needs a session (jumpbag session start) or an elevated terminal
 jumpbag run registry.machine-value.set "path=HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" name=LongPathsEnabled type=DWord value=1 --yes
 
 # History and undo
@@ -49,7 +49,7 @@ When a tweak needs several values (for example, all three mouse values), run one
 
 - Writing with `regedit`, `reg add` or `Set-ItemProperty` when the pack covers it: they skip the saved state and the journal. When they're the right tool, `reg export` the key first.
 - Importing `.reg` files you haven't read. Read them, then apply the values you understand one by one.
-- Taking ownership of TrustedInstaller keys without saving their permissions first (`Get-Acl`), so they can be put back.
+- Taking ownership of TrustedInstaller keys by hand. `registry.key-ownership.take` saves the owner and permissions first, and undo puts them back.
 - Using "registry cleaners." They delete keys based on guesses and gain nothing measurable.
 - Running a hazard without telling the user what can go wrong and the way back.
 
@@ -60,7 +60,7 @@ When a tweak needs several values (for example, all three mouse values), run one
 | The value changed but nothing happened | Not reloaded yet | Check [when it applies](structure.md#when-a-change-takes-effect): Explorer restart, sign-out or reboot |
 | Nothing happens, even after a reboot | Wrong type (String versus DWord) | Read an existing value of that name, or the map; undo and write the right type |
 | A setting reverts by itself | Group Policy or MDM, or the app rewrites it on exit | `gpresult /r` (read-only); close the app before editing |
-| "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings, or take ownership after saving the key's permissions; UCPD-protected keys can't be written while the driver runs |
+| "Access denied" in HKCU or HKLM, even as admin | TrustedInstaller ownership, or Windows' protection driver (UCPD) | Use Settings, or `registry.key-ownership.take` for a TrustedInstaller key; UCPD-protected keys can't be written while the driver runs |
 | A 32-bit app ignores an HKLM setting | 32-bit registry view | The app reads `HKLM\SOFTWARE\WOW6432Node\...` |
 | `jumpbag plan` shows `HAZARD:` | The key is on the hazard list | Tell the user what can go wrong and the way back; run with `--yes` once they agree |
 | The edit broke something | – | `jumpbag journal`, then `jumpbag undo <entry-id>`, then apply it again (Explorer restart, sign-out or reboot) |
