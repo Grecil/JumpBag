@@ -1,7 +1,10 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using JumpBag.Core.Packs;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace JumpBag.Engine;
 
@@ -44,20 +47,85 @@ internal static class RegistryWriter
         }
 
         var kind = Enum.Parse<RegistryValueKind>(state["kind"]!.ToString());
+        using var target = root.CreateSubKey(subkey, writable: true);
+        if (kind == RegistryValueKind.None || (kind is RegistryValueKind.DWord or RegistryValueKind.QWord && state["value"] is JsonArray))
+        {
+            // .NET uses -1 for RegistryValueKind.None, whereas Win32 REG_NONE is 0.
+            var rawType = kind == RegistryValueKind.None ? 0u : (uint)kind;
+            SetRawValue(target, name, rawType, ReadBytes(state["value"]));
+            return;
+        }
+
         object data = kind switch
         {
             // Numbers are read from their text, so a state that passed through a script (where a number may
             // have become text, or a long) restores the same.
-            RegistryValueKind.Binary => state["value"]!.AsArray().Select(b => byte.Parse(Text(b), CultureInfo.InvariantCulture)).ToArray(),
+            RegistryValueKind.Binary => ReadBytes(state["value"]),
             RegistryValueKind.MultiString => state["value"]!.AsArray().Select(s => s!.ToString()).ToArray(),
             RegistryValueKind.DWord => unchecked((int)long.Parse(Text(state["value"]), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
             RegistryValueKind.QWord => long.Parse(Text(state["value"]), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture),
             _ => state["value"]!.ToString(),
         };
 
-        using var target = root.CreateSubKey(subkey, writable: true);
         target.SetValue(name, data, kind);
     }
+
+    private static byte[] ReadBytes(JsonNode? node) =>
+        (node?.AsArray() ?? throw new EngineException("Saved state has no bytes."))
+            .Select(b => byte.Parse(Text(b), CultureInfo.InvariantCulture))
+            .ToArray();
+
+    /// <summary>Reads a registry value's raw Win32 type and bytes, preserving non-standard sizes and exotic types.</summary>
+    internal static (uint Type, byte[] Data)? QueryRaw(RegistryKey key, string name)
+    {
+        const int errorFileNotFound = 2;
+        const int errorMoreData = 234;
+        var size = 0;
+        var code = RegQueryValueEx(key.Handle, name, IntPtr.Zero, out var type, null, ref size);
+        if (code == errorFileNotFound)
+            return null;
+        if (code != 0 && code != errorMoreData)
+            throw Win32Error(code, name);
+        if (size == 0)
+            return (type, []);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var buffer = new byte[size];
+            code = RegQueryValueEx(key.Handle, name, IntPtr.Zero, out type, buffer, ref size);
+            if (code == 0)
+                return (type, size == buffer.Length ? buffer : buffer[..size]);
+            if (code == errorFileNotFound)
+                return null;
+            if (code != errorMoreData)
+                throw Win32Error(code, name);
+        }
+
+        throw Win32Error(errorMoreData, name);
+    }
+
+    /// <summary>Writes raw bytes with an exact Win32 registry type (for REG_NONE, odd-sized numbers and exotic types).</summary>
+    internal static void SetRawValue(RegistryKey key, string name, uint type, byte[] data)
+    {
+        var code = RegSetValueEx(key.Handle, name, 0, type, data.Length == 0 ? null : data, data.Length);
+        if (code != 0)
+            throw Win32Error(code, name);
+    }
+
+    private static Exception Win32Error(int code, string name)
+    {
+        const int errorAccessDenied = 5;
+        var detail = new Win32Exception(code);
+        return code == errorAccessDenied
+            ? new UnauthorizedAccessException($"Access denied for registry value '{name}': {detail.Message}")
+            : new IOException(detail.Message, detail);
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegQueryValueExW")]
+    private static extern int RegQueryValueEx(SafeRegistryHandle key, string? valueName, IntPtr reserved, out uint type, byte[]? data, ref int dataSize);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegSetValueExW")]
+    private static extern int RegSetValueEx(SafeRegistryHandle key, string? valueName, int reserved, uint type, byte[]? data, int dataSize);
 
     /// <summary>
     /// Removes the key a write created and any parents it created along the way, up to the deepest key that
