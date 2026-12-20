@@ -96,14 +96,9 @@ public sealed class EnginePathAndAdviceTests : IDisposable
         var journal = new Journal(relJournal);
         journal.Save(Entry("rel-1", 1, Outcomes.Committed));
 
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        var dll = Path.Combine(dir!.FullName, "src", "JumpBag.Cli", "bin", "Release", "net10.0-windows", "jumpbag.dll");
-
         var result = ProcessRunner.Run(
             "dotnet",
-            [dll, "journal", "--journal", "rel-journal", "--packs", "rel-packs"],
+            [JournalDurabilityTests.FindCliDll(), "journal", "--journal", "rel-journal", "--packs", "rel-packs"],
             TimeSpan.FromSeconds(30),
             workingDirectory: root)!;
 

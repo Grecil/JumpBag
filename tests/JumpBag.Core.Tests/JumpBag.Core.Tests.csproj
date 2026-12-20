@@ -9,6 +9,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\JumpBag.Core\JumpBag.Core.csproj" />
     <ProjectReference Include="..\..\src\JumpBag.Engine\JumpBag.Engine.csproj" />
+    <!-- Some tests start jumpbag.dll, so it has to be built first. -->
+    <ProjectReference Include="..\..\src\JumpBag.Cli\JumpBag.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

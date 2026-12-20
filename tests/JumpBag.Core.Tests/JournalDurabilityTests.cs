@@ -165,11 +165,11 @@ public sealed class JournalDurabilityTests : IDisposable
         Assert.False(File.Exists(Path.Combine(JournalDir, "open", "bad-cli")));
     }
 
-    private static string FindCliDll()
+    internal static string FindCliDll()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
             dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "src", "JumpBag.Cli", "bin", "Release", "net10.0-windows", "jumpbag.dll");
+        return Path.Combine(dir!.FullName, "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
     }
 }
