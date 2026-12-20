@@ -46,7 +46,7 @@ public sealed class AccountsTests : IDisposable
         var report = new AccountsReport { Accounts = [Person("Sam", true), Person("Spare", false, "local", password: false)] };
 
         var finding = Assert.Single(AccountsCollector.Findings(report));
-        Assert.StartsWith("Spare can be signed in without a password", finding, StringComparison.Ordinal);
+        Assert.StartsWith("Windows lets Spare have an empty password", finding, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class AccountsTests : IDisposable
         Assert.Equal($"Couldn't list local accounts ({err.Trim()}).", stderrNotes[0]);
 
         var missingModuleNotes = new List<string>();
-        Assert.Empty(AccountsCollector.Accounts(missingModuleNotes, Path.Combine(scratch, "no-powershell")));
+        Assert.Empty(AccountsCollector.Accounts(missingModuleNotes, null, Path.Combine(scratch, "no-powershell")));
         Assert.Equal(["Windows PowerShell's LocalAccounts module isn't on this PC (some Windows editions leave it out), so local accounts can't be listed."], missingModuleNotes);
 
         var emptyNotes = new List<string>();
@@ -105,15 +105,15 @@ public sealed class AccountsTests : IDisposable
     [Fact]
     public void ParsesSingleObjectAndArrayAccountJson()
     {
-        var single = """{"Name":"Sam","Sid":"S-1-5-21-1-1001","Enabled":true,"Source":"MicrosoftAccount","PasswordRequired":true,"LastLogon":null,"Admin":true}""";
+        var single = """{"Name":"Sam","Sid":"S-1-5-21-1-1001","Enabled":true,"Source":"MicrosoftAccount","PasswordRequired":true,"LastLogon":null}""";
         var singleNotes = new List<string>();
-        var singleParsed = AccountsCollector.ParseAccounts(new ProcessResult(0, single, "", TimedOut: false), singleNotes);
+        var singleParsed = AccountsCollector.ParseAccounts(new ProcessResult(0, single, "", TimedOut: false), singleNotes, ["S-1-5-21-1-1001"]);
         Assert.Empty(singleNotes);
         var sam = Assert.Single(singleParsed);
         Assert.Equal(("S-1-5-21-1-1001", "Sam", "Microsoft account", true, false),
             (sam.Sid, sam.Account.Name, sam.Account.Source, sam.Account.Administrator, sam.Account.BuiltIn));
 
-        var array = """[{"Name":"AdminLocal","Sid":"S-1-5-21-1-500","Enabled":false,"Source":"Local","PasswordRequired":true,"LastLogon":"2026-12-01T10:00:00.0000000Z","Admin":true},{"Name":"WorkUser","Sid":"S-1-12-1-2","Enabled":true,"Source":"AzureAD","PasswordRequired":true,"LastLogon":null,"Admin":false}]""";
+        var array = """[{"Name":"AdminLocal","Sid":"S-1-5-21-1-500","Enabled":false,"Source":"Local","PasswordRequired":true,"LastLogon":"2026-12-01T10:00:00.0000000Z"},{"Name":"WorkUser","Sid":"S-1-12-1-2","Enabled":true,"Source":"AzureAD","PasswordRequired":true,"LastLogon":null}]""";
         var arrayNotes = new List<string>();
         var arrayParsed = AccountsCollector.ParseAccounts(new ProcessResult(0, array, "", TimedOut: false), arrayNotes);
         Assert.Empty(arrayNotes);

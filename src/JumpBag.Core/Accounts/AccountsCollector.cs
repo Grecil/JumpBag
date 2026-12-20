@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text.Json;
 using JumpBag.Core.Insight;
@@ -6,7 +6,7 @@ using Microsoft.Win32;
 
 namespace JumpBag.Core.Accounts;
 
-public sealed record LocalAccount(string Name, bool Enabled, string Source, bool Administrator, bool PasswordRequired, DateTime? LastSignIn)
+public sealed record LocalAccount(string Name, bool Enabled, string Source, bool? Administrator, bool PasswordRequired, DateTime? LastSignIn)
 {
     public bool BuiltIn { get; init; }
 }
@@ -33,6 +33,10 @@ public sealed record AccountsReport
     public bool CurrentUserIsAdministrator { get; init; }
     public bool RunningElevated { get; init; }
     public List<LocalAccount> Accounts { get; init; } = [];
+
+    /// <summary>Members of the Administrators group that aren't local accounts, such as a domain group. Null when the group couldn't be read.</summary>
+    public List<string>? OtherAdministrators { get; init; }
+
     public SignInInfo SignIn { get; init; } = new();
     public UacInfo? Uac { get; init; }
     public List<ProfileInfo> Profiles { get; init; } = [];
@@ -48,8 +52,10 @@ public static class AccountsCollector
     public static AccountsReport Collect()
     {
         var notes = new List<string>();
-        var accounts = Accounts(notes);
-        var current = WindowsIdentity.GetCurrent();
+        var administrators = Administrators();
+        if (administrators is null)
+            notes.Add("The Administrators group couldn't be read, so it isn't known who is an administrator.");
+        var accounts = Accounts(notes, administrators);
         var bySid = accounts.ToDictionary(a => a.Sid, a => a.Account, StringComparer.OrdinalIgnoreCase);
 
         var profiles = Wmi.Query(Wmi.Cimv2, "SELECT SID, LocalPath, Loaded, LastUseTime, Special, Status FROM Win32_UserProfile", notes, "User profiles")
@@ -62,7 +68,7 @@ public static class AccountsCollector
                     Wmi.Str(p, "LocalPath") ?? "",
                     Wmi.Bool(p, "Loaded") == true,
                     Wmi.Date(p, "LastUseTime"),
-                    bySid.TryGetValue(sid, out var a) ? a.Name : sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) ? Resolve(sid) ?? "(no account)" : "(service)")
+                    Owner(sid, bySid, Resolve))
                 {
                     Problem = (status & 1) != 0 ? "temporary" : (status & 8) != 0 ? "corrupt" : null,
                 };
@@ -76,6 +82,7 @@ public static class AccountsCollector
             CurrentUserIsAdministrator = Elevation.UserIsAdministrator(),
             RunningElevated = Elevation.IsElevated(),
             Accounts = accounts.Select(a => a.Account).ToList(),
+            OtherAdministrators = Others(administrators, bySid, Resolve),
             SignIn = new SignInInfo
             {
                 HelloOnlyForMicrosoftAccounts = Reg.Int(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device", "DevicePasswordLessBuildVersion") == 2,
@@ -85,7 +92,6 @@ public static class AccountsCollector
             Profiles = profiles,
             Notes = notes,
         };
-        current.Dispose();
         return report with { Findings = Findings(report) };
     }
 
@@ -94,7 +100,7 @@ public static class AccountsCollector
     private static readonly TimeSpan AccountsTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>Local accounts with their source (local or Microsoft account) through Windows PowerShell's LocalAccounts module, which reads them from Windows' account database.</summary>
-    internal static List<RawAccount> Accounts(List<string> notes, string? powerShellHome = null)
+    internal static List<RawAccount> Accounts(List<string> notes, IReadOnlyCollection<string>? administrators, string? powerShellHome = null)
     {
         var home = powerShellHome ?? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0");
         if (!Directory.Exists(Path.Combine(home, "Modules", "Microsoft.PowerShell.LocalAccounts")))
@@ -107,19 +113,18 @@ public static class AccountsCollector
         // use plain hashtables so Constrained Language Mode works, and emit errors on a single unwrapped stderr line.
         const string Script = "$ErrorActionPreference = 'Stop'; try { " +
             "Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.Utility\", \"$PSHOME\\Modules\\Microsoft.PowerShell.LocalAccounts\" -ErrorAction Stop; " +
-            "$admins = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.SID)\" }); " +
             "@(Get-LocalUser | ForEach-Object { @{ Name = $_.Name; Sid = \"$($_.SID)\"; Enabled = $_.Enabled; Source = \"$($_.PrincipalSource)\"; " +
-            "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null }; Admin = $admins -contains \"$($_.SID)\" } }) | ConvertTo-Json -Compress " +
+            "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null } } }) | ConvertTo-Json -Compress " +
             "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
         var result = ProcessRunner.Run(
             Path.Combine(home, "powershell.exe"),
             ["-NoProfile", "-NonInteractive", "-Command", Script],
             AccountsTimeout,
             notes);
-        return ParseAccounts(result, notes);
+        return ParseAccounts(result, notes, administrators);
     }
 
-    internal static List<RawAccount> ParseAccounts(ProcessResult? result, List<string> notes)
+    internal static List<RawAccount> ParseAccounts(ProcessResult? result, List<string> notes, IReadOnlyCollection<string>? administrators = null)
     {
         if (result is null)
         {
@@ -148,11 +153,12 @@ public static class AccountsCollector
                 var name = e.GetProperty("Name").GetString() ?? "";
                 DateTime? last = e.TryGetProperty("LastLogon", out var l) && l.ValueKind == JsonValueKind.String && DateTime.TryParse(l.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : null;
                 var source = e.GetProperty("Source").GetString() switch { "MicrosoftAccount" => "Microsoft account", "AzureAD" => "work or school account", _ => "local" };
+                var sid = e.GetProperty("Sid").GetString() ?? "";
                 return new RawAccount(
-                    e.GetProperty("Sid").GetString() ?? "",
-                    new LocalAccount(name, e.GetProperty("Enabled").GetBoolean(), source, e.GetProperty("Admin").GetBoolean(), e.GetProperty("PasswordRequired").GetBoolean(), last)
+                    sid,
+                    new LocalAccount(name, e.GetProperty("Enabled").GetBoolean(), source, administrators?.Contains(sid, StringComparer.OrdinalIgnoreCase), e.GetProperty("PasswordRequired").GetBoolean(), last)
                     {
-                        BuiltIn = BuiltInNames.Contains(name, StringComparer.OrdinalIgnoreCase) || (e.GetProperty("Sid").GetString() ?? "").EndsWith("-500", StringComparison.Ordinal),
+                        BuiltIn = BuiltInNames.Contains(name, StringComparer.OrdinalIgnoreCase) || sid.EndsWith("-500", StringComparison.Ordinal),
                     });
             }).ToList();
 
@@ -185,6 +191,61 @@ public static class AccountsCollector
         return line is null ? null : line.Length <= 240 ? line : line[..237] + "...";
     }
 
+    /// <summary>
+    /// Whose profile it is. "(no account)" means that the account was deleted, which is only known for IDs that this
+    /// PC gave out. A domain, work or school account that can't be looked up now is "(unknown account)".
+    /// </summary>
+    internal static string Owner(string sid, IReadOnlyDictionary<string, LocalAccount> accounts, Func<string, string?> lookUp)
+    {
+        if (accounts.TryGetValue(sid, out var account))
+            return account.Name;
+        if (!sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) && !sid.StartsWith("S-1-12-1-", StringComparison.Ordinal))
+            return "(service)";
+        return lookUp(sid) ?? (accounts.Keys.Any(local => Issuer(local) == Issuer(sid)) ? "(no account)" : "(unknown account)");
+    }
+
+    /// <summary>The administrators that aren't local accounts. A deleted one stays in the group and can't sign in, so it's left out.</summary>
+    internal static List<string>? Others(List<string>? administrators, IReadOnlyDictionary<string, LocalAccount> accounts, Func<string, string?> lookUp) =>
+        administrators?.Where(sid => !accounts.ContainsKey(sid) && Owner(sid, accounts, lookUp) != "(no account)").Select(sid => lookUp(sid) ?? sid).ToList();
+
+    /// <summary>An account ID without its last number: the PC or the domain that made the account.</summary>
+    private static string Issuer(string sid) => sid[..Math.Max(0, sid.LastIndexOf('-'))];
+
+    /// <summary>
+    /// The account IDs in the Administrators group, or null when it can't be read. Asks for IDs only:
+    /// Get-LocalGroupMember gives up on the whole group when one member is an account that no longer exists.
+    /// </summary>
+    internal static List<string>? Administrators()
+    {
+        string group;
+        try
+        {
+            group = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null).Translate(typeof(NTAccount)).Value.Split('\\')[^1];
+        }
+        catch (Exception ex) when (ex is IdentityNotMappedException or SystemException)
+        {
+            return null;
+        }
+
+        var buffer = IntPtr.Zero;
+        try
+        {
+            if (NetLocalGroupGetMembers(null, group, 0, out buffer, -1, out var read, out var total, IntPtr.Zero) != 0 || read != total)
+                return null;
+            return [.. Enumerable.Range(0, read).Select(i => new SecurityIdentifier(Marshal.ReadIntPtr(buffer, i * IntPtr.Size)).Value)];
+        }
+        finally
+        {
+            _ = NetApiBufferFree(buffer);
+        }
+    }
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern int NetLocalGroupGetMembers(string? server, string group, int level, out IntPtr buffer, int preferredLength, out int read, out int total, IntPtr resume);
+
+    [DllImport("netapi32.dll")]
+    private static extern int NetApiBufferFree(IntPtr buffer);
+
     private static string? Resolve(string sid)
     {
         try
@@ -212,6 +273,9 @@ public static class AccountsCollector
         return new UacInfo(lua != 0, level);
     }
 
+    /// <summary>The security report says this too, in the same words, so that the checkup shows it once.</summary>
+    internal const string UacOff = "User Account Control is off: every program runs with full admin rights, and Store apps may not start. Turn it back on in Control Panel > User Accounts > Change User Account Control settings, or set EnableLUA to 1 under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System with registry.machine-value.set (a hazard: the plan asks first), then restart.";
+
     internal static List<string> Findings(AccountsReport r)
     {
         var findings = new List<string>();
@@ -220,16 +284,16 @@ public static class AccountsCollector
             findings.Add("\"Only allow Windows Hello sign-in for Microsoft accounts\" is on, which is why the PIN's Remove button is greyed out and the password sign-in option is hidden. accounts.hello-only.disable turns it off (undo turns it back on); then the PIN can be removed in Settings > Accounts > Sign-in options.");
 
         var people = r.Accounts.Where(a => a.Enabled && !a.BuiltIn).ToList();
-        var admins = people.Where(a => a.Administrator).ToList();
-        if (admins.Count == 0 && people.Count > 0)
+        var admins = people.Where(a => a.Administrator == true).ToList();
+        if (people.Count > 0 && r.OtherAdministrators is { Count: 0 } && !r.Accounts.Any(a => a.Enabled && a.Administrator == true))
             findings.Add("No enabled account is an administrator, so nobody can approve changes that need admin rights. Use another admin account, or Settings > System > Recovery > Advanced startup > Command Prompt to recover one.");
         if (people.Count > 1 && admins.Count == people.Count)
             findings.Add($"Every account on this PC is an administrator ({string.Join(", ", admins.Select(a => a.Name))}). Others in the household are safer as standard users: accounts.admin.revoke name=\"<account>\".");
         foreach (var account in people.Where(a => a.Source == "local" && !a.PasswordRequired))
-            findings.Add($"{account.Name} can be signed in without a password. Fine on a PC nobody else touches; otherwise set one in Settings > Accounts.");
+            findings.Add($"Windows lets {account.Name} have an empty password. JumpBag doesn't know whether it has one. If it has none, anyone at this PC can sign in to it: set one in Settings > Accounts.");
 
         if (r.Uac is { On: false })
-            findings.Add("User Account Control is off: every program runs with full admin rights, and Store apps may not start. Turn it back on in Control Panel > User Accounts > Change User Account Control settings, or set EnableLUA to 1 under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System with registry.machine-value.set (a hazard: the plan asks first), then restart.");
+            findings.Add(UacOff);
 
         foreach (var profile in r.Profiles.Where(p => p.Problem == "temporary"))
             findings.Add($"{profile.Account} is signed in with a temporary profile ({profile.Path}): files saved there disappear at sign-out. Usually a damaged profile in the registry (ProfileList) or a disk error; sign out and in once, then follow the temporary profile steps in the jumpbag skill's accounts playbook.");
