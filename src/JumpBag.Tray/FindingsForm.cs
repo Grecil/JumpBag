@@ -30,6 +30,7 @@ internal sealed class FindingsForm : Form
     private readonly Label status = new() { AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
     private readonly Action<IEnumerable<string>> onSeen;
     private List<Finding> shown = [];
+    private Font? boldFont;
 
     public FindingsForm(Action<IEnumerable<string>> onSeen)
     {
@@ -85,17 +86,29 @@ internal sealed class FindingsForm : Form
         base.OnFormClosing(e);
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            boldFont?.Dispose();
+        base.Dispose(disposing);
+    }
+
     public void Show(List<Finding> findings, IReadOnlySet<string> seen, string? select = null)
     {
         var keep = select ?? Selected()?.Key;
         shown = findings.OrderByDescending(f => f.Time).ToList();
         list.BeginUpdate();
         list.Items.Clear();
+        if (boldFont is null || boldFont.FontFamily.Name != list.Font.FontFamily.Name || boldFont.Size != list.Font.Size)
+        {
+            boldFont?.Dispose();
+            boldFont = new Font(list.Font, FontStyle.Bold);
+        }
         foreach (var finding in shown)
         {
             var item = new ListViewItem([Capitalize(finding.Severity), finding.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), finding.Title]) { Tag = finding };
             if (!seen.Contains(finding.Key))
-                item.Font = new Font(list.Font, FontStyle.Bold);
+                item.Font = boldFont;
             item.ForeColor = finding.Severity switch { "critical" => Color.Firebrick, "warning" => Color.DarkGoldenrod, _ => list.ForeColor };
             list.Items.Add(item);
             if (finding.Key == keep)
