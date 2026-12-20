@@ -160,16 +160,12 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
                 _ => new CheckResult(false, $"'{name}' is not implemented yet."),
             };
         }
-        catch (Exception ex) when (IsStepFailure(ex))
+        catch (Exception ex)
         {
             // A check that throws fails with its message, which is usually the clearest explanation.
-            return new CheckResult(false, ex.Message);
+            return new CheckResult(false, EngineException.Describe(ex));
         }
     }
-
-    internal static bool IsStepFailure(Exception ex) =>
-        ex is ScriptFailedException or EngineException or ManagementException or IOException or UnauthorizedAccessException
-            or InvalidOperationException or FormatException or System.Security.SecurityException or ArgumentException;
 
     // ----- scripts -----
 
@@ -462,6 +458,17 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         };
     }
 
+    /// <summary>
+    /// The same servers in the same order, as far as Windows keeps it: it saves IPv4 and IPv6 ones in separate lists,
+    /// so only the order within each is kept, and it drops a server given twice.
+    /// </summary>
+    internal static bool SameDnsServers(IReadOnlyList<string> actual, IReadOnlyList<string> expected)
+    {
+        static IEnumerable<string> ByFamily(IReadOnlyList<string> servers) =>
+            servers.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s.Contains(':')); // OrderBy keeps the order of equals
+        return ByFamily(actual).SequenceEqual(ByFamily(expected), StringComparer.OrdinalIgnoreCase);
+    }
+
     private static CheckResult DnsServersEqual(string adapter, JsonNode? servers)
     {
         var state = DnsServersState(adapter);
@@ -477,8 +484,7 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         };
 
         static string Describe(List<string> list) => list.Count == 0 ? "automatic" : string.Join(", ", list);
-        var ok = actual.SequenceEqual(expected, StringComparer.OrdinalIgnoreCase);
-        return new CheckResult(ok, $"DNS servers on {adapter}: {Describe(actual)}, expected {Describe(expected)}");
+        return new CheckResult(SameDnsServers(actual, expected), $"DNS servers on {adapter}: {Describe(actual)}, expected {Describe(expected)}");
     }
 
     /// <summary>

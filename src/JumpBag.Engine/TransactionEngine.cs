@@ -93,9 +93,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                     problems.Add(bad);
             }
         }
-        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
+        catch (Exception ex)
         {
-            problems.Add(ex.Message);
+            problems.Add(EngineException.Describe(ex));
         }
 
         return new ActionPlan(action, parameters, steps, problems.Distinct().ToList()) { Warnings = ApplicableWarnings(manifest), Hazards = hazards };
@@ -212,9 +212,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 result = runner.Check(name, args);
             }
-            catch (Exception ex) when (StepRunner.IsStepFailure(ex))
+            catch (Exception ex)
             {
-                result = new CheckResult(false, ex.Message);
+                result = new CheckResult(false, EngineException.Describe(ex));
             }
 
             if (!result.Ok)
@@ -236,6 +236,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     {
         using var lockHandle = journal.AcquireLock();
         journal.MarkInterrupted();
+        if (journal.SetAsideIfDamaged(entryId) is { } damaged)
+            return damaged;
         var entry = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
         if (entry.Outcome != Outcomes.Interrupted)
             throw new EngineException($"{entryId} is '{entry.Outcome}', not an interrupted change.");
@@ -273,10 +275,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (journal.SafetyStop is { } stop)
             return Finish(entry, Outcomes.Refused, $"A safety stop is active after a failed rollback ({stop}). The user checks the system, then clears it with 'jumpbag safety-stop clear'.");
         if (interrupted.Count > 0)
-        {
-            return Finish(entry, Outcomes.Refused,
-                $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). The user checks each, then undoes it ('jumpbag undo <id>') or keeps it ('jumpbag journal resolve <id>').");
-        }
+            return Finish(entry, Outcomes.Refused, Journal.WhyBlocked(interrupted));
 
         foreach (var warning in plan.Warnings)
             entry.Record("warning", "shown with the plan", true, warning);
@@ -301,9 +300,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 entry.Record("capture", name, true, "current state saved");
             }
         }
-        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
+        catch (Exception ex)
         {
-            return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {ex.Message}");
+            return Finish(entry, Outcomes.Refused, $"The current state could not be saved, so nothing was changed: {EngineException.Describe(ex)}");
         }
 
         // A system-wide safety net for Confirm-tier changes and hazards. Its absence never blocks the change.
@@ -355,10 +354,11 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 entry.Record("apply", applyName, true, report ?? "done");
             }
         }
-        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
+        catch (Exception ex)
         {
-            entry.Record("apply", applyName, false, ex.Message);
-            return Rollback(entry, action, runner, $"Apply failed: {ex.Message}");
+            var message = EngineException.Describe(ex);
+            entry.Record("apply", applyName, false, message);
+            return Rollback(entry, action, runner, $"Apply failed: {message}");
         }
 
         foreach (var (name, args) in VerifySteps(manifest, plan.Parameters))
@@ -471,14 +471,18 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     public JournalEntry Undo(string entryId, RunRequest request)
     {
         using var lockHandle = journal.AcquireLock();
-        journal.MarkInterrupted();
+        var interrupted = journal.MarkInterrupted();
 
         var original = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
         if (original.UndoneBy is not null)
             throw new EngineException($"{entryId} was already undone by {original.UndoneBy}.");
         if (original.UndoOf is not null)
-            throw new EngineException($"{entryId} is itself an undo. Run the action again instead.");
-        if (original.Outcome is not (Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved))
+        {
+            throw new EngineException(original.Outcome == Outcomes.Undone
+                ? $"{entryId} is itself an undo. Run the action again instead."
+                : $"{entryId} is an undo that didn't finish. Run 'jumpbag undo {original.UndoOf}' to try it again.");
+        }
+        if (!Outcomes.CanUndo(original.Outcome))
             throw new EngineException($"{entryId} ended as '{original.Outcome}', so there is nothing to undo.");
         if (original.Irreversible)
             throw new EngineException($"{original.ActionId} is irreversible and cannot be undone.");
@@ -544,8 +548,15 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var restored = Restore(entry, original.Captured, action, runner, "undo");
         if (restored)
         {
-            original.UndoneBy = entry.Id;
-            journal.Save(original);
+            // An earlier try at this undo that was cut short is finished by this one, and stops blocking other changes.
+            foreach (var done in interrupted.Where(e => e.UndoOf == original.Id).Append(original))
+            {
+                done.UndoneBy = entry.Id;
+                journal.Save(done);
+            }
+
+            if (journal.SafetyStop is { } stop && stop.Contains(original.Id, StringComparison.Ordinal))
+                entry.Record("safety-stop", "still active", true, "This change is undone now. Once the person has checked the PC, 'jumpbag safety-stop clear' lifts the stop.");
             return Finish(entry, Outcomes.Undone, null);
         }
 
@@ -563,7 +574,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return journal.Since(original.Started)
             .Where(e => e.Id != original.Id && e.Started > original.Started
                 && e.UndoOf is null && e.UndoneBy is null
-                && e.Outcome is Outcomes.Committed or Outcomes.Interrupted or Outcomes.InterruptedResolved
+                && Outcomes.CanUndo(e.Outcome)
                 && Targets(e).Any(targets.Contains))
             .OrderBy(e => e.Started)
             .ToList();
@@ -625,6 +636,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     {
         var declarative = action.Manifest.SetRegistry.Count > 0;
         var rollback = action.Manifest.DeclarativeName ?? action.Manifest.Rollback!;
+        var rollbackThrew = false;
         try
         {
             if (action.Manifest.SetWslConfig is not null)
@@ -651,7 +663,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                     var path = RegistryPaths.Normalize(state.Args?["path"]?.ToString() ?? "");
                     var name = state.Args?["name"]?.ToString() ?? "";
                     if (path is null || !action.Manifest.SetRegistry.Any(w => RegistryPaths.Normalize(w.Path) == path && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                        throw new EngineException($"The saved state names a registry value {action.Manifest.Id} doesn't write ({path}\\{name}); it isn't restored.");
+                    {
+                        record.Record(phase, rollback, false, $"The saved state names a registry value {action.Manifest.Id} doesn't write ({path}\\{name}); it isn't restored.");
+                        return false;
+                    }
                     RegistryWriter.Restore(state.Args, state.State);
                 }
             }
@@ -666,26 +681,33 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
             record.Record(phase, rollback, true, "done");
         }
-        catch (Exception ex) when (StepRunner.IsStepFailure(ex))
+        catch (Exception ex)
         {
-            record.Record(phase, rollback, false, ex.Message);
-            return false;
+            record.Record(phase, rollback, false, EngineException.Describe(ex));
+            rollbackThrew = true;
         }
+
+        // If the rollback threw and there is nothing to verify against, keep it as a failure.
+        if (captured.Count == 0)
+            return !rollbackThrew;
 
         var allRestored = true;
         foreach (var state in captured)
         {
             bool matches;
+            string detail;
             try
             {
                 matches = runner.Matches(state.Provider, state.Args, state.State);
+                detail = matches ? "matches the saved state" : "differs from the saved state";
             }
-            catch (Exception ex) when (StepRunner.IsStepFailure(ex))
+            catch (Exception ex)
             {
                 matches = false;
+                detail = $"differs from the saved state ({EngineException.Describe(ex)})";
             }
 
-            record.Record($"{phase}-check", state.Provider, matches, matches ? "matches the saved state" : "differs from the saved state");
+            record.Record($"{phase}-check", state.Provider, matches, detail);
             allRestored &= matches;
         }
 

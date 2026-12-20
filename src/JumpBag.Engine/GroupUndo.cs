@@ -22,7 +22,7 @@ public sealed record GroupUndoResult(IReadOnlyList<GroupUndoItem> Undone, GroupU
 public static class GroupUndo
 {
     /// <summary>
-    /// The entry named and every later change that is committed, not an undo itself and not undone yet. The entry's
+    /// The entry named and every later change that undo takes, not an undo itself and not undone yet. The entry's
     /// start time decides the range. Irreversible ones are listed, not undone.
     /// </summary>
     public static GroupUndoPlan Plan(string since, IEnumerable<JournalEntry> entries)
@@ -37,7 +37,7 @@ public static class GroupUndo
         var fromId = start.Entry.Id;
 
         var inRange = all
-            .Where(i => i.Entry.UndoOf is null && i.Entry.UndoneBy is null && i.Entry.Outcome == Outcomes.Committed)
+            .Where(i => i.Entry.UndoOf is null && i.Entry.UndoneBy is null && Outcomes.CanUndo(i.Entry.Outcome))
             .Where(i => i.Entry.Started > from || (i.Entry.Started == from && string.CompareOrdinal(i.Entry.Id, fromId) >= 0))
             .OrderByDescending(i => i.Entry.Started)
             .ThenByDescending(i => i.Entry.Id, StringComparer.Ordinal)
@@ -47,7 +47,7 @@ public static class GroupUndo
         var irreversible = inRange.Where(i => i.Entry.Irreversible || i.Entry.ActionId == Checkpoints.TimeMachine.RollbackActionId).ToList();
         var toUndo = inRange.Except(irreversible).ToList();
         return toUndo.Count == 0 && irreversible.Count == 0
-            ? GroupUndoPlan.Failed($"Nothing to undo: no committed change from {since} on that hasn't been undone already.")
+            ? GroupUndoPlan.Failed($"Nothing to undo: no change from {since} on is left to undo.")
             : new GroupUndoPlan(toUndo, irreversible, null);
     }
 

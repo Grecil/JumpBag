@@ -180,10 +180,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
         var resuming = interrupted.Where(e => e.ActionId == RollbackActionId
             && (e.Parameters.GetValueOrDefault("checkpoint") == checkpoint.Id || e.Parameters.GetValueOrDefault("before") == checkpoint.Id)).ToList();
         if (interrupted.Except(resuming).ToList() is { Count: > 0 } blocking)
-        {
-            throw new EngineException(
-                $"{blocking.Count} earlier change(s) were interrupted ({string.Join(", ", blocking.Select(e => $"{e.Id} {e.ActionId}"))}). The user checks each, then undoes it ('jumpbag undo <id>') or keeps it ('jumpbag journal resolve <id>'). Nothing was changed.");
-        }
+            throw new EngineException($"{Journal.WhyBlocked(blocking)} Nothing was changed.");
 
         var diff = Diff(checkpoint, areas);
         if (WhyNot(checkpoint, diff) is { } why)

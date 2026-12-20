@@ -8,7 +8,7 @@ JumpBag gives your agent the same access to the PC that you have. It doesn't ref
 2. **Undo takes one command.** An action saves what it will change before it changes it. `jumpbag undo <entry>` puts it back. `jumpbag undo --since <entry>` undoes that change and every later one.
 3. **JumpBag warns about hazards and never refuses them.** A hazard can stop Windows from starting, take away a protection or lock out sign-in. It can also break Windows' own files, wipe a disk, or delete your files or backups. The plan names the hazard, what can go wrong, and the way back. It runs only after your yes (`--yes`). The agent treats the same changes the same way when it uses its own shell.
 4. **Some nets work without the agent.** A change that can cut the network or the display has a dead-man's switch. If the PC stops answering, JumpBag reverts the change by itself, even if the agent is gone.
-5. **Every action checks its result.** If the check fails, JumpBag rolls the change back, and then checks the rollback too. A rollback that fails sets a safety stop. Nothing else can change until you run `jumpbag safety-stop clear`.
+5. **Every action checks its result.** If the check fails, JumpBag rolls the change back, and then checks the rollback too. A rollback that fails sets a safety stop. No new change can run until you run `jumpbag safety-stop clear`, though `jumpbag undo` still works.
 6. **No telemetry.** JumpBag reports nothing to anyone. It also turns off the usage reports that the PowerShell engine inside it would send to Microsoft. The network tools, the checkup and the check after a network change send [test traffic](network.md). `get_devices` searches Windows Update if you ask it to, and a few actions need the internet to repair Windows, update WSL, install a recovery tool or set the clock. What the tools read goes only to the AI client you run, and nothing is masked. To post output in public, use `jumpbag snapshot --redact`, which masks names and addresses.
 
 ## Hazards
@@ -86,7 +86,7 @@ When none fits, the agent takes a checkpoint first (`jumpbag checkpoint`, or `ju
 
 ### Stops
 
-A safety stop or an interrupted change blocks every other change, approved or not, until you clear it. The agent never clears one itself.
+A safety stop or an interrupted change blocks every new change, approved or not, until you clear it. `jumpbag undo` still works during a safety stop, and you can retry an action whose rollback failed. The agent never clears a stop itself.
 
 - To clear a safety stop, run `jumpbag safety-stop clear`.
 - For an interrupted change, run `jumpbag undo`, or `jumpbag journal resolve` to keep the state it left.

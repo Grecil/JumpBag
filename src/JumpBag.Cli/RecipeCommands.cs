@@ -386,7 +386,7 @@ internal static class RecipeCommands
             interrupted = journal.MarkInterrupted();
         if (interrupted.Count > 0)
         {
-            stderr.WriteLine($"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). The person checks each, then undoes it ('jumpbag undo <id>') or keeps it ('jumpbag journal resolve <id>'). Nothing was changed.");
+            stderr.WriteLine($"{Journal.WhyBlocked(interrupted)} Nothing was changed.");
             return 1;
         }
 

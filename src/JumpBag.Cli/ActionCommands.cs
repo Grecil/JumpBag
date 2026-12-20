@@ -17,7 +17,7 @@ internal static class ActionCommands
 
         // Pack cmdlets that keep state beside the journal (Start-BootTrial) find this one, not the default.
         if (options.Journal is { } custom)
-            Environment.SetEnvironmentVariable("JUMPBAG_JOURNAL", Path.GetFullPath(custom));
+            Environment.SetEnvironmentVariable("JUMPBAG_JOURNAL", custom);
 
         // Settling runs pack code too (a rollback); typed by hand it's checked like run. The backstop task runs it as
         // SYSTEM, where you (its owner) count as another account: the run that armed it was checked.
@@ -101,7 +101,7 @@ internal static class ActionCommands
     internal static string DefaultPacksRoot()
     {
         if (Environment.GetEnvironmentVariable("JUMPBAG_PACKS") is { Length: > 0 } custom)
-            return custom;
+            return Path.GetFullPath(custom);
 
         return JumpBag.Core.Setup.InstallLayout.PacksRoot(AppContext.BaseDirectory, Environment.CurrentDirectory, JumpBag.Core.Setup.InstallLayout.Current);
     }
@@ -226,6 +226,8 @@ internal static class ActionCommands
         }
 
         stdout.WriteLine($"All {result.Undone.Count} change(s) undone.");
+        if (journal.SafetyStop is { } stop)
+            stdout.WriteLine($"The safety stop is still active ({stop}). Once the person has checked the PC, 'jumpbag safety-stop clear' lifts it.");
         return 0;
     }
 
@@ -250,8 +252,9 @@ internal static class ActionCommands
         if (options.Positional is ["resolve", var id])
         {
             var engine = new TransactionEngine(ActionCatalog.Load(options.Packs ?? DefaultPacksRoot()), journal);
-            PrintEntry(engine.ResolveInterrupted(id), stdout, detailed: false);
-            stdout.WriteLine("Marked as resolved: the state it left was kept.");
+            var resolved = engine.ResolveInterrupted(id);
+            PrintEntry(resolved, stdout, detailed: false);
+            stdout.WriteLine(resolved.Damaged ? $"Marked as resolved. {resolved.Error}" : "Marked as resolved: the state it left was kept.");
             return 0;
         }
 
@@ -281,7 +284,7 @@ internal static class ActionCommands
         if (journal.SafetyStop is { } stop)
             stdout.WriteLine($"SAFETY STOP active: {stop}");
         foreach (var entry in interrupted)
-            stdout.WriteLine($"INTERRUPTED: {entry.Id} {entry.ActionId}. Undo it with 'jumpbag undo {entry.Id}', or keep it with 'jumpbag journal resolve {entry.Id}'.");
+            stdout.WriteLine($"INTERRUPTED: {entry.Id} {entry.ActionId}. {Journal.HowToSettle(entry)}");
         return 0;
     }
 
@@ -358,10 +361,10 @@ internal static class ActionCommands
                         options.Reason = args[++i];
                         break;
                     case "--packs" when i + 1 < args.Length:
-                        options.Packs = args[++i];
+                        options.Packs = Path.GetFullPath(args[++i]);
                         break;
                     case "--journal" when i + 1 < args.Length:
-                        options.Journal = args[++i];
+                        options.Journal = Path.GetFullPath(args[++i]);
                         break;
                     case "--since" when i + 1 < args.Length:
                         options.Since = args[++i];

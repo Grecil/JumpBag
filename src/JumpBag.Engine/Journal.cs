@@ -18,6 +18,9 @@ public static class Outcomes
     public const string Undone = "undone";                   // an undo entry that restored the earlier state
     public const string Interrupted = "interrupted";         // the process stopped mid-change (crash, power loss, kill)
     public const string InterruptedResolved = "interrupted-resolved"; // a person reviewed it and chose to keep the state
+
+    /// <summary>Whether the change may have left something to put back. A rollback that failed can be tried again.</summary>
+    internal static bool CanUndo(string outcome) => outcome is Committed or Interrupted or InterruptedResolved or RollbackFailed;
 }
 
 public sealed record StepRecord(DateTimeOffset Time, string Phase, string Name, bool Ok, string Detail);
@@ -46,6 +49,10 @@ public sealed class JournalEntry
     public string? UndoOf { get; set; }
     public string? UndoneBy { get; set; }
 
+    /// <summary>Stands in for a change whose record can't be read, so it still blocks others. Never saved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Damaged { get; init; }
+
     public void Record(string phase, string name, bool ok, string detail) =>
         Steps.Add(new StepRecord(DateTimeOffset.Now, phase, name, ok, detail));
 }
@@ -64,7 +71,7 @@ public sealed class Journal(string directory)
 
     public static string DefaultDirectory =>
         Environment.GetEnvironmentVariable("JUMPBAG_JOURNAL") is { Length: > 0 } custom
-            ? custom
+            ? Path.GetFullPath(custom)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "journal");
 
     public JournalEntry Create(CatalogAction action)
@@ -85,22 +92,22 @@ public sealed class Journal(string directory)
 
     public void Save(JournalEntry entry)
     {
-        System.IO.Directory.CreateDirectory(Directory);
-        var path = PathOf(entry.Id);
-        AtomicFile.Write(path, JsonSerializer.Serialize(entry, Options)); // a crash never leaves half an entry
-
         // Entries still in progress, or interrupted and not yet dealt with, carry a marker, so the check
-        // for interrupted changes on every run reads only those instead of the whole journal.
+        // for interrupted changes on every run reads only those instead of the whole journal. It's on the disk before
+        // the entry, and goes after it: losing power in between never leaves an unfinished change without one.
+        System.IO.Directory.CreateDirectory(Directory);
         var marker = MarkerOf(entry.Id);
-        if (IsOpen(entry))
+        var open = IsOpen(entry);
+        if (open && !File.Exists(marker))
         {
             System.IO.Directory.CreateDirectory(OpenDirectory);
-            File.WriteAllText(marker, "");
+            using var stream = new FileStream(marker, FileMode.Create);
+            stream.Flush(flushToDisk: true);
         }
-        else if (File.Exists(marker))
-        {
+
+        AtomicFile.Write(PathOf(entry.Id), JsonSerializer.Serialize(entry, Options)); // a crash never leaves half an entry
+        if (!open && File.Exists(marker))
             File.Delete(marker);
-        }
     }
 
     // A command run with exec isn't a transaction: if it's cut short (Ctrl+C, a closed window), there's no saved
@@ -112,13 +119,51 @@ public sealed class Journal(string directory)
 
     private string MarkerOf(string id) => Path.Combine(OpenDirectory, id);
 
+    /// <summary>The entry, or null when there's none by that id. Throws when there was one and its record can't be read.</summary>
     public JournalEntry? Load(string id)
     {
         if (id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             return null;
 
-        var path = PathOf(id);
-        return File.Exists(path) ? JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options) : null;
+        try
+        {
+            if (File.Exists(PathOf(id)))
+                return Parse(PathOf(id));
+        }
+        catch (JsonException)
+        {
+            throw Unreadable(); // power lost while it was written, by a version that didn't flush it
+        }
+
+        return File.Exists(MarkerOf(id)) ? throw Unreadable() : null;
+
+        EngineException Unreadable() => new(
+            $"The record for {id} is damaged or missing, so JumpBag can't tell what it changed or undo it. Check the PC, then run 'jumpbag journal resolve {id}'.");
+    }
+
+    /// <summary>
+    /// Takes away the marker of a change whose record can't be read, so it blocks nothing any more, and keeps the
+    /// damaged file beside the journal. Null when the record reads fine, or there's none.
+    /// </summary>
+    internal JournalEntry? SetAsideIfDamaged(string id)
+    {
+        try
+        {
+            Load(id);
+            return null;
+        }
+        catch (EngineException)
+        {
+            var kept = "There was no record left to keep.";
+            if (File.Exists(PathOf(id)))
+            {
+                File.Move(PathOf(id), PathOf(id) + ".damaged", overwrite: true);
+                kept = $"The damaged record is kept as {id}.json.damaged.";
+            }
+
+            File.Delete(MarkerOf(id));
+            return new JournalEntry { Id = id, ActionId = "(damaged record)", Outcome = Outcomes.InterruptedResolved, Damaged = true, Error = kept };
+        }
     }
 
     /// <summary>
@@ -170,15 +215,18 @@ public sealed class Journal(string directory)
     {
         try
         {
-            // Other files share the folder, such as BOOT-TRIAL.json; an entry is always saved under its own id.
-            return JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options) is { } entry
-                && entry.Id == Path.GetFileNameWithoutExtension(path) ? entry : null;
+            return Parse(path);
         }
         catch (JsonException)
         {
             return null;
         }
     }
+
+    // Other files share the folder, such as BOOT-TRIAL.json; an entry is always saved under its own id.
+    private static JournalEntry? Parse(string path) =>
+        JsonSerializer.Deserialize<JournalEntry>(AtomicFile.Read(path), Options) is { } entry
+            && entry.Id.Equals(Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase) ? entry : null;
 
     /// <summary>
     /// Only one change runs at a time. The lock file is held open (and deleted on close) while a change runs;
@@ -212,31 +260,61 @@ public sealed class Journal(string directory)
         }
 
         var entries = System.IO.Directory.GetFiles(OpenDirectory)
-            .Select(marker => Load(Path.GetFileName(marker)))
-            .OfType<JournalEntry>()
+            .Select(marker => LoadMarked(Path.GetFileName(marker)))
             .ToList();
         foreach (var entry in entries.Where(e => e.Outcome == Outcomes.Applying))
         {
             entry.Outcome = Outcomes.Interrupted;
-            entry.Error ??= $"The process stopped before this change finished. Check it with 'jumpbag journal {entry.Id}', then undo it with 'jumpbag undo {entry.Id}', or keep it with 'jumpbag journal resolve {entry.Id}'.";
+            entry.Error ??= $"The process stopped before this change finished. {HowToSettle(entry)}";
             Save(entry);
         }
 
-        // An exec entry left from before exec stopped counting as open: its marker goes, and it blocks nothing.
-        foreach (var exec in entries.Where(e => e.ActionId == Session.ExecRunner.ActionId))
-            File.Delete(MarkerOf(exec.Id));
+        // A marker left on a finished entry (power lost before it was deleted, or an exec from before exec stopped
+        // counting as open) goes, and blocks nothing.
+        foreach (var closed in entries.Where(e => !IsOpen(e)))
+            File.Delete(MarkerOf(closed.Id));
 
-        return entries.Where(e => e.Outcome == Outcomes.Interrupted && e.UndoneBy is null && e.ActionId != Session.ExecRunner.ActionId).ToList();
+        return entries.Where(IsOpen).ToList();
     }
 
-    /// <summary>Set after a rollback fails. Auto actions are blocked until a person clears it.</summary>
+    private JournalEntry LoadMarked(string id)
+    {
+        try
+        {
+            return Load(id)!; // never null: its marker is there, so a missing record throws as a damaged one does
+        }
+        catch (EngineException ex)
+        {
+            return new JournalEntry { Id = id, ActionId = "(damaged record)", Outcome = Outcomes.Interrupted, Damaged = true, Error = ex.Message };
+        }
+    }
+
+    /// <summary>What a person can do about an interrupted change. Only ways that work for that kind of entry.</summary>
+    public static string HowToSettle(JournalEntry entry)
+    {
+        if (entry.Damaged)
+            return entry.Error!;
+        var undo = entry switch
+        {
+            { UndoOf: { } original } => $"run 'jumpbag undo {original}' again to finish it",
+            { ActionId: Checkpoints.TimeMachine.RollbackActionId } => $"run 'jumpbag rollback {entry.Parameters.GetValueOrDefault("checkpoint")}' again to finish it, or 'jumpbag rollback {entry.Parameters.GetValueOrDefault("before")}' to go back to how it was before",
+            _ => $"undo it with 'jumpbag undo {entry.Id}'",
+        };
+        return $"Check it with 'jumpbag journal {entry.Id}', then {undo}, or keep the PC as it is with 'jumpbag journal resolve {entry.Id}'.";
+    }
+
+    /// <summary>Why nothing else may change while these wait for a person.</summary>
+    public static string WhyBlocked(IReadOnlyCollection<JournalEntry> interrupted) =>
+        $"{interrupted.Count} earlier change(s) were interrupted, and the user decides about each first. {string.Join(" ", interrupted.Select(e => $"{e.Id} {e.ActionId}: {HowToSettle(e)}"))}";
+
+    /// <summary>Set after a rollback fails. Every new change is blocked until a person clears it; undo still works.</summary>
     public string? SafetyStop =>
-        File.Exists(Path.Combine(Directory, SafetyStopFile)) ? File.ReadAllText(Path.Combine(Directory, SafetyStopFile)) : null;
+        File.Exists(Path.Combine(Directory, SafetyStopFile)) ? AtomicFile.Read(Path.Combine(Directory, SafetyStopFile)) : null;
 
     public void SetSafetyStop(string reason)
     {
         System.IO.Directory.CreateDirectory(Directory);
-        File.WriteAllText(Path.Combine(Directory, SafetyStopFile), reason);
+        AtomicFile.Write(Path.Combine(Directory, SafetyStopFile), reason);
     }
 
     public void ClearSafetyStop() => File.Delete(Path.Combine(Directory, SafetyStopFile));

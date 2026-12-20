@@ -467,7 +467,7 @@ public sealed partial class ExecRunner(Journal journal)
         if (string.IsNullOrWhiteSpace(request.Program))
             return new SessionReply { Type = "refused", Text = "Name the program to run." };
 
-        // A forwarded jumpbag command applies the stops itself (diff and plan read; run, undo and rollback refuse).
+        // A forwarded jumpbag command applies the stops itself (diff and plan read, undo runs, run and rollback refuse).
         // Anything else may change something, and nothing does while a stop or an interrupted change waits for a person.
         var own = IsOwnForwardedCommand(request);
         if (!own && WhyStopped() is { } stopped)
@@ -601,7 +601,7 @@ public sealed partial class ExecRunner(Journal journal)
         {
             using var held = journal.AcquireLock(); // marking interrupted changes needs the lock, as run and undo do
             if (journal.MarkInterrupted() is { Count: > 0 } interrupted)
-                return $"{interrupted.Count} earlier change(s) were interrupted ({string.Join(", ", interrupted.Select(e => $"{e.Id} {e.ActionId}"))}). The user checks each, then undoes it ('jumpbag undo <id>') or keeps it ('jumpbag journal resolve <id>'). Nothing was run.";
+                return $"{Journal.WhyBlocked(interrupted)} Nothing was run.";
         }
         catch (EngineException ex)
         {

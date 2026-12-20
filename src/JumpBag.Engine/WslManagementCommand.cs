@@ -5,9 +5,8 @@ using System.Text.RegularExpressions;
 namespace JumpBag.Engine;
 
 /// <summary>
-/// Invoke-WslManagement: the only way pack scripts reach wsl.exe. wsl.exe itself is refused in a pack's
-/// commands because it can run any Linux command; this cmdlet runs only fixed management operations with
-/// checked arguments, passed without a shell.
+/// Invoke-WslManagement: runs fixed wsl.exe management operations with checked arguments, passed without a
+/// shell. Pack scripts use it instead of building wsl.exe command lines by hand.
 /// </summary>
 [Cmdlet(VerbsLifecycle.Invoke, "WslManagement")]
 [OutputType(typeof(string))]

@@ -4,7 +4,20 @@ using JumpBag.Core.Packs;
 
 namespace JumpBag.Engine;
 
-public sealed class EngineException(string message) : Exception(message);
+public sealed class EngineException(string message) : Exception(message)
+{
+    /// <summary>
+    /// What went wrong, for the journal and the person. The messages written for people stand alone; any other
+    /// exception is named too, because its text alone ("access denied") often doesn't say what it is.
+    /// </summary>
+    public static string Describe(Exception ex) => ex switch
+    {
+        AggregateException { InnerExceptions.Count: > 0 } several => string.Join(" ", several.Flatten().InnerExceptions.Select(Describe)),
+        ScriptFailedException or EngineException or System.Management.ManagementException or IOException or UnauthorizedAccessException
+            or InvalidOperationException or FormatException or System.Security.SecurityException or ArgumentException => ex.Message,
+        _ => $"{ex.GetType().Name}: {ex.Message}",
+    };
+}
 
 /// <summary>Turns "name=value" strings into typed values checked against the manifest's params.</summary>
 public static class Parameters
