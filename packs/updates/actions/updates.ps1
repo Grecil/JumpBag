@@ -24,8 +24,8 @@ function Restore-UxValues {
         if ($null -eq $value) {
             Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -ErrorAction SilentlyContinue
         }
-        elseif ("$value" -match '^\d+$') {
-            Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -Type DWord -Value ([int]"$value")
+        elseif ("$value" -match '^[0-9]+$') {
+            Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -Type DWord -Value ([int]::Parse("$value", [Globalization.CultureInfo]::InvariantCulture))
         }
         else {
             Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -Type String -Value "$value"
@@ -75,7 +75,7 @@ function RestoreActiveHours {
 
 function Format-UtcTime {
     param([datetime] $Time)
-    return $Time.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    return $Time.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
 }
 
 function CanPause {
@@ -102,7 +102,12 @@ function PauseUpdates {
 function TestPaused {
     $now = Get-UxValues -Names $PauseNames
     $until = "$($now.PauseUpdatesExpiryTime)"
-    if ($until -eq '' -or $until -le (Format-UtcTime -Time (Get-Date))) { throw "Updates aren't paused (expiry '$until')." }
+    $parsed = [datetime]::MinValue
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    $valid = [datetime]::TryParseExact($until, 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture, $styles, [ref] $parsed)
+    $nowUtc = (Get-Date).ToUniversalTime()
+    # Reject dates far in the future too, such as a Thai Buddhist year (2569) saved as if it were Gregorian.
+    if (-not $valid -or $parsed -le $nowUtc -or $parsed -gt $nowUtc.AddYears(1)) { throw "Updates aren't paused (expiry '$until')." }
     return $true
 }
 

@@ -27,4 +27,31 @@ Describe 'Pausing' {
     It 'writes times in the UTC form Windows uses' {
         Format-UtcTime -Time ([datetime]::new(2026, 1, 2, 3, 4, 5, [DateTimeKind]::Utc)) | Should -Be '2026-01-02T03:04:05Z'
     }
+
+    It 'writes Gregorian invariant UTC times under non-Gregorian and dot-separator cultures' {
+        $saved = [Threading.Thread]::CurrentThread.CurrentCulture
+        $time = [datetime]::new(2026, 1, 2, 3, 4, 5, [DateTimeKind]::Utc)
+        try {
+            foreach ($cultureName in @('th-TH', 'ar-SA', 'fi-FI')) {
+                [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($cultureName)
+                Format-UtcTime -Time $time | Should -Be '2026-01-02T03:04:05Z' -Because $cultureName
+            }
+        }
+        finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $saved
+        }
+    }
+
+    It 'rejects pause expiry dates that are not in the exact UTC form' {
+        foreach ($bad in @('2569-12-30T10:00:00Z', '2099-01-02T03.04.05Z', 'not-a-date', '')) {
+            Mock Get-UxValues { @{ PauseUpdatesExpiryTime = $bad } }
+            { TestPaused } | Should -Throw "*aren't paused*" -Because $bad
+        }
+    }
+
+    It 'accepts a future pause expiry date in the exact UTC form' {
+        $future = (Get-Date).ToUniversalTime().AddDays(7).ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+        Mock Get-UxValues { @{ PauseUpdatesExpiryTime = $future } }
+        TestPaused | Should -BeTrue
+    }
 }
