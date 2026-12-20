@@ -2,6 +2,7 @@ using System.Reflection;
 using JumpBag.Core.Insight;
 using JumpBag.Core.Packs;
 
+JumpBag.Core.ProcessRunner.DisableCurrentDirectorySearch();
 return Cli.Run(args, Console.Out, Console.Error);
 
 internal static class Cli

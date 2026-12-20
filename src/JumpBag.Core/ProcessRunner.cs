@@ -20,6 +20,33 @@ public sealed record ProcessResult(int ExitCode, string Output, string Error, bo
 /// </summary>
 public static class ProcessRunner
 {
+    private const string NoDefaultCurrentDirectoryVar = "NoDefaultCurrentDirectoryInExePath";
+    private static bool addedNoDefaultCurrentDirectory;
+
+    /// <summary>
+    /// Stops Windows from searching the current directory for bare executable names in this process, without
+    /// changing the value a caller already chose. Pair with <see cref="StripAddedCurrentDirectoryFlag"/> so
+    /// child processes don't inherit a flag JumpBag added.
+    /// </summary>
+    public static void DisableCurrentDirectorySearch()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(NoDefaultCurrentDirectoryVar)))
+        {
+            Environment.SetEnvironmentVariable(NoDefaultCurrentDirectoryVar, "1");
+            addedNoDefaultCurrentDirectory = true;
+        }
+    }
+
+    /// <summary>Removes <c>NoDefaultCurrentDirectoryInExePath</c> from a child's environment only when JumpBag added it.</summary>
+    public static void StripAddedCurrentDirectoryFlag(ProcessStartInfo start)
+    {
+        if (addedNoDefaultCurrentDirectory)
+            start.Environment.Remove(NoDefaultCurrentDirectoryVar);
+    }
+
+    /// <summary>For tests: resets or sets whether JumpBag added <c>NoDefaultCurrentDirectoryInExePath</c>.</summary>
+    internal static void SetCurrentDirectoryFlagForTest(bool added) => addedNoDefaultCurrentDirectory = added;
+
     /// <summary>
     /// Under the dotnet host (dotnet run, dotnet jumpbag.dll), the program the host was given, which a process this one
     /// starts again needs too; null for an app such as jumpbag.exe. Built from the folder rather than
@@ -54,6 +81,7 @@ public static class ProcessRunner
             start.StandardOutputEncoding = outputEncoding;
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
+        StripAddedCurrentDirectoryFlag(start);
         if (environment is not null)
             foreach (var (variable, value) in environment)
                 start.Environment[variable] = value;

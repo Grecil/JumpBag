@@ -61,6 +61,18 @@ public sealed class DriversPackTests : IDisposable
     }
 
     [Fact]
+    public void BackupSecurityHelpersResolveInTheRealRunspace()
+    {
+        var action = ActionCatalog.Load(Packs()).Find("drivers.rollback")!;
+        var script = Path.Combine(action.ActionsDirectory, "drivers.ps1");
+        using var session = new ScriptSession();
+
+        session.Invoke(script, "Assert-TrustedBackup", new Dictionary<string, object?> { ["Path"] = Path.Combine(scratch, "missing") }, action.Manifest.Commands);
+        session.Invoke(script, "Secure-BackupRoot", new Dictionary<string, object?> { ["Root"] = Path.Combine(scratch, "parent", "driver-backups") }, action.Manifest.Commands);
+        Assert.NotNull(typeof(JumpBag.Core.Watcher.WatchFolder).GetMethod("Secure", [typeof(string), typeof(System.Security.Principal.SecurityIdentifier)]));
+    }
+
+    [Fact]
     public void EveryRealDeviceGetsAClearAnswerInsideTheLockedDownSession()
     {
         string[] expected = ["Windows' own driver", "nothing to roll back to", "basic driver", "use different drivers", "which is newer, not older"];

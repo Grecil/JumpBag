@@ -8,6 +8,21 @@ function Get-BackupRoot {
     return Join-Path $env:ProgramData 'JumpBag\driver-backups'
 }
 
+function Secure-BackupRoot {
+    param([string] $Root)
+    if ([JumpBag.Core.Insight.Elevation]::IsElevated()) {
+        $null = [JumpBag.Core.Watcher.WatchFolder]::Secure($Root)
+    }
+}
+
+function Assert-TrustedBackup {
+    param([string] $Path)
+    $why = [JumpBag.Core.Safety.OtherWriters]::Check($Path)
+    if ($why) {
+        throw "The driver backup '$Path' can be changed by another account, so it isn't used: $why"
+    }
+}
+
 function ConvertTo-SafeName {
     param([string] $Name)
     return ($Name -replace '[^A-Za-z0-9 ._-]', '_').Trim()
@@ -99,15 +114,20 @@ function GetDeviceDriver {
 function RollBack {
     param([string] $Device)
 
+    $root = Get-BackupRoot
+    Secure-BackupRoot -Root $root
     $node = (Get-DeviceDrivers -Device $Device)[0]
     $inf = "$($node.DriverName)"
     $current = @(Get-Packages -Node $node | Where-Object { $_.Inf -eq $inf })[0]
-    $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $current.Version
+    $backup = Join-Path (Join-Path $root (ConvertTo-SafeName $Device)) $current.Version
     # An earlier failed export can leave the folder empty, so check for the driver, not the folder.
     if (@(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue).Count -eq 0) {
         New-Item -ItemType Directory -Path $backup -Force | Out-Null
         pnputil.exe /export-driver $inf $backup | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Exporting $inf for undo failed (exit code $LASTEXITCODE), so nothing was removed." }
+    }
+    else {
+        Assert-TrustedBackup -Path $backup
     }
 
     # Removing the package from the device and the store makes Windows install the best remaining one.
@@ -150,6 +170,7 @@ function Restore {
     $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $Captured.version
     $infs = @(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue)
     if ($infs.Count -eq 0) { throw "The backup of $($Captured.version) ($backup) is missing, so it can't be reinstalled." }
+    Assert-TrustedBackup -Path $backup
     foreach ($file in $infs) {
         pnputil.exe /add-driver $file.FullName /install | Out-Null
         if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010 -and $LASTEXITCODE -ne 259) { throw "Reinstalling $($file.Name) failed (exit code $LASTEXITCODE)." }
@@ -177,6 +198,7 @@ function GetBackupState {
 function BackUpAll {
     $folder = Get-BackupFolder
     $script:BackupFolder = $folder
+    Secure-BackupRoot -Root (Get-BackupRoot)
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     pnputil.exe /export-driver * $folder | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Exporting drivers failed (exit code $LASTEXITCODE)." }

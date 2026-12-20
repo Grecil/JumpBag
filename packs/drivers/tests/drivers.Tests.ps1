@@ -38,6 +38,8 @@ Describe 'RollBack' {
         function Get-BackupRoot { return $TestDrive }
         function Get-DeviceDrivers { return , @([pscustomobject] @{ DriverName = 'oem1.inf' }) }
         function Get-Packages { return @([pscustomobject] @{ Inf = 'oem1.inf'; Version = '1.2.3' }) }
+        function Secure-BackupRoot { param([string] $Root) $script:securedRoots += $Root }
+        function Assert-TrustedBackup { param([string] $Path) $script:checkedBackups += $Path }
         function pnputil.exe { $script:calls += , $args; $global:LASTEXITCODE = 0 }
     }
 
@@ -45,32 +47,56 @@ Describe 'RollBack' {
         # A function named like the program runs instead of it; stop if that ever stops being true.
         if ((Get-Command pnputil.exe).CommandType -ne 'Function') { throw 'The pnputil.exe stub is not in place.' }
         $script:calls = @()
+        $script:securedRoots = @()
+        $script:checkedBackups = @()
         Remove-Item -LiteralPath (Join-Path $TestDrive 'Dev') -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     It 'exports again when an earlier export left an empty backup folder' {
         New-Item -ItemType Directory -Path (Join-Path $TestDrive 'Dev\1.2.3') -Force | Out-Null
         RollBack -Device 'Dev' | Out-Null
+        $script:securedRoots | Should -Be @($TestDrive)
         $script:calls[0][0] | Should -Be '/export-driver'
     }
 
-    It 'keeps a backup that already holds the driver' {
+    It 'keeps a backup that already holds the driver after verifying it is trusted' {
         $folder = Join-Path $TestDrive 'Dev\1.2.3'
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $folder 'oem1.inf') -Value ''
         RollBack -Device 'Dev' | Out-Null
+        $script:securedRoots | Should -Be @($TestDrive)
+        $script:checkedBackups | Should -Be @($folder)
         @($script:calls | Where-Object { $_[0] -eq '/export-driver' }).Count | Should -Be 0
+    }
+
+    It 'refuses to trust an existing backup that another account can change' {
+        $folder = Join-Path $TestDrive 'Dev\1.2.3'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $folder 'oem1.inf') -Value ''
+        Mock Assert-TrustedBackup { throw "The driver backup '$Path' can be changed by another account, so it isn't used: test" }
+
+        $caught = $null
+        try { RollBack -Device 'Dev' | Out-Null } catch { $caught = $_.Exception.Message }
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Contains($folder) | Should -BeTrue
+        $caught | Should -Match 'another account'
+        $script:calls | Should -BeNullOrEmpty
     }
 }
 
 Describe 'Restore' {
     BeforeAll {
         function Get-BackupRoot { return $TestDrive }
+        function Secure-BackupRoot { throw 'Secure-BackupRoot must not be called in Restore.' }
+        function Assert-TrustedBackup { param([string] $Path) $script:checkedBackups += $Path }
+        function Wait-Started { param([string] $Device) return $null }
         function pnputil.exe { $script:calls += , $args; $global:LASTEXITCODE = 0 }
     }
 
     BeforeEach {
         $script:calls = @()
+        $script:checkedBackups = @()
+        Remove-Item -LiteralPath (Join-Path $TestDrive 'Dev') -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     It 'does not fail when the backup is missing and the driver never changed' {
@@ -82,6 +108,52 @@ Describe 'Restore' {
     It 'fails when the backup is missing and the driver version changed' {
         Mock GetDeviceDriver { @{ device = 'Dev'; present = $true; version = '1.0.0'; provider = 'Acme' } }
         { Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' } } | Should -Throw '*backup*missing*'
+    }
+
+    It 'checks backup trust before calling pnputil to reinstall' {
+        $folder = Join-Path $TestDrive 'Dev\1.2.3'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $folder 'oem1.inf') -Value ''
+        Mock GetDeviceDriver { @{ device = 'Dev'; present = $true; version = '1.0.0'; provider = 'Acme' } }
+
+        Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' }
+        $script:checkedBackups | Should -Be @($folder)
+        $script:calls[0][0] | Should -Be '/add-driver'
+    }
+
+    It 'refuses to reinstall an untrusted backup without calling pnputil' {
+        $folder = Join-Path $TestDrive 'Dev\1.2.3'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $folder 'oem1.inf') -Value ''
+        Mock GetDeviceDriver { @{ device = 'Dev'; present = $true; version = '1.0.0'; provider = 'Acme' } }
+        Mock Assert-TrustedBackup { throw "The driver backup '$Path' can be changed by another account, so it isn't used: test" }
+
+        $caught = $null
+        try { Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' } } catch { $caught = $_.Exception.Message }
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Contains($folder) | Should -BeTrue
+        $caught | Should -Match 'another account'
+        $script:calls | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'BackUpAll' {
+    BeforeAll {
+        function Get-BackupRoot { return $TestDrive }
+        function Secure-BackupRoot { param([string] $Root) $script:events += "secure:$Root" }
+        function pnputil.exe { $script:events += "pnputil:$($args[0])"; $global:LASTEXITCODE = 0 }
+    }
+
+    BeforeEach {
+        $script:BackupFolder = $null
+        $script:KeptBackup = $false
+        $script:events = @()
+    }
+
+    It 'secures the backup root before creating the backup folder and exporting' {
+        BackUpAll | Out-Null
+        $script:events[0] | Should -Be "secure:$TestDrive"
+        $script:events[1] | Should -Be 'pnputil:/export-driver'
     }
 }
 

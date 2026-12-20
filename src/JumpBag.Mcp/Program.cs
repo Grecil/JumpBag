@@ -6,6 +6,7 @@ using ModelContextProtocol.Protocol;
 
 // The MCP server runs as the normal user and speaks MCP over stdio.
 // The tools read only, except SessionTools (start_session, end_session, exec), which run jumpbag.exe and its rules.
+JumpBag.Core.ProcessRunner.DisableCurrentDirectorySearch();
 var builder = Host.CreateApplicationBuilder(args);
 
 // stdout carries the protocol, so logs go to stderr.

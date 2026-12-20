@@ -547,6 +547,7 @@ public sealed partial class ExecRunner(Journal journal)
                     WorkingDirectory = request.Directory ?? Environment.CurrentDirectory,
                 },
             };
+            ProcessRunner.StripAddedCurrentDirectoryFlag(process.StartInfo);
             foreach (var argument in request.Arguments)
                 process.StartInfo.ArgumentList.Add(argument);
             process.OutputDataReceived += (_, e) => Emit("out", e.Data);
