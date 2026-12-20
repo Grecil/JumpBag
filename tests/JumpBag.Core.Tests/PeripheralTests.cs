@@ -24,6 +24,15 @@ public class PeripheralTests
     }
 
     [Fact]
+    public void ALargerModeIsNotCalledNativeWhenTheDisplayDoesntSay()
+    {
+        var finding = Assert.Single(DisplayCollector.Findings([Display(hz: 165, width: 1920, hdrOn: null) with { NativeIsAGuess = true }]));
+
+        Assert.Contains("the largest it offers is 2560x1440", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("below its native", finding, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SaysNothingAboutAWellSetUpDisplay() =>
         Assert.Empty(DisplayCollector.Findings([Display(hz: 165, hdrSupported: true, hdrOn: true)]));
 

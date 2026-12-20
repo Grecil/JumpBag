@@ -54,9 +54,19 @@ public sealed class WatchStore
     private readonly List<WatchEvent> events = [];
     private readonly List<Finding> findings = [];
     private readonly Dictionary<string, long> bookmarks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<DateTime> now;
+    private DateTime trimmed;
 
     public WatchStore(string folder)
+        : this(folder, () => DateTime.UtcNow)
     {
+    }
+
+    /// <summary>For tests: another clock (UTC).</summary>
+    internal WatchStore(string folder, Func<DateTime> now)
+    {
+        this.now = now;
+        trimmed = now();
         Folder = folder;
         Directory.CreateDirectory(folder);
         Load();
@@ -116,6 +126,8 @@ public sealed class WatchStore
                 return true;
             }
 
+            if (now() - trimmed >= TimeSpan.FromDays(1))
+                Trim(); // the service can run for months
             events.Add(e);
             File.AppendAllText(EventsFile, JsonSerializer.Serialize(e, Json) + "\n", Encoding.UTF8);
             if (e.RecordId > bookmarks.GetValueOrDefault(e.Log))
@@ -167,16 +179,24 @@ public sealed class WatchStore
         }
     }
 
+    /// <summary>Forgets what's older than a rule can ask about, in memory and in the file.</summary>
+    private void Trim()
+    {
+        trimmed = now();
+        var cutoff = trimmed.AddDays(-KeepDays);
+        events.RemoveAll(e => e.Time < cutoff);
+        AtomicFile.Write(EventsFile, string.Concat(events.Select(e => JsonSerializer.Serialize(e, Json) + "\n")), Encoding.UTF8);
+    }
+
     private void Load()
     {
-        var cutoff = DateTime.UtcNow.AddDays(-KeepDays);
         if (File.Exists(EventsFile))
         {
             foreach (var line in File.ReadLines(EventsFile))
             {
                 try
                 {
-                    if (JsonSerializer.Deserialize<WatchEvent>(line, Json) is { } e && e.Time >= cutoff)
+                    if (JsonSerializer.Deserialize<WatchEvent>(line, Json) is { } e)
                         events.Add(e);
                 }
                 catch (JsonException)
@@ -185,8 +205,7 @@ public sealed class WatchStore
                 }
             }
 
-            // Rewrite without what aged out.
-            AtomicFile.Write(EventsFile, string.Concat(events.Select(e => JsonSerializer.Serialize(e, Json) + "\n")), Encoding.UTF8);
+            Trim();
         }
 
         findings.AddRange(ReadFindings(Folder));

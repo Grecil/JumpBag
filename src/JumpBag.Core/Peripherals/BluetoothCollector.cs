@@ -110,7 +110,6 @@ public static partial class BluetoothCollector
         }
     }
 
-    /// <summary>"Alex's AirPods" becomes "&lt;name&gt;'s AirPods": device names often carry a person's name.</summary>
     /// <summary>
     /// A paired device's address from its device ID (BTHLE\DEV_&lt;address&gt;\..., BTHENUM\...&amp;0&amp;&lt;address&gt;_C00000000,
     /// BTHLEDEVICE\..._&lt;address&gt;\...), as AA-BB-CC-DD-EE-FF; null when the ID holds none.

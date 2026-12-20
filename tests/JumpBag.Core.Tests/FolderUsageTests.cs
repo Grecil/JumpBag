@@ -78,6 +78,9 @@ public sealed class FolderUsageTests : IDisposable
         Assert.Equal("rebuildable", kinds.KindOf(Make(@"code\web\node_modules\left-pad\lib")).Label); // inside stays rebuildable
         Assert.Equal("repo", kinds.KindOf(Make(@"code\web\.git\objects")).Label);
 
+        // Without package.json, npm install has no list to put them back from.
+        Assert.Equal("personal", kinds.KindOf(Make(@"code\old\node_modules")).Label);
+
         Assert.Equal("personal", kinds.KindOf(Make(@"code\py\venv")).Label); // not a virtual environment without pyvenv.cfg
         Make(@"code\py\venv", 1, "pyvenv.cfg");
         Assert.Equal("rebuildable", kinds.KindOf(Path.Combine(profile, @"code\py\venv")).Label);
@@ -98,6 +101,13 @@ public sealed class FolderUsageTests : IDisposable
 
         Assert.Equal("cache", kinds.KindOf(Make(@"AppData\Roaming\SomeElectronApp\GPUCache")).Label);
         Assert.Equal("app", kinds.KindOf(Make(@"AppData\Roaming\SomeElectronApp\Local Storage")).Label);
+
+        // "Cache" and "ShaderCache" are common names. They're a web cache only beside Chromium's own folders.
+        Assert.Equal("cache", kinds.KindOf(Make(@"AppData\Roaming\SomeElectronApp\Cache")).Label);
+        var guess = kinds.KindOf(Make(@"AppData\Roaming\Contoso Mail\Cache"));
+        Assert.Equal("app", guess.Label);
+        Assert.Contains("by its name", guess.Detail, StringComparison.Ordinal);
+        Assert.NotNull(Hazards.Delete(Path.Combine(profile, @"AppData\Roaming\Contoso Mail\Cache"), kinds));
         Assert.Equal("cache", kinds.KindOf(Make(@"AppData\Local\Temp\x")).Label);
         var redirected = new FolderKinds(profile, apps, temp: Path.Combine(scratch, "elsewhere") + @"\");
         Assert.Equal("cache", redirected.KindOf(Make(@"AppData\Local\Temp\x")).Label);
@@ -137,6 +147,7 @@ public sealed class FolderUsageTests : IDisposable
         Make(@"Documents\data\videos", 5 * MB, "a.mp4");
         Make(@"Documents\data\videos", 3 * MB, "b.mp4");
         Make(@"Documents\data\web\node_modules\big", 4 * MB, "x.bin");
+        Make(@"Documents\data\web", 1, "package.json");
         Make(@"Documents\data\web", 10, "package.json");
         Make(@"Documents\data\small", 10_000, "c.txt");
         var hidden = Path.Combine(data, "stash.bin");
@@ -164,6 +175,7 @@ public sealed class FolderUsageTests : IDisposable
     public void APathInsideAFolderNotBrokenDownGetsThatFoldersTotal()
     {
         Make(@"code\web\node_modules\pkg\lib", 1000, "index.js");
+        Make(@"code\web", 1, "package.json");
 
         var report = FolderUsageCollector.Collect(Path.Combine(profile, @"code\web\node_modules\pkg"), 30, 5, kinds);
 
@@ -178,6 +190,7 @@ public sealed class FolderUsageTests : IDisposable
     {
         const int MB = 1 << 20;
         Make(@"AppData\Roaming\SomeElectronApp\Cache", 2 * MB, "data_1");
+        Make(@"AppData\Roaming\SomeElectronApp\Code Cache");
         Make(@"AppData\Roaming\SomeElectronApp\blobs", 3 * MB, "blob");
 
         var above = FolderUsageCollector.Collect(Path.Combine(profile, @"AppData\Roaming"), 30, 5, kinds);
@@ -223,6 +236,7 @@ public sealed class DeleteHazardTests
         {
             // Under %TEMP% everything is a cache, so the project goes in a made-up profile.
             var kinds = new FolderKinds(Path.Combine(Path.GetDirectoryName(project)!, "Users", "Tester"), new AppIndex { Families = [], Names = [], InUse = [] });
+            File.WriteAllText(Path.Combine(project, "package.json"), "{}");
             Assert.Null(Hazards.Delete(Path.Combine(project, "node_modules"), kinds));
             Assert.Equal("personal-data", Hazards.Delete(Path.Combine(project, ".git"), kinds)?.Kind);
             Assert.Equal("personal-data", Hazards.Delete(Path.Combine(project, "src"), kinds)?.Kind);

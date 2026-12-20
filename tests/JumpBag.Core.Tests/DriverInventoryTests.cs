@@ -37,7 +37,7 @@ public sealed class DriverInventoryTests
             DriverVer = 3/7/2024,1.2.3.4
 
             [Manufacturer]
-            %Maker% = Maker, NTamd64.10.0, NTx86
+            %Maker% = Maker, NTamd64.10.0, NTx86, NTarm64.10.0
 
             [Maker.NTamd64.10.0]
             %Card% = Card.Install, PCI\VEN_1234&DEV_5678&SUBSYS_00011234, PCI\VEN_1234&DEV_5678 ; trailing comment
@@ -45,19 +45,23 @@ public sealed class DriverInventoryTests
             [Maker.NTx86]
             %Card% = Card.Install, PCI\VEN_9999&DEV_0000
 
+            [Maker.NTarm64.10.0]
+            %Card% = Card.Install, PCI\VEN_1234&DEV_A64A
+
             [Strings]
             Maker = "Example Networks; Inc"
             Card = "Example card"
             """);
         try
         {
-            var inf = InfFile.Read(path)!;
+            var inf = InfFile.Read(path, System.Runtime.InteropServices.Architecture.X64)!;
 
             Assert.Equal("{4d36e972-e325-11ce-bfc1-08002be10318}", inf.ClassGuid);
             Assert.Equal("Example Networks; Inc", inf.Provider);
             Assert.Equal(new DateTime(2024, 3, 7), inf.Date);
             Assert.Equal("1.2.3.4", inf.Version);
-            Assert.Equal([@"PCI\VEN_1234&DEV_5678", @"PCI\VEN_1234&DEV_5678&SUBSYS_00011234"], inf.Ids.Order(StringComparer.Ordinal)); // not the x86 one
+            Assert.Equal([@"PCI\VEN_1234&DEV_5678", @"PCI\VEN_1234&DEV_5678&SUBSYS_00011234"], inf.Ids.Order(StringComparer.Ordinal)); // not the x86 or ARM64 one
+            Assert.Equal([@"PCI\VEN_1234&DEV_A64A"], InfFile.Read(path, System.Runtime.InteropServices.Architecture.Arm64)!.Ids);
         }
         finally
         {

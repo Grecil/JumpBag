@@ -29,7 +29,7 @@ public sealed class KernelMemoryTests
     }
 
     [Fact]
-    public void GrowthSinceAnEarlierSampleInTheSameBootIsALeak()
+    public void GrowthSinceAnEarlierSampleInTheSameBootMayBeALeak()
     {
         var then = DateTimeOffset.Now.AddHours(-6);
         var sample = new KernelMemoryCollector.Sample(then, then.AddDays(-1), new() { ["Wfpn"] = 40, ["MmSt"] = 80 });
@@ -42,6 +42,8 @@ public sealed class KernelMemoryTests
         var finding = Assert.Single(KernelMemoryCollector.Findings(Report() with { Growth = [growth[0]] }));
         Assert.Contains("grew from 40 MB to 620 MB", finding, StringComparison.Ordinal);
         Assert.Contains("Filtering Platform", finding, StringComparison.Ordinal);
+        Assert.Contains("isn't proof of a leak", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("is a leak", finding, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -171,7 +171,8 @@ public static class DevEnvironmentCollector
         if (!name.StartsWith("python", StringComparison.OrdinalIgnoreCase))
             return false;
         var folder = System.IO.Path.GetDirectoryName(path)!;
-        return !Directory.EnumerateDirectories(folder, "PythonSoftwareFoundation.Python.*").Any();
+        // Python itself, or Python's install manager, which starts the version asked for.
+        return !Directory.EnumerateDirectories(folder, "PythonSoftwareFoundation.Python*").Any();
     }
 
     private static string? Version(string path)

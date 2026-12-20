@@ -106,6 +106,26 @@ public sealed class WatcherTests : IDisposable
     }
 
     [Fact]
+    public void ForgetsOldEventsWhileItRuns()
+    {
+        var clock = Start;
+        var store = new WatchStore(folder, () => clock);
+        string[] Saved() => File.ReadAllLines(Path.Combine(folder, "events.jsonl"));
+        store.Add(Event("System", "Old", 1, Start) with { RecordId = 1 });
+
+        clock = Start.AddDays(20);
+        store.Add(Event("System", "Middle", 1, clock) with { RecordId = 2 });
+        Assert.Equal(2, store.Events.Count);
+
+        clock = Start.AddDays(WatchStore.KeepDays + 1);
+        store.Add(Event("System", "New", 1, clock) with { RecordId = 3 });
+
+        Assert.Equal(["Middle", "New"], store.Events.Select(e => e.Provider));
+        Assert.Equal(2, Saved().Length); // the file too, each event once
+        Assert.Equal(3, store.Bookmark("System"));
+    }
+
+    [Fact]
     public void IgnoresEventsFromOtherProvidersAndRepeats()
     {
         var store = new WatchStore(folder);

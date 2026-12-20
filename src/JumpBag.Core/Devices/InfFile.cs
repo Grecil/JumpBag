@@ -1,16 +1,21 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace JumpBag.Core.Devices;
 
 /// <summary>
 /// What a driver INF says about itself: class, provider, version and date (the [Version] section), and the
-/// device IDs it installs on (the model sections its [Manufacturer] section names, for 64-bit x86 Windows).
+/// device IDs it installs on (the model sections its [Manufacturer] section names, for this PC's processor).
 /// Every driver package keeps a copy of its INF in %SystemRoot%\INF, third-party ones as oemNN.inf.
 /// </summary>
 public sealed record InfFile(string Name, string? ClassGuid, string Provider, DateTime? Date, string Version, IReadOnlySet<string> Ids)
 {
-    public static InfFile? Read(string path)
+    public static InfFile? Read(string path) => Read(path, RuntimeInformation.OSArchitecture);
+
+    internal static InfFile? Read(string path, Architecture architecture)
     {
+        // NTamd64.10.0...22000 names a processor, and Windows takes only its own sections. "NT.10.0" is for any.
+        string[] others = architecture == Architecture.Arm64 ? ["NTx86", "NTia64", "NTamd64"] : ["NTx86", "NTia64", "NTarm"];
         string[] lines;
         try
         {
@@ -43,7 +48,7 @@ public sealed record InfFile(string Name, string? ClassGuid, string Provider, Da
             if (parts.Length == 0)
                 continue;
             var models = parts[0];
-            var decorations = parts.Skip(1).Where(d => !d.StartsWith("NTx86", StringComparison.OrdinalIgnoreCase) && !d.StartsWith("NTarm", StringComparison.OrdinalIgnoreCase)).ToList();
+            var decorations = parts.Skip(1).Where(d => !others.Any(o => d.StartsWith(o, StringComparison.OrdinalIgnoreCase))).ToList();
             IEnumerable<string> names = decorations.Count == 0 && parts.Length == 1 ? new[] { models } : decorations.Select(d => $"{models}.{d}").Append(models);
             foreach (var name in names)
             {

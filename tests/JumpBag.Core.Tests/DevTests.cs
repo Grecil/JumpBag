@@ -112,6 +112,10 @@ public sealed class DevTests : IDisposable
         var python3 = tools.Single(t => t.Name == "python3");
         Assert.True(python3.StoreStub);
         Assert.Equal("Microsoft Store", python3.InstalledBy);
+
+        // Python's install manager is a real app behind the same zero-byte file.
+        Directory.CreateDirectory(Path.Combine(store, "PythonSoftwareFoundation.PythonManager_qbz5n2kfra8p0"));
+        Assert.False(DevEnvironmentCollector.IsStoreStub(Path.Combine(store, "python3.exe")));
     }
 
     [Fact]

@@ -22,6 +22,9 @@ public sealed record DisplayInfo(
 
     /// <summary>True while a full-screen app or game holds a mode that isn't the display's saved setting.</summary>
     public bool TemporaryMode { get; init; }
+
+    /// <summary>True when the display didn't name its native resolution, so it's the largest mode offered (a graphics driver can offer larger ones).</summary>
+    public bool NativeIsAGuess { get; init; }
 }
 
 /// <summary>A display Windows can see on a connector but isn't showing anything on.</summary>
@@ -59,7 +62,10 @@ public static class DisplayCollector
                 if (current is null)
                     continue;
 
-                var native = modes.All.OrderByDescending(m => m.Width * m.Height).FirstOrDefault() ?? current;
+                var preferred = PreferredMode(path.TargetAdapter, path.TargetId);
+                var native = preferred ?? modes.All.OrderByDescending(m => m.Width * m.Height).FirstOrDefault() ?? current;
+                if (native.Width > native.Height != current.Width > current.Height)
+                    native = native with { Width = native.Height, Height = native.Width }; // turned on its side
                 var rates = modes.All.Where(m => m.Width == current.Width && m.Height == current.Height).Select(m => m.Hz).Where(hz => hz > 1).Distinct().Order().ToList();
                 int? scale = logical.TryGetValue(path.Source, out var width) && width > 0 ? (int)Math.Round(100.0 * current.Width / width / 25) * 25 : null;
 
@@ -80,6 +86,7 @@ public static class DisplayCollector
                 {
                     SavedMode = IsTemporary(current, SavedMode(path.Source), out var saved) ? $"{saved!.Width}x{saved.Height} at {saved.Hz} Hz" : null,
                     TemporaryMode = IsTemporary(current, SavedMode(path.Source), out _),
+                    NativeIsAGuess = preferred is null,
                 });
             }
         }
@@ -114,7 +121,9 @@ public static class DisplayCollector
             if (best >= d.RefreshHz + 10)
                 findings.Add($"{d.Name} runs at {d.RefreshHz} Hz but supports {best} Hz at this resolution. Motion looks smoother at {best} Hz: Settings, System, Display, Advanced display, Choose a refresh rate.");
             if (d.Width * d.Height < d.NativeWidth * d.NativeHeight)
-                findings.Add($"{d.Name} runs at {d.Width}x{d.Height}, below its native {d.NativeWidth}x{d.NativeHeight}, which looks blurry. Use the native resolution and adjust scaling instead.");
+                findings.Add(d.NativeIsAGuess
+                    ? $"{d.Name} runs at {d.Width}x{d.Height}, and the largest it offers is {d.NativeWidth}x{d.NativeHeight}. It doesn't say which one is its native resolution: look that up for the model. Below it, the picture looks blurry."
+                    : $"{d.Name} runs at {d.Width}x{d.Height}, below its native {d.NativeWidth}x{d.NativeHeight}, which looks blurry. Use the native resolution and adjust scaling instead.");
             if (d.HdrSupported == true && d.HdrOn == false)
                 findings.Add($"{d.Name} supports HDR, and it's off. Turn it on in Settings, System, Display, HDR for HDR video and games (desktop colours can look washed out on some displays).");
         }
@@ -184,6 +193,13 @@ public static class DisplayCollector
         }
 
         return result;
+    }
+
+    /// <summary>The mode the display itself asks for (from its EDID), which is its native resolution; null when it names none.</summary>
+    private static Mode? PreferredMode(long adapter, int target)
+    {
+        var (width, height) = DeviceInfo(3, adapter, target, 80, packet => (Marshal.ReadInt32(packet, 20), Marshal.ReadInt32(packet, 24)));
+        return width > 0 && height > 0 ? new Mode(width, height, 0) : null;
     }
 
     private const int AllPaths = 1;

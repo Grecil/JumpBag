@@ -140,6 +140,17 @@ public sealed class QueryToolsTests : IDisposable
     [InlineData("SELECT CommandLine FROM Win32_Process")]
     public void AnySelectIsFine(string wql) => Assert.Null(CimQuery.Check(wql));
 
+    [Theory]
+    [InlineData("SELECT Name, Version FROM Win32_Product", true)]
+    [InlineData("select * from win32_product where Name like 'A%'", true)]
+    [InlineData("SELECT * FROM Win32_ProductCheck", false)]
+    [InlineData("SELECT * FROM Win32_Process", false)]
+    public void SaysWhenAQueryMakesWindowsInstallerCheckEveryProgram(string wql, bool caution)
+    {
+        Assert.Null(CimQuery.Check(wql)); // a warning, not a refusal
+        Assert.Equal(caution, CimQuery.Caution(wql)?.Contains("get_installed_apps", StringComparison.Ordinal) == true);
+    }
+
     [Fact]
     public void ReturnsEveryPropertyAskedFor()
     {

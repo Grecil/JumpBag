@@ -357,7 +357,7 @@ public static class KernelMemoryCollector
             findings.Add($"Paged pool is {r.PagedPoolMb} MB, unusually large{(biggest is null ? "" : $"; the largest user is {Who(biggest)} with {biggest.TotalMb} MB")}.");
 
         foreach (var g in r.Growth)
-            findings.Add($"Pool tag {g.Tag} grew from {g.FromMb} MB to {g.ToMb} MB in {g.Hours} hour(s) without a restart{(g.Owner is null ? "" : $" ({g.Owner})")}: steady growth like this is a leak. Updating or removing the driver behind it is the fix; a restart only buys time.");
+            findings.Add($"Pool tag {g.Tag} grew from {g.FromMb} MB to {g.ToMb} MB in {g.Hours} hour(s) without a restart{(g.Owner is null ? "" : $" ({g.Owner})")}. That isn't proof of a leak: the kernel also uses more as more programs run. Compare again in a few hours. If it grows every time, while the PC does the same work, the driver behind it leaks: update or remove it. A restart only buys time.");
 
         // From three quarters of the limit: a few more programs starting sessions reach it.
         if (r.TraceSessionLimit > 0 && r.TraceSessions.Count * 4 >= r.TraceSessionLimit * 3)

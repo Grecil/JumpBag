@@ -4,7 +4,7 @@
 
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
-| `get_displays` | `jumpbag displays` | Each display's name, connection, resolution and native resolution, refresh rate, the rates it can use at this resolution, scaling, and HDR support |
+| `get_displays` | `jumpbag displays` | Each display's name, connection, resolution and native resolution (or the largest one offered, if the display doesn't name its own), refresh rate, the rates it can use at this resolution, scaling, and HDR support |
 | `get_audio_devices` | `jumpbag audio` | Playback and recording devices and their state, the default for apps, and the default for calls |
 | `get_camera` | `jumpbag camera` | Each camera and its state, the camera privacy switches, a policy that turns cameras off, and the apps that use the camera now |
 | `get_bluetooth` | `jumpbag bluetooth` | The adapter and driver, whether Bluetooth is on or blocked, airplane mode, the support service, and paired devices with their connection and battery |

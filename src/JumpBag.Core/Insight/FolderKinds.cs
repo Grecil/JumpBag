@@ -185,6 +185,11 @@ public sealed class FolderKinds
         ["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "ShaderCache"],
         StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>"Cache" and "ShaderCache" are names any app uses: they're Chromium's only beside its other folders and files.</summary>
+    private static bool IsChromiums(string name, string dir) =>
+        !(name.Equals("Cache", StringComparison.OrdinalIgnoreCase) || name.Equals("ShaderCache", StringComparison.OrdinalIgnoreCase))
+        || Directory.Exists(Path.Combine(dir, "Code Cache")) || Directory.Exists(Path.Combine(dir, "GPUCache")) || File.Exists(Path.Combine(dir, "Local State"));
+
     private static readonly FolderKind Drive = new("personal", "A drive: what's on it is broken down below.");
 
     /// <summary>What a file or folder is, from its drive's root down. A file is labeled by its folder, or by its own name at a drive's root.</summary>
@@ -252,9 +257,9 @@ public sealed class FolderKinds
         if (parent.Label == "apps")
             return AppFolder(path, name, dir);
         if (parent.Label == "app")
-            return ChromiumCaches.Contains(name)
-                ? new("cache", "The app's web cache, which it rebuilds: delete it while the app is closed.", FolderStop.Always)
-                : parent with { Stop = FolderStop.No, Notable = false };
+            return !ChromiumCaches.Contains(name) ? parent with { Stop = FolderStop.No, Notable = false }
+                : IsChromiums(name, dir) ? new("cache", "The app's web cache, which it rebuilds: delete it while the app is closed.", FolderStop.Always)
+                : parent with { Detail = $"{parent.Detail.TrimEnd('.')}. A cache by its name, but that's a guess: look for a way to clear it in the app.", Stop = FolderStop.No, Notable = false };
 
         // Rebuildable folders and repositories are recognized only among your files: inside an app they're the app's.
         if (Rebuildable(path, name, dir) is { } rebuilt)
@@ -293,7 +298,7 @@ public sealed class FolderKinds
         return name.ToLowerInvariant() switch
         {
             ".git" => new("repo", "A git repository's history: commits that aren't pushed anywhere exist only here. git gc and git lfs prune shrink it.", FolderStop.Always),
-            "node_modules" => Rebuilt("npm install (or yarn, pnpm) puts it back"),
+            "node_modules" when File.Exists(Path.Combine(dir, "package.json")) => Rebuilt("npm install (or yarn, pnpm) puts it back"),
             "__pycache__" or ".pytest_cache" or ".mypy_cache" or ".ruff_cache" or ".tox" or ".nox" => Rebuilt("Python's caches, rebuilt when needed"),
             ".next" or ".nuxt" or ".parcel-cache" or ".turbo" or ".angular" or ".svelte-kit" => Rebuilt("the next build puts it back"),
             ".terraform" => Rebuilt("terraform init puts it back"),

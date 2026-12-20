@@ -34,6 +34,8 @@ public static partial class CimQuery
 
         max = Math.Clamp(max, 1, MaxRows);
         var notes = new List<string>();
+        if (Caution(wql) is { } caution)
+            notes.Add(caution);
         var rows = new List<Dictionary<string, object?>>();
         var truncated = false;
 
@@ -104,6 +106,12 @@ public static partial class CimQuery
             return "Event queries aren't run: query_cim reads what is there now. For past events, use query_event_log.";
         return null;
     }
+
+    /// <summary>What to know about a query that does more than read, or null.</summary>
+    internal static string? Caution(string wql) =>
+        FromClass().Match(wql) is { Success: true } cls && cls.Groups[1].Value.Equals("Win32_Product", StringComparison.OrdinalIgnoreCase)
+            ? "Reading Win32_Product makes Windows Installer check every installed program, and repair those it finds incomplete (MsiInstaller events 1035 in the Application log). Use get_installed_apps, or the registry's Uninstall keys: they list more programs, and reading them changes nothing."
+            : null;
 
     [GeneratedRegex(@"^SELECT\s+.+\s+FROM\s+\w+", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex SelectQuery();
