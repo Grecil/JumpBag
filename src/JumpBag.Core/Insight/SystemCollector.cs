@@ -252,13 +252,15 @@ public static partial class SystemCollector
     /// Filter-driver bindings ("Wi-Fi-QoS Packet Scheduler-0000"), WAN miniports and similar entries
     /// are plumbing, not adapters a person would recognize.
     /// </summary>
-    internal static bool IsPseudoAdapter(NetworkInterface nic) =>
-        PseudoAdapterSuffix().IsMatch(nic.Name)
-        || nic.Description.StartsWith("WAN Miniport", StringComparison.OrdinalIgnoreCase)
-        || nic.Description.StartsWith("Microsoft Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase)
-        || nic.Description.StartsWith("Microsoft Kernel Debug", StringComparison.OrdinalIgnoreCase)
-        || nic.Description.StartsWith("RAS Async Adapter", StringComparison.OrdinalIgnoreCase)
-        || nic.Description.StartsWith("Hyper-V Virtual Switch Extension Adapter", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsPseudoAdapter(NetworkInterface nic) => IsPseudoAdapter(nic.Name, nic.Description);
+
+    internal static bool IsPseudoAdapter(string name, string description) =>
+        PseudoAdapterSuffix().IsMatch(name)
+        || description.StartsWith("WAN Miniport", StringComparison.OrdinalIgnoreCase)
+        || description.StartsWith("Microsoft Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase)
+        || description.StartsWith("Microsoft Kernel Debug", StringComparison.OrdinalIgnoreCase)
+        || description.StartsWith("RAS Async Adapter", StringComparison.OrdinalIgnoreCase)
+        || description.StartsWith("Hyper-V Virtual Switch Extension Adapter", StringComparison.OrdinalIgnoreCase);
 
     [System.Text.RegularExpressions.GeneratedRegex(@"-\d{4}$")]
     private static partial System.Text.RegularExpressions.Regex PseudoAdapterSuffix();

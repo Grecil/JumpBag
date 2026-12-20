@@ -432,8 +432,10 @@ public static partial class NetworkDiagnoser
                 dns.Skip($"No DNS server answered ({failures}), but nothing past the router answers either; see the internet layer.");
             else
             {
-                dns.Fail($"The DNS server(s) in use don't work: {failures}. Public DNS servers do, so names can't be looked up although the internet is reachable.");
-                DnsFix(dns, primary, o.Dns);
+                var publicWorks = o.Dns.Public.Any(a => a.Works);
+                dns.Fail($"The DNS server(s) in use don't work: {failures}. {(publicWorks ? "Public DNS servers do, so" : "Public DNS servers don't answer either, so this network or a firewall may block DNS (port 53), and")} names can't be looked up although the internet is reachable.");
+                if (publicWorks || primary.StaticDnsServers.Count > 0)
+                    DnsFix(dns, primary, o.Dns);
             }
         }
         else
@@ -664,13 +666,14 @@ public static partial class NetworkDiagnoser
 
     // ----- adapters -----
 
-    private static List<NetworkAdapter> Adapters(List<string> notes)
+    internal static List<NetworkAdapter> Adapters(List<string> notes)
     {
-        var wmi = Wmi.Query(@"root\StandardCimv2", "SELECT Name, InterfaceDescription, State, Virtual, DriverVersionString, DriverDate, MacAddress FROM MSFT_NetAdapter", notes, "Network adapters")
-            .Select(a => (Name: Wmi.Str(a, "Name"), Description: Wmi.Str(a, "InterfaceDescription"), State: Wmi.Int(a, "State"), Virtual: Wmi.Bool(a, "Virtual"),
-                Driver: Wmi.Str(a, "DriverVersionString"), DriverDate: Wmi.Str(a, "DriverDate"), Mac: Wmi.Str(a, "MacAddress")))
-            .Where(a => a.Name is not null)
-            .ToDictionary(a => a.Name!, StringComparer.OrdinalIgnoreCase);
+        var wmi = Wmi.Query(@"root\StandardCimv2", "SELECT Name, InterfaceDescription, State, Virtual, DriverVersionString, DriverDate, PermanentAddress FROM MSFT_NetAdapter", notes, "Network adapters")
+            .Where(a => Wmi.Str(a, "Name") is not null)
+            .Select(a => new AdapterInfo(Wmi.Str(a, "Name")!, Wmi.Str(a, "InterfaceDescription") ?? "", Wmi.Int(a, "State"), Wmi.Bool(a, "Virtual") == true,
+                Wmi.Str(a, "DriverVersionString"), Wmi.Str(a, "DriverDate"), HardwareAddress.Parse(Wmi.Str(a, "PermanentAddress"))))
+            .DistinctBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(a => a.Name, StringComparer.OrdinalIgnoreCase);
 
         var bestIndex = BestInterfaceIndex();
         var result = new List<NetworkAdapter>();
@@ -680,6 +683,8 @@ public static partial class NetworkDiagnoser
                 continue;
             if (nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel && !VpnPattern().IsMatch(nic.Description))
                 continue; // Teredo, 6to4 and ISATAP plumbing
+            if (nic.OperationalStatus == OperationalStatus.NotPresent)
+                continue; // an adapter that was unplugged or removed, which Windows still remembers
 
             wmi.TryGetValue(nic.Name, out var info);
             var properties = nic.GetIPProperties();
@@ -690,8 +695,8 @@ public static partial class NetworkDiagnoser
             result.Add(new NetworkAdapter(
                 nic.Name,
                 nic.Description,
-                Kind(nic.NetworkInterfaceType, nic.Description, info.Virtual == true),
-                Enabled: true,
+                Kind(nic.NetworkInterfaceType, nic.Description, info?.Virtual == true),
+                Enabled: info?.State != DisabledState,
                 Connected: nic.OperationalStatus == OperationalStatus.Up,
                 LinkSpeedMbps: nic.OperationalStatus == OperationalStatus.Up && nic.Speed > 0 ? nic.Speed / 1_000_000 : null,
                 DhcpEnabled: v4Properties?.IsDhcpEnabled,
@@ -702,18 +707,13 @@ public static partial class NetworkDiagnoser
                 DnsServers: properties.DnsAddresses.Where(d => !d.IsIPv6SiteLocal).Select(d => d.ToString()).ToList(),
                 StaticDnsServers: staticDns,
                 AutomaticDnsServers: automaticDns,
-                DriverVersion: info.Driver,
-                DriverDate: info.DriverDate,
+                DriverVersion: info?.Driver,
+                DriverDate: info?.DriverDate,
                 Primary: v4Properties is not null && v4Properties.Index == bestIndex && nic.OperationalStatus == OperationalStatus.Up,
-                MacAddress: HardwareAddress.Format(nic.GetPhysicalAddress()) ?? info.Mac));
+                MacAddress: HardwareAddress.Format(nic.GetPhysicalAddress()) ?? info?.Mac));
         }
 
-        // Adapters turned off in Windows don't appear above.
-        foreach (var off in wmi.Values.Where(a => a.State == 3 && result.All(r => !r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))))
-        {
-            result.Add(new NetworkAdapter(off.Name!, off.Description ?? "", Kind(NetworkInterfaceType.Unknown, off.Description ?? "", off.Virtual == true),
-                Enabled: false, Connected: false, null, null, [], false, false, [], [], [], [], off.Driver, off.DriverDate, Primary: false, MacAddress: off.Mac));
-        }
+        result.AddRange(TurnedOff(wmi.Values, result.Select(a => a.Name).ToList()));
 
         // Without a route to the internet, the first connected hardware adapter is the one to diagnose.
         if (!result.Any(a => a.Primary)
@@ -724,6 +724,17 @@ public static partial class NetworkDiagnoser
 
         return result.OrderByDescending(a => a.Primary).ThenByDescending(a => a.Connected).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>One adapter as MSFT_NetAdapter describes it.</summary>
+    internal sealed record AdapterInfo(string Name, string Description, int? State, bool Virtual, string? Driver, string? DriverDate, string? Mac);
+
+    private const int DisabledState = 3;
+
+    /// <summary>The adapters turned off in Windows that .NET's own list leaves out.</summary>
+    internal static IEnumerable<NetworkAdapter> TurnedOff(IEnumerable<AdapterInfo> all, IReadOnlyCollection<string> shown) =>
+        all.Where(a => a.State == DisabledState && !shown.Contains(a.Name, StringComparer.OrdinalIgnoreCase) && !SystemCollector.IsPseudoAdapter(a.Name, a.Description))
+            .Select(a => new NetworkAdapter(a.Name, a.Description, Kind(NetworkInterfaceType.Unknown, a.Description, a.Virtual),
+                Enabled: false, Connected: false, null, null, [], false, false, [], [], [], [], a.Driver, a.DriverDate, Primary: false, MacAddress: a.Mac));
 
     internal static string Kind(NetworkInterfaceType type, string description, bool isVirtual)
     {

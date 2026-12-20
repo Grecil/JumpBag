@@ -210,7 +210,10 @@ public static class Elevation
         return identity.Claims.Any(claim => claim.Value == AdministratorsSid);
     }
 
-    public const string AdminHint = "Some details need administrator rights. Run the tool from an elevated terminal to include them.";
+    public const string AdminHint = "Some details need administrator rights: the same 'jumpbag' command run with 'jumpbag exec' in a session, or from an elevated terminal, includes them.";
+
+    /// <summary>How to get administrator rights for a change.</summary>
+    public const string HowTo = "Start a session first ('jumpbag session start', one UAC prompt), or use an elevated terminal.";
 
     /// <summary>
     /// The account signed in to this process's Windows session, as DOMAIN\user; null when it can't be read.
@@ -266,6 +269,10 @@ public static class HardwareAddress
         bytes is { Length: 6 or 8 } && bytes.Any(b => b != 0)
             ? string.Join('-', bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture)))
             : null;
+
+    /// <summary>An address written without separators, as WMI gives it ("546CEB2AF4BD").</summary>
+    public static string? Parse(string? text) =>
+        System.Net.NetworkInformation.PhysicalAddress.TryParse(text, out var address) ? Format(address) : null;
 
     /// <summary>A 48-bit address held in a number (Bluetooth APIs give it as a ulong).</summary>
     public static string? Format(ulong address) =>

@@ -264,6 +264,48 @@ public class NetworkLadderTests
     }
 
     [Fact]
+    public void AdaptersTurnedOffInWindowsAreListed()
+    {
+        NetworkDiagnoser.AdapterInfo[] all =
+        [
+            new("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz", State: 3, Virtual: false, "22.160.0.4", "2022-08-14", "54-6C-EB-2A-F4-BD"),
+            new("Ethernet", "Realtek PCIe GbE Family Controller", State: 2, Virtual: false, "10.77", "2025-08-07", null), // on, and shown already
+            new("Ethernet 2", "USB GbE", State: 3, Virtual: false, null, null, null),                                     // off, but shown already
+            new("Local Area Connection* 3", "Microsoft Wi-Fi Direct Virtual Adapter #3", State: 3, Virtual: true, null, null, null),
+        ];
+
+        var off = Assert.Single(NetworkDiagnoser.TurnedOff(all, ["ethernet", "ethernet 2"]));
+
+        Assert.Equal(("Wi-Fi", "wifi", false, "22.160.0.4"), (off.Name, off.Kind, off.Enabled, off.DriverVersion));
+        Assert.Equal("54-6C-EB-2A-F4-BD", off.MacAddress);
+    }
+
+    /// <summary>On this PC: .NET also lists adapters that were unplugged long ago, and turned-off ones like any other.</summary>
+    [Fact]
+    public void OnlyAdaptersThatAreThereAreListed()
+    {
+        var gone = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.NotPresent).Select(n => n.Name).ToList();
+        var states = JumpBag.Core.Insight.Wmi.Query(@"root\StandardCimv2", "SELECT Name, State FROM MSFT_NetAdapter", [], "Network adapters")
+            .ToDictionary(a => JumpBag.Core.Insight.Wmi.Str(a, "Name")!, a => JumpBag.Core.Insight.Wmi.Int(a, "State"));
+
+        var adapters = NetworkDiagnoser.Adapters([]);
+
+        Assert.NotEmpty(states);
+        Assert.All(adapters, a => Assert.False(gone.Contains(a.Name) && !states.ContainsKey(a.Name), $"{a.Name} isn't there"));
+        Assert.All(adapters.Where(a => states.ContainsKey(a.Name)), a => Assert.Equal(states[a.Name] != 3, a.Enabled));
+    }
+
+    [Theory]
+    [InlineData("546CEB2AF4BD", "54-6C-EB-2A-F4-BD")]
+    [InlineData("000000000000", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("not an address", null)]
+    public void AnAddressWithoutSeparatorsIsRead(string? text, string? expected) =>
+        Assert.Equal(expected, JumpBag.Core.Insight.HardwareAddress.Parse(text));
+
+    [Fact]
     public void DhcpFailureSuggestsReconnecting()
     {
         var o = Healthy(Adapter(ipv4: ["169.254.10.20"], gateways: []));
@@ -340,6 +382,20 @@ public class NetworkLadderTests
         Assert.Equal("dns", broken.Layer);
         Assert.Equal("network.dns.automatic", Assert.Single(broken.Fixes).Action);
         Assert.Equal("skipped", Layer(layers, "internet").Status); // a consequence of DNS, not its own problem
+    }
+
+    [Fact]
+    public void SaysThatPublicServersWorkOnlyWhenTheyAnswered()
+    {
+        var o = Healthy() with
+        {
+            Dns = new DnsChecks([new("192.168.1.1", false, "no reply", 0, null)], [], [new("1.1.1.1", false, "no reply", 0, null)], false, null),
+        };
+
+        var finding = Assert.Single(FirstBroken(NetworkDiagnoser.Evaluate(o)).Findings, f => f.Contains("don't work", StringComparison.Ordinal));
+
+        Assert.DoesNotContain("Public DNS servers do,", finding, StringComparison.Ordinal);
+        Assert.Contains("Public DNS servers don't answer either", finding, StringComparison.Ordinal);
     }
 
     [Fact]
