@@ -97,7 +97,7 @@ public static class ProcessRunner
                 notes?.Add($"{name} didn't finish within {Describe(timeout)} and was stopped.");
             }
 
-            // shortcut: output is cut off if a background child keeps the pipe open past 2 s; read line by line if a collector needs it
+            // Output already read is kept, though anything written by a background child after 2 s is dropped.
             var (output, error) = Drain(readOutput, readError, 2000);
             return new ProcessResult(timedOut ? -1 : process.ExitCode, output, error, timedOut);
         }
@@ -156,8 +156,9 @@ public static class ProcessRunner
         private readonly SafeFileHandle? handle;
         private readonly StrongBox<int>? scope;
         private readonly Thread thread;
+        private readonly StringBuilder sb = new();
+        private readonly object gate = new();
         private volatile bool stop;
-        private string text = "";
 
         public PipeReader(StreamReader reader)
         {
@@ -181,7 +182,7 @@ public static class ProcessRunner
         public string Wait(int ms)
         {
             if (thread.Join(ms))
-                return text;
+                return Snapshot();
 
             stop = true;
             for (var attempt = 0; attempt < 50; attempt++)
@@ -201,13 +202,18 @@ public static class ProcessRunner
                     break;
             }
 
-            return "";
+            return Snapshot();
+        }
+
+        private string Snapshot()
+        {
+            lock (gate)
+                return sb.ToString();
         }
 
         private void ReadAll()
         {
             var buffer = new char[4096];
-            var sb = new StringBuilder();
             try
             {
                 while (!stop)
@@ -215,11 +221,9 @@ public static class ProcessRunner
                     var read = reader.Read(buffer, 0, buffer.Length);
                     if (read == 0)
                         break;
-                    sb.Append(buffer, 0, read);
+                    lock (gate)
+                        sb.Append(buffer, 0, read);
                 }
-
-                if (!stop)
-                    text = sb.ToString();
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
             {

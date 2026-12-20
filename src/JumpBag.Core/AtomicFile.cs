@@ -19,10 +19,12 @@ public static class AtomicFile
         if (new FileInfo(path).LinkTarget is not null)
             path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
         var temp = path + ".tmp";
-        if (encoding is null)
-            File.WriteAllText(temp, text);
-        else
-            File.WriteAllText(temp, text, encoding);
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            using (var writer = new StreamWriter(stream, encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true))
+                writer.Write(text);
+            stream.Flush(flushToDisk: true);
+        }
 
         for (var attempt = 0; ; attempt++)
         {
