@@ -211,8 +211,15 @@ internal static class ActionCommands
         var engine = Engine(catalog, journal, options, stdout);
         var result = GroupUndo.Run(plan, item =>
         {
-            var undo = engine.Undo(item.Entry.Id, new RunRequest(options.Yes, RequestedBy, options.Reason ?? $"undo --since {since}"));
-            return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
+            try
+            {
+                var undo = engine.Undo(item.Entry.Id, new RunRequest(options.Yes, RequestedBy, options.Reason ?? $"undo --since {since}"));
+                return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
+            }
+            catch (EngineException ex)
+            {
+                return (false, ex.Message);
+            }
         });
 
         foreach (var item in result.Undone)

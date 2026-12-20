@@ -92,10 +92,22 @@ public static class RecipeExport
                 var step = steps[i];
                 var later = step.Action is { } id
                     && steps.Skip(i + 1).Any(s => s.Action == id && SameSetting(step, s, catalog.Find(id)?.Manifest.SettingKey));
-                if (later && step.From is { } from && inPlace(step) == false)
+                var present = step.Action is not null ? inPlace(step) : null;
+                if (later && step.From is { } from && present == false)
+                {
                     leftOut.Add(new(from, $"superseded: a later {step.Action} changed it again, and this value isn't in place now"));
-                else
+                }
+                else if (present == false)
+                {
+                    const string notInPlace = "This setting isn't in place on this PC now (it may have been rolled back or changed back since): uncomment it to include it in the recipe.";
+                    step.Commented = true;
+                    step.Note = step.Note is null ? notInPlace : step.Note + "\n" + notInPlace;
                     kept.Add(step);
+                }
+                else
+                {
+                    kept.Add(step);
+                }
             }
 
             steps = kept;

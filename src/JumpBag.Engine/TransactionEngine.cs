@@ -408,6 +408,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
         }
 
+        CaptureAfter(entry, runner);
         return Finish(entry, Outcomes.Committed, null);
     }
 
@@ -466,9 +467,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
             entry.Record("deadman", deadman.Check, result.Ok, $"{result.Detail} (finished by the backstop: jumpbag.exe stopped during the window)");
             journal.Save(entry);
-            return result.Ok
-                ? Finish(entry, Outcomes.Committed, null)
-                : Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
+            if (result.Ok)
+            {
+                CaptureAfter(entry, runner);
+                return Finish(entry, Outcomes.Committed, null);
+            }
+
+            return Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
         }
     }
 
@@ -512,16 +517,25 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (action.Manifest.Elevation == "required" && !options.IsElevated())
             throw new EngineException($"{entryId} ({original.ActionId}) was made with administrator rights, so undoing it needs them too. {Elevation.HowTo} Nothing was changed.");
 
-        // Undo writes back the state saved before the change. If a later change touched the same thing,
-        // that would silently wipe it (two PATH edits: undoing the first would drop the second).
-        var later = NewerChangesToSameTarget(original);
-        if (later.Count > 0)
+        // Steps that guard which registry key or service an action may touch run again on the saved
+        // parameters: the journal is data, and undo must not write where the action itself couldn't.
+        var guards = action.Manifest.Preconditions.Where(step => step.ContainsKey("registry_write_allowed") || step.ContainsKey("service_change_allowed")).ToList();
+        IReadOnlyDictionary<string, object> parameters;
+        string? bindError = null;
+        try
         {
-            throw new EngineException(
-                $"{string.Join(", ", later.Select(e => $"{e.Id} ({e.ActionId})"))} changed the same thing after {original.Id}. " +
-                $"Undoing {original.Id} now would also throw away {(later.Count == 1 ? "that change" : "those changes")}. " +
-                $"Undo {(later.Count == 1 ? "it" : "them, newest first,")} before this one: jumpbag undo {later[^1].Id}.");
+            parameters = Parameters.Bind(action.Manifest.Params, original.Parameters);
         }
+        catch (EngineException ex)
+        {
+            bindError = ex.Message;
+            parameters = new Dictionary<string, object>(); // rollback still gets -Captured, which is what matters
+        }
+
+        using var runner = new StepRunner(action, parameters);
+        var changed = bindError is not null && guards.Count > 0 ? [] : CompareStates(original, runner);
+        if (changed.Count > 0 && !request.Approved)
+            throw new EngineException(DescribeExternalChanges(original.Id, changed));
 
         var entry = journal.Create(action);
         entry.UndoOf = original.Id;
@@ -536,22 +550,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
-        // Steps that guard which registry key or service an action may touch run again on the saved
-        // parameters: the journal is data, and undo must not write where the action itself couldn't.
-        var guards = action.Manifest.Preconditions.Where(step => step.ContainsKey("registry_write_allowed") || step.ContainsKey("service_change_allowed")).ToList();
-        IReadOnlyDictionary<string, object> parameters;
-        try
-        {
-            parameters = Parameters.Bind(action.Manifest.Params, original.Parameters);
-        }
-        catch (EngineException ex)
-        {
-            if (guards.Count > 0)
-                return Finish(entry, Outcomes.Refused, $"The saved parameters no longer pass the action's checks ({ex.Message}), so it isn't undone. Nothing was changed.");
-            parameters = new Dictionary<string, object>(); // rollback still gets -Captured, which is what matters
-        }
+        if (bindError is not null && guards.Count > 0)
+            return Finish(entry, Outcomes.Refused, $"The saved parameters no longer pass the action's checks ({bindError}), so it isn't undone. Nothing was changed.");
 
-        using var runner = new StepRunner(action, parameters);
         foreach (var (name, args) in Steps(guards, parameters))
         {
             var result = runner.Check(name, args);
@@ -559,6 +560,16 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             if (!result.Ok)
                 return Finish(entry, Outcomes.Refused, $"{name} refused the saved target: {result.Detail.TrimEnd('.')}. Nothing was changed.");
         }
+
+        if (changed.Count > 0)
+        {
+            var replaced = changed.Where(c => c.Now is not null).Select(c => new CapturedState(c.Before.Provider, c.Before.Args, c.Now!)).ToList();
+            if (replaced.Count > 0)
+                entry.Replaced = replaced;
+            foreach (var item in changed)
+                entry.Record("replaced", DescribeTarget(item.Before), true, DescribeChange(item));
+        }
+
         var restored = Restore(entry, original.Captured, action, runner, "undo");
         if (restored)
         {
@@ -578,60 +589,79 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return Finish(entry, Outcomes.RollbackFailed, "The earlier state could not be fully restored.");
     }
 
-    /// <summary>Later changes, still in effect, whose saved state covers something this one's does.</summary>
-    internal List<JournalEntry> NewerChangesToSameTarget(JournalEntry original)
-    {
-        var targets = Targets(original).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (targets.Count == 0)
-            return [];
+    private sealed record ExternalChange(CapturedState Before, CapturedState After, JsonNode? Now, string? Error);
 
-        return journal.Since(original.Started)
-            .Where(e => e.Id != original.Id && e.Started > original.Started
-                && e.UndoOf is null && e.UndoneBy is null
-                && Outcomes.CanUndo(e.Outcome)
-                && Targets(e).Any(targets.Contains))
-            .OrderBy(e => e.Started)
-            .ToList();
-    }
-
-    /// <summary>
-    /// What a change's saved state covers, as comparable keys. A registry value is its path and name, so
-    /// different actions writing the same value match (every PATH action captures HKCU\Environment\Path).
-    /// A script capture is its pack, script function and the parameters that function receives, so actions
-    /// sharing one capture function match when they aim at the same thing. Other captures are their
-    /// provider and arguments.
-    /// </summary>
-    internal IEnumerable<string> Targets(JournalEntry entry)
+    /// <summary>Saves what each captured target looked like after the change succeeded, so undo can notice outside edits.</summary>
+    private static void CaptureAfter(JournalEntry entry, StepRunner runner)
     {
-        foreach (var captured in entry.Captured)
+        if (entry.Captured.Count == 0)
+            return;
+
+        var after = new List<CapturedState?>(entry.Captured.Count);
+        foreach (var item in entry.Captured)
         {
-            switch (captured.Provider)
+            try
             {
-                case "registry_value":
-                    var path = RegistryPaths.Normalize(captured.Args?["path"]?.ToString() ?? "") ?? captured.Args?["path"]?.ToString();
-                    yield return $"registry_value:{path}|{captured.Args?["name"]}";
-                    break;
-
-                case "script":
-                    var reference = captured.Args is JsonValue value ? value.ToString() : captured.Args?.ToJsonString() ?? "";
-                    var (file, function) = StepRunner.SplitReference(reference);
-                    var saved = new Dictionary<string, string>(entry.Parameters, StringComparer.OrdinalIgnoreCase);
-                    IEnumerable<string> names = saved.Keys;
-                    if (catalog.Find(entry.ActionId) is { } action && File.Exists(Path.Combine(action.ActionsDirectory, file)))
-                        names = ScriptHost.DeclaredParameters(Path.Combine(action.ActionsDirectory, file), function);
-                    var arguments = names
-                        .Where(saved.ContainsKey)
-                        .Select(n => n.ToLowerInvariant())
-                        .Order(StringComparer.Ordinal)
-                        .Select(n => $"{n}={saved[n]}");
-                    yield return $"script:{entry.Pack}/{file}#{function}|{string.Join(";", arguments)}";
-                    break;
-
-                default:
-                    yield return $"{captured.Provider}:{captured.Args?.ToJsonString()}";
-                    break;
+                after.Add(new CapturedState(item.Provider, item.Args, runner.Capture(item.Provider, item.Args)));
+            }
+            catch (Exception)
+            {
+                after.Add(null);
             }
         }
+
+        if (after.Any(s => s is not null))
+            entry.After = after;
+    }
+
+    private static List<ExternalChange> CompareStates(JournalEntry original, StepRunner runner)
+    {
+        if (original.After is not { Count: > 0 } savedAfter)
+            return [];
+
+        var changed = new List<ExternalChange>();
+        for (var i = 0; i < original.Captured.Count && i < savedAfter.Count; i++)
+        {
+            if (savedAfter[i] is not { } after)
+                continue;
+
+            var before = original.Captured[i];
+            JsonNode? now;
+            try
+            {
+                now = runner.Capture(before.Provider, before.Args);
+            }
+            catch (Exception ex)
+            {
+                changed.Add(new ExternalChange(before, after, null, EngineException.Describe(ex)));
+                continue;
+            }
+
+            if (!StepRunner.MatchesState(before.Provider, after.State, now)
+                && !StepRunner.MatchesState(before.Provider, before.State, now))
+                changed.Add(new ExternalChange(before, after, now, null));
+        }
+
+        return changed;
+    }
+
+    private static string DescribeTarget(CapturedState captured) => captured.Provider switch
+    {
+        "registry_value" => $@"{captured.Args?["path"]}\{captured.Args?["name"]}",
+        "service_state" => $"service {captured.Args?["name"]}",
+        _ => captured.Args is null ? captured.Provider : $"{captured.Provider} {captured.Args.ToJsonString()}",
+    };
+
+    private static string DescribeChange(ExternalChange change) => change.Now is not null
+        ? $"before {change.Before.State.ToJsonString()}, after {change.After.State.ToJsonString()}, replaced {change.Now.ToJsonString()}"
+        : $"before {change.Before.State.ToJsonString()}, after {change.After.State.ToJsonString()}, could not read current state ({change.Error})";
+
+    private static string DescribeExternalChanges(string originalId, IReadOnlyList<ExternalChange> changed)
+    {
+        var details = string.Join("; ", changed.Select(c => c.Now is not null
+            ? $"{DescribeTarget(c.Before)} (before: {c.Before.State.ToJsonString()}, after: {c.After.State.ToJsonString()}, now: {c.Now.ToJsonString()})"
+            : $"{DescribeTarget(c.Before)} (before: {c.Before.State.ToJsonString()}, after: {c.After.State.ToJsonString()}, could not read now: {c.Error})"));
+        return $"Something else changed what {originalId} touched after it ran: {details}. Run 'jumpbag undo {originalId} --yes' to restore the saved state anyway (what it replaces will be saved in the undo's journal entry). Nothing was changed.";
     }
 
     private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)

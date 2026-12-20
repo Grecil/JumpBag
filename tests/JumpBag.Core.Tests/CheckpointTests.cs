@@ -264,23 +264,6 @@ public sealed class CheckpointTests : IDisposable
     }
 
     [Fact]
-    public void RollingBackARollbackBringsBackTheChangesItRetired()
-    {
-        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
-        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
-            key.SetValue("Flag", 5, RegistryValueKind.DWord);
-        journal.Save(new JournalEntry { Id = "20991231-000000-later2", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture()] });
-        var first = machine.Rollback(checkpoint);
-        Assert.Equal(first.Entry.Id, journal.Load("20991231-000000-later2")!.UndoneBy);
-
-        var second = machine.Rollback(first.Before);
-
-        Assert.True(second.Complete);
-        Assert.Null(journal.Load("20991231-000000-later2")!.UndoneBy);
-        Assert.Equal(second.Entry.Id, journal.Load(first.Entry.Id)!.UndoneBy);
-    }
-
-    [Fact]
     public void ARollbackEntryIsUndoneByRollingBackNotByUndo()
     {
         var checkpoint = Capture();
@@ -315,7 +298,28 @@ public sealed class CheckpointTests : IDisposable
     }
 
     [Fact]
-    public void AFullRollbackRetiresTheJournalEntriesItWentBackOver()
+    public void DiffAttributeSkipsEntriesMarkedUndone()
+    {
+        var checkpoint = Capture();
+        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
+            key.SetValue("Flag", 5, RegistryValueKind.DWord);
+        journal.Save(new JournalEntry
+        {
+            Id = "20991231-000000-undone",
+            Started = DateTimeOffset.Now,
+            ActionId = "registry.user-value.set",
+            Outcome = Outcomes.Committed,
+            UndoneBy = "20991231-000001-undo",
+            Captured = [FlagCapture()],
+        });
+
+        var change = Assert.Single(machine.Diff(checkpoint).Changes);
+
+        Assert.Null(change.By);
+    }
+
+    [Fact]
+    public void RollbackDoesNotMarkLaterJournalEntriesAsUndone()
     {
         var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
         using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
@@ -325,66 +329,7 @@ public sealed class CheckpointTests : IDisposable
         var result = machine.Rollback(checkpoint);
 
         Assert.True(result.Complete);
-        Assert.Equal(result.Entry.Id, journal.Load("20991231-000000-later1")!.UndoneBy);
-    }
-
-    [Fact]
-    public void AFullRollbackKeepsUndoForAChangeItDoesNotCover()
-    {
-        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
-        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
-            key.SetValue("Flag", 5, RegistryValueKind.DWord);
-        journal.Save(new JournalEntry { Id = "20991231-000000-later3", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [new CapturedState("script", JsonValue.Create("x.ps1#Get"), new JsonObject())] });
-
-        var result = machine.Rollback(checkpoint);
-
-        Assert.True(result.Complete);
-        Assert.Null(journal.Load("20991231-000000-later3")!.UndoneBy);
-    }
-
-    [Fact]
-    public void AFullRollbackKeepsUndoForAChangeItOnlyPartlyCovers()
-    {
-        var checkpoint = machine.Create(new CheckpointRequest("full", CheckpointKinds.Checkpoint, ["registry"], [Key]));
-        using (var key = Registry.CurrentUser.OpenSubKey(keySubpath, writable: true)!)
-            key.SetValue("Flag", 5, RegistryValueKind.DWord);
-        journal.Save(new JournalEntry { Id = "20991231-000000-later4", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture(), new CapturedState("script", JsonValue.Create("x.ps1#Get"), new JsonObject())] });
-
-        var result = machine.Rollback(checkpoint);
-
-        Assert.True(result.Complete);
-        Assert.Null(journal.Load("20991231-000000-later4")!.UndoneBy);
-    }
-
-    [Fact]
-    public void APartialCheckpointKeepsUndoForChangesOutsideIt()
-    {
-        var checkpoint = machine.Create(new CheckpointRequest("files", CheckpointKinds.Checkpoint, ["files"], null, [Path.Combine(scratch, "folder")]));
-        File.WriteAllText(Path.Combine(scratch, "folder", "a.txt"), "edited");
-        journal.Save(new JournalEntry { Id = "20991231-000000-later5", Started = DateTimeOffset.Now, ActionId = "x.y", Outcome = Outcomes.Committed, Captured = [FlagCapture()] });
-
-        var result = machine.Rollback(checkpoint);
-
-        Assert.True(result.Complete);
-        Assert.Null(journal.Load("20991231-000000-later5")!.UndoneBy);
-    }
-
-    [Fact]
-    public void CoversNormalizesCheckpointRegistryRoots()
-    {
-        var checkpoint = new CheckpointInfo
-        {
-            Areas = ["registry"],
-            RegistryRoots = [$@"HKCU:\{keySubpath}\", @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\"],
-        };
-        var registryEntry = new JournalEntry { Captured = [FlagCapture()] };
-        var serviceEntry = new JournalEntry
-        {
-            Captured = [new CapturedState("service_state", JsonNode.Parse("""{"name":"DiagTrack"}"""), new JsonObject())],
-        };
-
-        Assert.True(TimeMachine.Covers(checkpoint, registryEntry));
-        Assert.True(TimeMachine.Covers(checkpoint, serviceEntry));
+        Assert.Null(journal.Load("20991231-000000-later1")!.UndoneBy);
     }
 
     [Fact]

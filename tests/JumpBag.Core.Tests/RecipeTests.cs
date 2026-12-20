@@ -307,6 +307,28 @@ public sealed class RecipeTests : IDisposable
     }
 
     [Fact]
+    public void ExportCommentsOutSettingsNoLongerInPlace()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entries = new[]
+        {
+            Entry("superseded", 1, "test.flag.set", new() { ["value"] = "1" }),
+            Entry("current", 2, "test.flag.set", new() { ["value"] = "2" }),
+            Entry("reverted", 3, "test.entry.add", new() { ["entry"] = "A" }),
+        };
+
+        var result = RecipeExport.Export(entries, catalog, new ExportOptions("t", InPlace: s => s.Action == "test.flag.set" && s.Params["value"] == "2"));
+
+        Assert.Equal("superseded", Assert.Single(result.LeftOut).Entry.Id);
+        Assert.Equal(2, result.Recipe.Steps.Count);
+        var active = Assert.Single(result.Recipe.Steps, s => s.Action == "test.flag.set");
+        Assert.False(active.Commented);
+        var commented = Assert.Single(result.Recipe.Steps, s => s.Action == "test.entry.add");
+        Assert.True(commented.Commented);
+        Assert.Contains("isn't in place", commented.Note, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheSettingKeySaysWhichRunsChangedTheSameSetting()
     {
         var (catalog, _, _, _) = Setup();

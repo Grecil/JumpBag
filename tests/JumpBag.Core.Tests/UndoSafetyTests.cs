@@ -45,16 +45,89 @@ public sealed class UndoSafetyTests : IDisposable
     }
 
     [Fact]
-    public void RefusesToUndoAChangeThatALaterChangeBuiltOn()
+    public void StopsWithoutYesWhenSomethingElseChangedTheValueAfterwards()
     {
         var engine = Engine();
         var first = Set(engine, "Flag", "one");
-        var second = Set(engine, "Flag", "two");
+        using (var key = Registry.CurrentUser.CreateSubKey(keySubpath))
+            key.SetValue("Flag", "external", RegistryValueKind.String);
 
-        var ex = Assert.Throws<EngineException>(() => engine.Undo(first.Id, new RunRequest(Approved: true)));
+        var ex = Assert.Throws<EngineException>(() => engine.Undo(first.Id, new RunRequest(Approved: false)));
 
-        Assert.Contains(second.Id, ex.Message, StringComparison.Ordinal);
-        Assert.Equal("two", Read("Flag")); // nothing was touched
+        Assert.Contains("one", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("external", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("--yes", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("external", Read("Flag")); // nothing was touched
+    }
+
+    [Fact]
+    public void StopsWithoutYesEvenForConfirmTierWhenSomethingElseChangedTheValue()
+    {
+        var confirmPacks = Path.Combine(scratch, "confirm-packs");
+        var pack = Path.Combine(confirmPacks, "test");
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "confirm.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        var keyPath = $@"HKCU:\{keySubpath}";
+        File.WriteAllText(Path.Combine(pack, "actions", "confirm.set.yaml"), $$"""
+            id: test.confirm.set
+            version: 1.0.0
+            title: Set a confirm-tier flag
+            tier: confirm
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
+            capture:
+              - registry_value: { path: '{{keyPath}}', name: ConfirmFlag }
+            apply: confirm.ps1#Apply
+            verify:
+              - registry_value_equals: { path: '{{keyPath}}', name: ConfirmFlag, value: one }
+            rollback: confirm.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "confirm.ps1"), $$"""
+            function Apply {
+                if (-not (Test-Path -Path '{{keyPath}}')) { New-Item -Path '{{keyPath}}' -Force | Out-Null }
+                Set-ItemProperty -Path '{{keyPath}}' -Name 'ConfirmFlag' -Value 'one'
+            }
+            function Rollback {
+                param([hashtable] $Captured)
+                if ($Captured.ValueExists) { Set-ItemProperty -Path '{{keyPath}}' -Name 'ConfirmFlag' -Value $Captured.Value; return }
+                if (Test-Path -Path '{{keyPath}}') { Remove-ItemProperty -Path '{{keyPath}}' -Name 'ConfirmFlag' -ErrorAction SilentlyContinue }
+            }
+            """);
+        var catalog = ActionCatalog.Load(confirmPacks);
+        Assert.Empty(catalog.Problems);
+        var engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "confirm-journal")), TestEngineOptions.Safe());
+        var first = engine.Run("test.confirm.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, first.Outcome);
+        using (var key = Registry.CurrentUser.CreateSubKey(keySubpath))
+            key.SetValue("ConfirmFlag", "external", RegistryValueKind.String);
+
+        var ex = Assert.Throws<EngineException>(() => engine.Undo(first.Id, new RunRequest(Approved: false)));
+
+        Assert.Contains("one", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("external", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("external", Read("ConfirmFlag"));
+    }
+
+    [Fact]
+    public void WithYesUndoProceedsAndRecordsWhatItReplaced()
+    {
+        var engine = Engine();
+        var first = Set(engine, "Flag", "one");
+        using (var key = Registry.CurrentUser.CreateSubKey(keySubpath))
+            key.SetValue("Flag", "external", RegistryValueKind.String);
+
+        var undo = engine.Undo(first.Id, new RunRequest(Approved: true));
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.Null(Read("Flag"));
+        Assert.NotNull(undo.Replaced);
+        var replaced = Assert.Single(undo.Replaced);
+        Assert.Equal("external", replaced.State["value"]?.ToString());
+        Assert.Contains(undo.Steps, s => s.Phase == "replaced" && s.Detail.Contains("external", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -83,24 +156,128 @@ public sealed class UndoSafetyTests : IDisposable
     }
 
     [Fact]
-    public void ScriptCapturesMatchByFunctionAndTheParametersItReceives()
+    public void UndoStillRunsRestoreWhenStateAlreadyMatchesBefore()
     {
-        var engine = Engine();
-        JournalEntry Entry(string action, string pack, string reference, Dictionary<string, string> parameters) => new()
-        {
-            ActionId = action,
-            Pack = pack,
-            Parameters = parameters,
-            Captured = [new CapturedState("script", JsonValue.Create(reference), new JsonObject())],
-        };
+        var customPacks = Path.Combine(scratch, "noop-packs");
+        var pack = Path.Combine(customPacks, "test");
+        var marker = Path.Combine(scratch, "rollback-ran.txt");
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "noop.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "noop.run.yaml"), """
+            id: test.noop.run
+            version: 1.0.0
+            title: No-op with rollback marker
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Set-Content]
+            capture:
+              - script: noop.ps1#State
+            apply: noop.ps1#Apply
+            verify:
+              - script: noop.ps1#Ok
+            rollback: noop.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "noop.ps1"), $$"""
+            function State { @{ same = 'yes' } }
+            function Apply { }
+            function Ok { $true }
+            function Rollback {
+                param([hashtable] $Captured)
+                Set-Content -Path '{{marker}}' -Value 'ran'
+            }
+            """);
+        var catalog = ActionCatalog.Load(customPacks);
+        Assert.Empty(catalog.Problems);
+        var engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "noop-journal")), TestEngineOptions.Safe());
 
-        var takeA = engine.Targets(Entry("permissions.ownership.take", "permissions", "permissions.ps1#GetSecurity", new() { ["path"] = @"D:\Old" })).Single();
-        var takeB = engine.Targets(Entry("permissions.ownership.take", "permissions", "permissions.ps1#GetSecurity", new() { ["path"] = @"D:\Other" })).Single();
-        var add = engine.Targets(Entry("keyboard.layout.add", "keyboard", "keyboard.ps1#GetLayouts", new() { ["language"] = "en-US", ["layout"] = "0409:00020409" })).Single();
-        var remove = engine.Targets(Entry("keyboard.layout.remove", "keyboard", "keyboard.ps1#GetLayouts", new() { ["layout"] = "0409:00000409" })).Single();
+        var run = engine.Run("test.noop.run", new Dictionary<string, string>(), new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, run.Outcome);
 
-        Assert.NotEqual(takeA, takeB); // different folders
-        Assert.Equal(add, remove); // both save and restore the whole language list
+        var undo = engine.Undo(run.Id, new RunRequest(Approved: false));
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.True(File.Exists(marker));
+    }
+
+    [Fact]
+    public void UndoWorksWhenAfterCaptureFailedOrIsMissing()
+    {
+        var customPacks = Path.Combine(scratch, "flaky-packs");
+        var pack = Path.Combine(customPacks, "test");
+        var appliedMarker = Path.Combine(scratch, "applied.txt");
+        var keyPath = $@"HKCU:\{keySubpath}";
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "flaky.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "flaky.set.yaml"), $$"""
+            id: test.flaky.set
+            version: 1.0.0
+            title: Flaky after capture
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Set-Content, Out-Null]
+            capture:
+              - registry_value: { path: '{{keyPath}}', name: Flaky }
+              - script: flaky.ps1#FlakyState
+            apply: flaky.ps1#Apply
+            verify:
+              - registry_value_equals: { path: '{{keyPath}}', name: Flaky, value: one }
+            rollback: flaky.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "flaky.ps1"), $$"""
+            function FlakyState {
+                if (Test-Path -Path '{{appliedMarker}}') { throw 'read failed after apply' }
+                @{ ok = $true }
+            }
+            function Apply {
+                if (-not (Test-Path -Path '{{keyPath}}')) { New-Item -Path '{{keyPath}}' -Force | Out-Null }
+                Set-ItemProperty -Path '{{keyPath}}' -Name 'Flaky' -Value 'one'
+                Set-Content -Path '{{appliedMarker}}' -Value '1'
+            }
+            function Rollback {
+                param([object[]] $Captured)
+                if (Test-Path -Path '{{keyPath}}') { Remove-ItemProperty -Path '{{keyPath}}' -Name 'Flaky' -ErrorAction SilentlyContinue }
+            }
+            """);
+        var catalog = ActionCatalog.Load(customPacks);
+        Assert.Empty(catalog.Problems);
+        var journal = new Journal(Path.Combine(scratch, "flaky-journal"));
+        var engine = new TransactionEngine(catalog, journal, TestEngineOptions.Safe());
+
+        var first = engine.Run("test.flaky.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, first.Outcome);
+        Assert.NotNull(first.After);
+        Assert.Equal(2, first.After.Count);
+        Assert.NotNull(first.After[0]);
+        Assert.Null(first.After[1]);
+
+        File.Delete(appliedMarker);
+        Assert.Equal(Outcomes.Undone, engine.Undo(first.Id, new RunRequest(Approved: false)).Outcome);
+        Assert.Null(Read("Flaky"));
+
+        var legacy = Set(Engine(), "Legacy", "one");
+        var mainJournal = new Journal(Path.Combine(scratch, "journal"));
+        legacy.After = null;
+        mainJournal.Save(legacy);
+        Assert.Equal(Outcomes.Undone, Engine().Undo(legacy.Id, new RunRequest(Approved: true)).Outcome);
+        Assert.Null(Read("Legacy"));
+    }
+
+    [Fact]
+    public void MatchesStateDoesNotMutateCurrentJsonObject()
+    {
+        var captured = JsonNode.Parse("""{"keyExists":false,"valueExists":false}""")!;
+        var current = JsonNode.Parse("""{"keyExists":false,"valueExists":false,"existingParent":"Software\\Test"}""")!;
+
+        Assert.True(StepRunner.MatchesState("registry_value", captured, current));
+        Assert.Equal(@"Software\Test", current["existingParent"]?.ToString());
     }
 
     [Fact]

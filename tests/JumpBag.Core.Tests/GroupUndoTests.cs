@@ -180,6 +180,66 @@ public sealed class GroupUndoTests : IDisposable
     }
 
     [Fact]
+    public void UndoSinceReportsAlreadyUndoneItemsWhenEngineThrows()
+    {
+        var (engine, _) = Setup();
+        var pack = Path.Combine(root, "packs", "test");
+        File.WriteAllText(Path.Combine(pack, "actions", "other.set.yaml"), $$"""
+            id: test.other.set
+            version: 1.0.0
+            title: Set another test flag
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
+            params:
+              value:
+                type: string
+                required: true
+            capture:
+              - registry_value: { path: '{{KeyPath}}', name: Other }
+            apply: other.ps1#Apply
+            verify:
+              - registry_value_equals: { path: '{{KeyPath}}', name: Other, value: $value }
+            rollback: other.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "other.ps1"), $$"""
+            function Apply {
+                param([string] $Value)
+                if (-not (Test-Path -Path '{{KeyPath}}')) { New-Item -Path '{{KeyPath}}' -Force | Out-Null }
+                Set-ItemProperty -Path '{{KeyPath}}' -Name 'Other' -Value $Value
+            }
+
+            function Rollback {
+                param([hashtable] $Captured)
+                if ($Captured.ValueExists) { Set-ItemProperty -Path '{{KeyPath}}' -Name 'Other' -Value $Captured.Value; return }
+                if (Test-Path -Path '{{KeyPath}}') { Remove-ItemProperty -Path '{{KeyPath}}' -Name 'Other' }
+            }
+            """);
+        var catalog = ActionCatalog.Load(Path.Combine(root, "packs"));
+        Assert.Empty(catalog.Problems);
+        engine = new TransactionEngine(catalog, new Journal(Path.Combine(root, "journal")), TestEngineOptions.Safe());
+
+        var first = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
+        Thread.Sleep(20);
+        var second = engine.Run("test.other.set", new Dictionary<string, string> { ["value"] = "two" }, new RunRequest());
+        Assert.Equal(Outcomes.Committed, first.Outcome);
+        Assert.Equal(Outcomes.Committed, second.Outcome);
+
+        using (var key = Registry.CurrentUser.CreateSubKey($@"Software\JumpBagPlaceholder\GroupUndo\{keyName}"))
+            key.SetValue("Flag", "external", RegistryValueKind.String);
+
+        var dll = JournalDurabilityTests.FindCliDll();
+        var run = ProcessRunner.Run("dotnet", [dll, "undo", "--since", first.Id, "--packs", Path.Combine(root, "packs"), "--journal", Path.Combine(root, "journal")], TimeSpan.FromSeconds(30))!;
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"undone  {second.Id}", run.Output, StringComparison.Ordinal);
+        Assert.Contains($"FAILED  {first.Id}", run.Output, StringComparison.Ordinal);
+        Assert.Contains("Stopped there. 1 undone", run.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void OnlyNarrowsTheGroupToTheseChanges()
     {
         var plan = GroupUndo.Only(GroupUndo.Plan("a", [Entry("a", 1), Entry("b", 2), Entry("c", 3), Entry("d", 4)]), new HashSet<string> { "a", "d" });

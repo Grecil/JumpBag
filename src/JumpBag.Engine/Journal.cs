@@ -43,6 +43,8 @@ public sealed class JournalEntry
     public string RequestedBy { get; set; } = "";
     public string? Reason { get; set; }
     public List<CapturedState> Captured { get; set; } = [];
+    public List<CapturedState?>? After { get; set; }
+    public List<CapturedState>? Replaced { get; set; }
     public List<StepRecord> Steps { get; set; } = [];
     public string Outcome { get; set; } = Outcomes.Applying;
     public string? Error { get; set; }

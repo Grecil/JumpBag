@@ -45,9 +45,12 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
     };
 
     /// <summary>True when the system is back in the captured state (used to verify rollbacks).</summary>
-    public bool Matches(string provider, JsonNode? args, JsonNode captured)
+    public bool Matches(string provider, JsonNode? args, JsonNode captured) =>
+        MatchesState(provider, captured, Capture(provider, args));
+
+    /// <summary>True when <paramref name="current"/> matches <paramref name="captured"/> without mutating <paramref name="current"/>.</summary>
+    internal static bool MatchesState(string provider, JsonNode captured, JsonNode current)
     {
-        var current = Capture(provider, args);
         if (provider == "service_state")
         {
             // A service may be running or stopped for other reasons; its configuration is what rollback restores.
@@ -67,7 +70,11 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
 
         // Entries saved before existingParent was recorded still match on the value itself.
         if (provider == "registry_value" && captured["existingParent"] is null && current is JsonObject now)
-            now.Remove("existingParent");
+        {
+            var copy = now.DeepClone().AsObject();
+            copy.Remove("existingParent");
+            current = copy;
+        }
 
         if (provider == "script" && captured["compare"]?.ToString() == "by-path")
             return SameByPath(current, captured);

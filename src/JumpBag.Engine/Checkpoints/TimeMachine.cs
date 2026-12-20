@@ -133,7 +133,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
     /// <summary>Names the JumpBag action that made a change, from what each journal entry since the checkpoint saved before it ran.</summary>
     private void Attribute(CheckpointInfo checkpoint, List<Change> changes)
     {
-        var entries = journal.Since(checkpoint.Created).Where(e => e.UndoOf is null && e.Outcome == Outcomes.Committed).ToList();
+        var entries = journal.Since(checkpoint.Created).Where(e => e.UndoOf is null && e.UndoneBy is null && e.Outcome == Outcomes.Committed).ToList();
         foreach (var entry in entries)
         {
             foreach (var captured in entry.Captured)
@@ -255,53 +255,8 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             journal.Save(earlier);
         }
 
-        if (still.Count == 0 && areas is not { Count: > 0 })
-        {
-            // JumpBag's own changes since a checkpoint are gone with it: undoing them later would write stale state.
-            if (checkpoint.Kind == CheckpointKinds.Checkpoint)
-            {
-                foreach (var later in journal.Since(checkpoint.Created).Where(e => e.Id != entry.Id && e.UndoOf is null && e.UndoneBy is null && e.Outcome == Outcomes.Committed && Covers(checkpoint, e)))
-                {
-                    later.UndoneBy = entry.Id;
-                    journal.Save(later);
-                }
-            }
-
-            // Rolling back a rollback brings those changes back: they can be undone again, and that rollback can't.
-            if (checkpoint.Kind == CheckpointKinds.BeforeRollback)
-            {
-                foreach (var rollback in journal.Since(checkpoint.Created.AddMinutes(-1)).Where(e => e.ActionId == RollbackActionId && e.Parameters.GetValueOrDefault("before") == checkpoint.Id && e.UndoneBy is null))
-                {
-                    foreach (var revived in journal.List(int.MaxValue).Where(e => e.UndoneBy == rollback.Id))
-                    {
-                        revived.UndoneBy = null;
-                        journal.Save(revived);
-                    }
-
-                    rollback.UndoneBy = entry.Id;
-                    journal.Save(rollback);
-                }
-            }
-        }
-
         return new RollbackResult(checkpoint, before, entry, log.Results, still, diff.CantPutBack, [.. log.Notes, .. after.Notes]);
     }
-
-    /// <summary>True when everything the entry saved before it ran lies inside what the checkpoint saved.</summary>
-    internal static bool Covers(CheckpointInfo checkpoint, JournalEntry entry) =>
-        entry.Captured.Count > 0 && entry.Captured.All(captured =>
-        {
-            var args = captured.Args as JsonObject;
-            var key = captured.Provider switch
-            {
-                "registry_value" => args?["path"]?.ToString() is { } raw ? RegistryPaths.Normalize(raw) : null,
-                "service_state" => args?["name"]?.ToString() is { } name ? $@"HKLM\SYSTEM\CurrentControlSet\Services\{name}" : null,
-                _ => null,
-            };
-            return captured.Provider == "windows_feature"
-                ? checkpoint.Areas.Contains("features")
-                : key is not null && checkpoint.Areas.Contains("registry") && checkpoint.RegistryRoots.Any(root => RegistryPaths.Normalize(root) is { } r && RegistryArea.Under(key, r));
-        });
 
     public const string RollbackActionId = "checkpoint.rollback";
 
