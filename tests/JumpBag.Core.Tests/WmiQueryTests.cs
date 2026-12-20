@@ -6,7 +6,7 @@ namespace JumpBag.Core.Tests;
 
 /// <summary>
 /// A WMI query that names one property its class doesn't have fails as a whole, and a report then only
-/// says "not available on this PC". So every query in the source is checked against this PC's classes.
+/// says "not available on this PC". So every <c>Wmi.Query</c> in the source is checked against this PC's classes.
 /// </summary>
 public sealed partial class WmiQueryTests
 {
@@ -97,7 +97,7 @@ public sealed partial class WmiQueryTests
     [GeneratedRegex(@"'[^']*'")]
     private static partial Regex Quoted();
 
-    [GeneratedRegex(@"\b([A-Za-z]\w*)\s*(?:=|<|>|!=|LIKE\b)")]
+    [GeneratedRegex(@"\b([A-Za-z]\w*)\s*(?:=|<|>|!=|LIKE\b|IS\b)", RegexOptions.IgnoreCase)]
     private static partial Regex Compared();
 
     private static string RepoRoot()

@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-    The time machine's acceptance test, run inside Windows Sandbox by Invoke-RoundTrips.ps1 -TimeMachine.
+    The time machine's acceptance test, run inside Windows Sandbox by Invoke-RoundTrips.ps1 -TimeMachine, or in a
+    disposable VM, where Defender, the boot store and Windows features are there too.
 
 .DESCRIPTION
-    Takes a checkpoint, then changes 50 things the way a debloat script does, with plain PowerShell and
+    Takes a checkpoint, then changes 51 things the way a debloat script does, with plain PowerShell and
     Windows' own tools, never through JumpBag: registry tweaks and policies, services, scheduled tasks (turned off,
     deleted and added), the hosts file, .wslconfig, a startup file, environment variables, a power setting, a
-    firewall rule, a Defender exclusion and the boot menu timeout. Then:
+    firewall rule, a Defender exclusion, a Windows feature and the boot menu timeout. Then:
 
     1. jumpbag diff must list every one of them;
     2. jumpbag rollback --yes must put every one back, checked with each tweak's own reading of the state;
@@ -18,11 +19,15 @@
 param(
     [Parameter(Mandatory)] [string] $Exe,
     [string] $Dll,
-    [Parameter(Mandatory)] [string] $Results
+    [Parameter(Mandatory)] [string] $Results,
+    # Run in a throwaway VM instead of Windows Sandbox.
+    [switch] $IAmInADisposableVm
 )
 
 $ErrorActionPreference = 'Stop'
-if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'This test changes the PC it runs on: run it in Windows Sandbox only.' }
+if ($env:USERNAME -ne 'WDAGUtilityAccount' -and -not $IAmInADisposableVm) {
+    throw 'This test changes the PC it runs on: run it in Windows Sandbox, or in a disposable VM with -IAmInADisposableVm.'
+}
 
 # The mapped folder belongs to the host's account, which is another account in here: an elevated rollback rightly
 # refuses to run from it. So JumpBag runs from a copy in Program Files, which only administrators can change.
@@ -142,10 +147,11 @@ $tweaks = @(
     @{ Name = '.wslconfig'; Match = '\.wslconfig'; Check = { FileState $wslconfig }; Apply = { Set-Content -LiteralPath $wslconfig -Value "[wsl2]`nmemory=4GB" } }
     @{ Name = 'Startup file'; Match = 'jumpbag-tweak\.cmd'; Check = { FileState $startupFile }; Apply = { Set-Content -LiteralPath $startupFile -Value '@echo off' } }
 
-    # Power, firewall, Defender, boot
+    # Power, firewall, Defender, features, boot
     @{ Name = 'Monitor timeout'; Match = 'Turn off display after \(plugged in\)'; Check = { MonitorTimeout }; Apply = { powercfg /change monitor-timeout-ac 0; if ($LASTEXITCODE) { throw 'powercfg failed' } } }
     @{ Name = 'Firewall rule'; Match = "firewall rule 'JumpBag test block'"; Check = { @(Get-NetFirewallRule -DisplayName 'JumpBag test block' -ErrorAction SilentlyContinue).Count }; Apply = { New-NetFirewallRule -DisplayName 'JumpBag test block' -Direction Outbound -RemoteAddress 203.0.113.9 -Action Block | Out-Null } }
     @{ Name = 'Defender exclusion'; Match = 'ExclusionPath: C:\\JumpBagDev'; Check = { "$((Get-MpPreference).ExclusionPath -contains 'C:\JumpBagDev')" }; Apply = { Add-MpPreference -ExclusionPath 'C:\JumpBagDev' } }
+    @{ Name = 'Windows feature'; Match = 'TelnetClient'; Check = { "$((Get-WindowsOptionalFeature -Online -FeatureName TelnetClient).State)" }; Apply = { Enable-WindowsOptionalFeature -Online -FeatureName TelnetClient -NoRestart | Out-Null } }
     @{ Name = 'Boot menu timeout'; Match = 'boot entry .*: timeout'; Check = { ((bcdedit /enum '{bootmgr}') | Select-String '^timeout').ToString() }; Apply = { bcdedit /timeout 7 | Out-Null; if ($LASTEXITCODE) { throw 'bcdedit failed' } } }
 )
 

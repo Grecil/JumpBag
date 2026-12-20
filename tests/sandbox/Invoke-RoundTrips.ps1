@@ -25,7 +25,7 @@
     With -Scenarios: check each fault against jumpbag checkup instead, and report where its finding ranked.
 
 .PARAMETER TimeMachine
-    Run the time machine's acceptance test (tests\sandbox\time-machine.ps1) instead: a checkpoint, 50
+    Run the time machine's acceptance test (tests\sandbox\time-machine.ps1) instead: a checkpoint, 51
     debloat-style changes made outside JumpBag, then diff must list them all and rollback must put them all back.
 
 .PARAMETER TweakTool
