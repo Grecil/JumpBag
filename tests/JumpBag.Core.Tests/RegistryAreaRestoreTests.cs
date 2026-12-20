@@ -30,6 +30,26 @@ public sealed class RegistryAreaRestoreTests : IDisposable
 
     private string KeyPath => $@"HKCU\{subkey}";
 
+    [Fact]
+    public void AUsersPolicyKeyThatOnlyAdministratorsCanWriteNeedsThem()
+    {
+        // Windows lets the user only read HKCU\Software\Policies. Where a PC allows more, no administrator is needed.
+        var key = $@"{KeyPath}\Policies\Contoso\App"; // not there yet: the key above it counts
+        using (var policies = Registry.CurrentUser.CreateSubKey($@"{subkey}\Policies", writable: true))
+        {
+            Assert.False(RegistryArea.NeedsAdmin(key));
+
+            var security = policies.GetAccessControl();
+            var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+            security.AddAccessRule(new System.Security.AccessControl.RegistryAccessRule(me, System.Security.AccessControl.RegistryRights.SetValue | System.Security.AccessControl.RegistryRights.CreateSubKey, System.Security.AccessControl.AccessControlType.Deny));
+            policies.SetAccessControl(security);
+        }
+
+        Assert.True(RegistryArea.NeedsAdmin(key));
+        Assert.True(RegistryArea.NeedsAdmin(@"HKLM\SOFTWARE\Contoso"));
+        Assert.False(RegistryArea.NeedsAdmin(@"HKCU\Control Panel\Mouse"));
+    }
+
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegSetValueExW")]
     private static extern int RegSetValueEx(SafeRegistryHandle key, string? valueName, int reserved, uint type, byte[]? data, int dataSize);
 

@@ -179,7 +179,10 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
                         writer.WriteLine(JsonSerializer.Serialize(reply, SessionState.Json));
                 }
 
-                if (reader.ReadLine() is not { } line || JsonSerializer.Deserialize<SessionRequest>(line, SessionState.Json) is not { } request)
+                // The request comes first and at once: a program that connects and says nothing must not keep the session open.
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                patience.CancelAfter(TimeSpan.FromSeconds(30));
+                if (reader.ReadLineAsync(patience.Token).AsTask().GetAwaiter().GetResult() is not { } line || JsonSerializer.Deserialize<SessionRequest>(line, SessionState.Json) is not { } request)
                     return;
 
                 switch (request.Op)
@@ -205,9 +208,9 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
                         break;
                 }
             }
-            catch (Exception ex) when (ex is IOException or JsonException or ObjectDisposedException)
+            catch (Exception ex) when (ex is IOException or JsonException or ObjectDisposedException or OperationCanceledException)
             {
-                // The client went away mid-command; the command itself has finished or been stopped.
+                // It said nothing, or the client went away mid-command; the command itself has finished or been stopped.
             }
         }
     }

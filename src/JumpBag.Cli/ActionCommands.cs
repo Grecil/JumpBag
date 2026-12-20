@@ -206,7 +206,7 @@ internal static class ActionCommands
 
         // Checked before undoing any of them, so the group doesn't stop halfway on the first one that needs admin rights.
         if (!Elevated && plan.ToUndo.FirstOrDefault(i => catalog.Find(i.Entry.ActionId)?.Manifest.Elevation == "required") is { } admin)
-            return Fail(stdout, $"{admin.Entry.Id} ({admin.Entry.ActionId}) was made with administrator rights, so undoing this group needs them too. Run it from an elevated terminal. Nothing was changed.");
+            return Fail(stdout, $"{admin.Entry.Id} ({admin.Entry.ActionId}) was made with administrator rights, so undoing this group needs them too. {JumpBag.Core.Insight.Elevation.HowTo} Nothing was changed.");
 
         var engine = Engine(catalog, journal, options, stdout);
         var result = GroupUndo.Run(plan, item =>

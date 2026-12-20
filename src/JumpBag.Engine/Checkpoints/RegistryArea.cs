@@ -947,6 +947,34 @@ internal sealed partial class RegistryArea : ICheckpointArea
     [GeneratedRegex(@"^HKCU\\Software\\Classes\\[^\\]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ClassesChild();
 
+    /// <summary>
+    /// HKLM, and a user's policy keys where only administrators can write them. That's the default for Software\Policies
+    /// and CurrentVersion\Policies, but not on every PC, so this asks for the key, or the nearest one above it.
+    /// </summary>
+    internal static bool NeedsAdmin(string keyPath)
+    {
+        if (keyPath.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!keyPath.StartsWith(@"HKCU\", StringComparison.OrdinalIgnoreCase) || !$@"{keyPath}\".Contains(@"\Policies\", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        for (var path = keyPath[5..]; path.Length > 0; path = path[..Math.Max(path.LastIndexOf('\\'), 0)])
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(path, writable: true);
+                if (key is not null)
+                    return false;
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static Change Make(RegChange change, string? before, string? after, string? cantPutBack = null, Hazard? hazard = null)
     {
         var (area, item, friendlyBefore, friendlyAfter) = Describe(change, before, after);
@@ -963,7 +991,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
             Before = friendlyBefore,
             After = friendlyAfter,
             CantPutBack = cantPutBack,
-            NeedsAdmin = change.KeyPath.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase),
+            NeedsAdmin = NeedsAdmin(change.KeyPath),
             Hazard = hazard,
             Key = change,
         };

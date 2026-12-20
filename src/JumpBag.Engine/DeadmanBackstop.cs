@@ -52,11 +52,14 @@ public static class DeadmanBackstop
           <Actions Context="Author">
             <Exec>
               <Command>{SecurityElement.Escape(exe)}</Command>
-              <Arguments>{(dll is null ? "" : $"\"{SecurityElement.Escape(dll)}\" ")}journal settle {SecurityElement.Escape(entryId)} --journal "{SecurityElement.Escape(journal)}" --packs "{SecurityElement.Escape(packs)}"</Arguments>
+              <Arguments>{(dll is null ? "" : $"\"{SecurityElement.Escape(dll)}\" ")}journal settle {SecurityElement.Escape(entryId)} --journal {Quoted(journal)} --packs {Quoted(packs)}</Arguments>
             </Exec>
           </Actions>
         </Task>
         """;
+
+    /// <summary>A path as one argument: a backslash before the closing quote is doubled, or it would escape the quote.</summary>
+    private static string Quoted(string path) => $"\"{SecurityElement.Escape(path)}{(path.EndsWith('\\') ? "\\" : "")}\"";
 
     /// <summary>Registers the task; disposing the result deletes it. Null when it couldn't be registered.</summary>
     public static IDisposable? Arm(string entryId, TimeSpan window, string exe, string journal, string packs, Action<string>? warn = null, string? dll = null)

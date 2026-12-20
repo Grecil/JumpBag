@@ -111,6 +111,28 @@ public sealed class SessionStartTests : IDisposable
     }
 
     [Fact]
+    public async Task AProgramThatConnectsAndSaysNothingDoesNotKeepTheSessionOpen()
+    {
+        var self = ProcessTree.Identify(Environment.ProcessId)!;
+        var broker = new SessionBroker(self, TimeSpan.FromSeconds(1), new Journal(Path.Combine(root, "journal")), new CheckpointStore(Path.Combine(root, "checkpoints")))
+        {
+            CreateCheckpoint = _ => throw new IOException("not needed here"),
+            CreatePipe = first => new System.IO.Pipes.NamedPipeServerStream(
+                pipeName,
+                System.IO.Pipes.PipeDirection.InOut,
+                System.IO.Pipes.NamedPipeServerStream.MaxAllowedServerInstances,
+                System.IO.Pipes.PipeTransmissionMode.Byte,
+                System.IO.Pipes.PipeOptions.Asynchronous | (first ? System.IO.Pipes.PipeOptions.FirstPipeInstance : System.IO.Pipes.PipeOptions.None)),
+        };
+        var serve = Task.Run(broker.Serve);
+        using var silent = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.InOut);
+        await silent.ConnectAsync(5000);
+
+        // The session's time is up after a second. Its end is checked every 5.
+        Assert.Equal(0, await serve.WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
+    [Fact]
     public async Task SecondBrokerReturnsBusyExitCodeWhileFirstHoldsMutex()
     {
         using var acquired = new ManualResetEventSlim();

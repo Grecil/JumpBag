@@ -99,5 +99,19 @@ public sealed class OtherWritersTests : IDisposable
     }
 
     [Fact]
+    public void AnotherAccountThatCanRenameTheFolderAboveIsNamed()
+    {
+        // It could move the folder away and put its own in the same place.
+        var other = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1111111111-2222222222-3333333333-1999");
+        var inside = Directory.CreateDirectory(Path.Combine(folder, "tools", "jumpbag")).FullName;
+        var above = new DirectoryInfo(Path.Combine(folder, "tools"));
+        var security = above.GetAccessControl();
+        security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(other, System.Security.AccessControl.FileSystemRights.Delete, System.Security.AccessControl.AccessControlType.Allow));
+        above.SetAccessControl(security);
+
+        Assert.Contains(other.Value, JumpBag.Core.Safety.OtherWriters.Check(inside), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AFolderThatDoesntExistYetIsFine() => Assert.Null(JumpBag.Core.Safety.OtherWriters.Check(Path.Combine(folder, "journal-not-created")));
 }

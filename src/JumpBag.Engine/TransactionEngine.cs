@@ -76,7 +76,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         problems.AddRange(StaticProblems(action));
 
         if (manifest.Elevation == "required" && !options.IsElevated())
-            problems.Add("This action needs administrator rights. Run it from an elevated terminal: start your agent, or jumpbag, with Run as administrator.");
+            problems.Add($"This action needs administrator rights. {Elevation.HowTo}");
 
         var steps = new List<string>();
         var hazards = new List<Hazard>();
@@ -496,7 +496,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         // Refused before anything runs: a rollback without the rights it needs fails partway and sets the safety stop.
         if (action.Manifest.Elevation == "required" && !options.IsElevated())
-            throw new EngineException($"{entryId} ({original.ActionId}) was made with administrator rights, so undoing it needs them too. Run it from an elevated terminal. Nothing was changed.");
+            throw new EngineException($"{entryId} ({original.ActionId}) was made with administrator rights, so undoing it needs them too. {Elevation.HowTo} Nothing was changed.");
 
         // Undo writes back the state saved before the change. If a later change touched the same thing,
         // that would silently wipe it (two PATH edits: undoing the first would drop the second).

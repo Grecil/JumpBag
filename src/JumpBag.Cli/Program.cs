@@ -550,7 +550,7 @@ internal static class Cli
         writer.WriteLine("  jumpbag plan <action> [name=value]  Show what an action would do and any hazard. Changes nothing.");
         writer.WriteLine("  jumpbag run <action> [name=value]   Run an action as a transaction (capture, apply, verify,");
         writer.WriteLine("      [--yes] [--reason <text>]     roll back on failure). --yes approves a hazard or a Confirm-tier");
-        writer.WriteLine("                                    action, after the person agreed. Admin actions need an elevated terminal.");
+        writer.WriteLine("                                    action, after the person agreed. Admin actions need a session or an elevated terminal.");
         writer.WriteLine("  jumpbag undo <entry> [--yes]        Restore the state saved before a change.");
         writer.WriteLine("  jumpbag undo --since <entry> [--yes]  Undo that change and every later one, newest first, after one approval.");
         writer.WriteLine("  jumpbag journal [entry] [--last N]  List changes, or show one in detail.");

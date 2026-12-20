@@ -172,7 +172,7 @@ internal static class NetworkCommands
 
                 if (!Elevation.IsElevated())
                 {
-                    stderr.WriteLine("Packet Monitor needs administrator rights. Run this from an elevated terminal.");
+                    stderr.WriteLine("Packet Monitor needs administrator rights. Run this from an elevated terminal, or with 'jumpbag exec' in a session.");
                     return 2;
                 }
 

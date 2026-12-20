@@ -34,6 +34,17 @@ public sealed class DeadmanBackstopTests : IDisposable
                 """);
     }
 
+    [Fact]
+    public void AFolderThatEndsWithABackslashReachesTheTaskWhole()
+    {
+        // Before a closing quote, one backslash escapes the quote: the rest of the line would become part of the path.
+        var xml = XDocument.Parse(DeadmanBackstop.TaskXml("e1", DateTime.Now, @"C:\jumpbag.exe", @"D:\", @"C:\packs\"));
+
+        var arguments = xml.Descendants().Single(e => e.Name.LocalName == "Arguments").Value;
+
+        Assert.Equal("journal settle e1 --journal \"D:\\\\\" --packs \"C:\\packs\\\\\"", arguments);
+    }
+
     public void Dispose()
     {
         Registry.CurrentUser.DeleteSubKeyTree(keySubpath, throwOnMissingSubKey: false);

@@ -87,6 +87,7 @@ public sealed class GetItemSecurityCommand : PSCmdlet
     private static byte[]? WithBackupPrivilege(string path)
     {
         const uint ReadControl = 0x00020000, ShareAll = 0x7, OpenExisting = 3, BackupSemantics = 0x02000000;
+        const uint OpenReparsePoint = 0x00200000; // a link's own permissions, not those of the folder it points to
         const uint OwnerAndDacl = 0x1 | 0x4;
         Privileges privileges;
         try
@@ -99,7 +100,7 @@ public sealed class GetItemSecurityCommand : PSCmdlet
         }
 
         using (privileges)
-        using (var handle = CreateFileW(path, ReadControl, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics, IntPtr.Zero))
+        using (var handle = CreateFileW(path, ReadControl, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics | OpenReparsePoint, IntPtr.Zero))
         {
             if (handle.IsInvalid || GetSecurityInfo(handle, 1 /* SE_FILE_OBJECT */, OwnerAndDacl, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out var descriptor) != 0)
                 return null;

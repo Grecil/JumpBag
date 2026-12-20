@@ -160,7 +160,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
             return $"{checkpoint.Label} was taken on {checkpoint.Computer}, not this PC. Nothing was changed.";
         var admin = diff.CanPutBack.Count(c => c.NeedsAdmin);
         if (admin > 0 && !IsElevated())
-            return $"{admin} of these changes need administrator rights to put back. Run it from an elevated terminal, or limit it with --area. Nothing was changed.";
+            return $"{admin} of these changes need administrator rights to put back. {Elevation.HowTo} Or limit it with --area. Nothing was changed.";
         return null;
     }
 

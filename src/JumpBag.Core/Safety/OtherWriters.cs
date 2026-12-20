@@ -57,7 +57,8 @@ public static class OtherWriters
 
             for (var parent = Path.GetDirectoryName(full); parent is not null; parent = Path.GetDirectoryName(parent))
             {
-                if (Problem(parent, ParentRights, you) is { } problem)
+                // Whoever can delete a folder can also rename it, and put another in its place. A drive has no such right.
+                if (Problem(parent, Path.GetDirectoryName(parent) is null ? ParentRights : ParentRights | FileSystemRights.Delete, you) is { } problem)
                     return problem;
             }
         }
