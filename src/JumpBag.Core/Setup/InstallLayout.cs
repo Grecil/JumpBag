@@ -140,7 +140,6 @@ public static class InstallLayout
     }
 
     /// <summary>A version with the build's commit cut to 7 characters: 0.2.0+1a2b3c4.</summary>
-    /// <summary>A version with its commit cut to 7 characters: 0.1.0+2b60719.</summary>
     public static string Short(string version) =>
         version.Split('+') is [var number, var commit] ? $"{number}+{commit[..Math.Min(7, commit.Length)]}" : version;
 
@@ -218,7 +217,7 @@ public static class InstallLayout
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool DeviceIoControl(SafeFileHandle device, uint code, byte[] input, uint inputSize, IntPtr output, uint outputSize, out uint returned, IntPtr overlapped);
 
-    /// <summary>A skill folder is ours only when it holds JumpBag's marker file; "windows" is a common name for a skill of one's own.</summary>
+    /// <summary>A skill folder is ours only when it holds JumpBag's marker file, so a folder of someone else's with the same name is left alone.</summary>
     public static bool IsOurSkill(string folder) => File.Exists(Path.Combine(folder, SkillMarker));
 
     /// <summary>

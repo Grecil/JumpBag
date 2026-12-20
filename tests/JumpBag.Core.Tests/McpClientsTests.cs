@@ -81,7 +81,8 @@ public sealed class McpClientsTests
         Assert.Contains("model = \"o4\"", updated, StringComparison.Ordinal);
         Assert.Contains("[mcp_servers.other]", updated, StringComparison.Ordinal);
         Assert.DoesNotContain(@"C:\old", updated, StringComparison.Ordinal);
-        Assert.DoesNotContain("[mcp_servers.jumpbag.env]", updated, StringComparison.Ordinal);
+        Assert.Contains("[mcp_servers.jumpbag.env]", updated, StringComparison.Ordinal);
+        Assert.Contains("X = \"1\"", updated, StringComparison.Ordinal);
         Assert.Single(updated.Split('\n'), l => l.Trim() == "[mcp_servers.jumpbag]");
         Assert.Contains($"command = '{Server}'", updated, StringComparison.Ordinal); // literal string: backslashes as they are
         Assert.Equal(Server, McpClients.RegisteredCommand(McpConfigFormat.CodexToml, updated));

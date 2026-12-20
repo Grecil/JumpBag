@@ -482,23 +482,48 @@ internal static class SetupCommand
                 return false;
             }
 
-            Claude(claude, ["mcp", "remove", McpClients.ServerName, "--scope", "user"]);
+            var existing = Claude(claude, ["mcp", "get", McpClients.ServerName]);
+            if (existing is null)
+            {
+                stderr.WriteLine($"Claude Code: couldn't check whether '{McpClients.ServerName}' belongs to this install, so it was left alone.");
+                return false;
+            }
+
+            if (existing.ExitCode == 0 && !McpClients.IsOurClaudeEntry(existing.Output, UserRoot))
+            {
+                stderr.WriteLine($"Claude Code: the MCP server named '{McpClients.ServerName}' isn't this install, so it was left alone.");
+                return false;
+            }
+
+            if (existing.ExitCode == 0)
+                Claude(claude, ["mcp", "remove", McpClients.ServerName, "--scope", "user"]);
             RemoveOurSkill(Path.Combine(SkillsFolder, SkillName));
-            stdout.WriteLine("Claude Code: unregistered, and the jumpbag skill removed.");
+            stdout.WriteLine(existing.ExitCode == 0
+                ? "Claude Code: unregistered, and the jumpbag skill removed."
+                : "Claude Code: no jumpbag server was registered, and any jumpbag skill was removed.");
             return true;
         }
 
+        var ok = true;
         foreach (var file in client.ConfigFiles.Where(File.Exists))
         {
-            var existing = File.ReadAllText(file);
-            if (McpClients.RegisteredCommand(client.Format, existing) is not { } current || !IsOurs(current))
-                continue;
-            InstallLayout.BackUpOnce(file);
-            AtomicFile.Write(file, McpClients.Edit(client.Format, existing, null));
-            stdout.WriteLine($"{client.Name}: unregistered from {file}.");
+            try
+            {
+                var existing = File.ReadAllText(file);
+                if (McpClients.RegisteredCommand(client.Format, existing) is not { } current || !IsOurs(current))
+                    continue;
+                InstallLayout.BackUpOnce(file);
+                AtomicFile.Write(file, McpClients.Edit(client.Format, existing, null));
+                stdout.WriteLine($"{client.Name}: unregistered from {file}.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                stderr.WriteLine($"{client.Name}: couldn't update {file}: {ex.Message}");
+                ok = false;
+            }
         }
 
-        return true;
+        return ok;
     }
 
     /// <summary>Any server in this person's install, including the mcp\current one setup registered before versions existed.</summary>
@@ -515,7 +540,7 @@ internal static class SetupCommand
         }
 
         var existing = Claude(claude, ["mcp", "get", McpClients.ServerName]);
-        if (existing is { ExitCode: 0 } && !existing.Output.Contains(UserRoot, StringComparison.OrdinalIgnoreCase))
+        if (existing is { ExitCode: 0 } && !McpClients.IsOurClaudeEntry(existing.Output, UserRoot))
         {
             stderr.WriteLine($"Claude Code: a different MCP server named '{McpClients.ServerName}' is already registered. Remove it first; nothing was changed.");
             return false;
@@ -679,7 +704,10 @@ internal static class SetupCommand
         return File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).ProductVersion : null;
     }
 
-    /// <summary>Stops the service and waits up to 30 seconds. sc.exe's state number (1 = stopped) isn't translated.</summary>
+    /// <summary>
+    /// Stops the service and waits up to 30 seconds. sc.exe can translate its labels, so this looks for the state's
+    /// number and the word after it (": 1  STOPPED"); an exit code of 1 has "(0x1)" there.
+    /// </summary>
     private static void StopService()
     {
         if (!ServiceInstalled())
@@ -689,7 +717,7 @@ internal static class SetupCommand
         for (var i = 0; i < 30; i++)
         {
             var query = ProcessRunner.RunSystem("sc.exe", ["query", name], TimeSpan.FromSeconds(10));
-            if (query is null || System.Text.RegularExpressions.Regex.IsMatch(query.Output, @"STATE\s+:\s+1"))
+            if (query is null || System.Text.RegularExpressions.Regex.IsMatch(query.Output, @":\s+1\s+\w"))
                 return;
             Thread.Sleep(1000);
         }
