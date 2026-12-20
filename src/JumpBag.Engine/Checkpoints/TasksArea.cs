@@ -292,7 +292,7 @@ internal sealed partial class TasksArea : ICheckpointArea
 
     // ---- reading -------------------------------------------------------------------------------------------
 
-    /// <summary>Every task, or those under the paths given. Runs on its own STA thread, as Task Scheduler's COM objects like.</summary>
+    /// <summary>Every task, or those under the paths given. On a thread of its own, so a Task Scheduler that never answers doesn't hold up the rest.</summary>
     internal static TaskSnapshot Read(IReadOnlyCollection<string> only, List<string> notes)
     {
         var all = new TaskSnapshot();
@@ -310,7 +310,8 @@ internal sealed partial class TasksArea : ICheckpointArea
                 failed = EngineException.Describe(ex);
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
+        // Not a single-threaded apartment (STA): .NET shares what it knows about a COM type with the whole process, and
+        // drops it when an STA thread ends. That broke another reading of the tasks at the same moment.
         thread.IsBackground = true;
         thread.Start();
         if (!thread.Join(TimeSpan.FromMinutes(3)))
