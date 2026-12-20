@@ -71,7 +71,8 @@ $wsb = @"
 </Configuration>
 "@
 $wsbPath = Join-Path $root "$Test.wsb"
-Set-Content -Path $wsbPath -Value $wsb -Encoding utf8
+# Without a byte-order mark, which some Windows Sandbox builds don't accept.
+[IO.File]::WriteAllText($wsbPath, $wsb)
 
 Write-Host 'Starting Windows Sandbox. The test runs by itself; close the sandbox when it finishes.'
 # Pass the configuration to WindowsSandbox.exe directly: some Windows builds don't associate .wsb files.

@@ -19,7 +19,8 @@
 param(
     [Parameter(Mandatory)] [string] $Iso,
     [string] $Name = 'jumpbag-clean',
-    [string] $Path = 'D:\VMs',
+    # The VM needs about 25 GB: give a folder on another drive when the system drive is short of space.
+    [string] $Path = $(if (Test-Path 'D:\VMs') { 'D:\VMs' } else { "$env:USERPROFILE\VMs" }),
     [string] $Edition = 'Windows 11 Pro',
     # Microsoft's generic install key for Pro: it picks the edition and installs it unactivated.
     [string] $ProductKey = 'VK7JG-NPHTM-C97JM-9MPGT-3V66T',

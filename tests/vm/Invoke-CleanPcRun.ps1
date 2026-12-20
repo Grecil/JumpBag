@@ -31,7 +31,7 @@
 param(
     [Parameter(Mandatory)] [string] $Zip,
     [string] $VMName = 'jumpbag-clean',
-    [string] $CredentialFile = 'D:\VMs\jumpbag-clean\credential.txt',
+    [string] $CredentialFile = (Join-Path $(if (Test-Path 'D:\VMs') { 'D:\VMs' } else { "$env:USERPROFILE\VMs" }) 'jumpbag-clean\credential.txt'),
     # Default: artifacts\clean-pc-results\<time> in the repository.
     [string] $Results,
     [switch] $SmartAppControl,
@@ -48,7 +48,7 @@ if (-not $Results) { $Results = Join-Path (Split-Path (Split-Path $PSScriptRoot 
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this elevated (or through jumpbag exec): Hyper-V needs administrator rights.' }
 $Zip = (Resolve-Path -LiteralPath $Zip).Path
-if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) { throw 'A Windows Sandbox is running: close it first (this PC has memory for one or the other).' }
+if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) { throw 'A Windows Sandbox is running: close it first. It and the VM together need more memory than most PCs have.' }
 New-Item -ItemType Directory -Force -Path $Results | Out-Null
 $vmDrive = Split-Path -Qualifier (Get-VM -Name $VMName).Path
 function Get-FreeGB { [math]::Round((Get-PSDrive ($vmDrive.TrimEnd(':'))).Free / 1GB, 1) }

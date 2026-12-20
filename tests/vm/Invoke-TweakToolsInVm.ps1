@@ -20,7 +20,7 @@ param(
     [Parameter(Mandatory)] [ValidateSet('None', 'WinUtil', 'Win11Debloat', 'Sophia')] [string] $Tool,
     [Parameter(Mandatory)] [string] $Release,
     [string] $VMName = 'jumpbag-clean',
-    [string] $CredentialFile = 'D:\VMs\jumpbag-clean\credential.txt',
+    [string] $CredentialFile = (Join-Path $(if (Test-Path 'D:\VMs') { 'D:\VMs' } else { "$env:USERPROFILE\VMs" }) 'jumpbag-clean\credential.txt'),
     # Default: artifacts\tweak-tools-results\<time> in the repository.
     [string] $Results,
     [int] $TimeoutMinutes = 45
@@ -32,7 +32,7 @@ $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIde
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this elevated (or through jumpbag exec): Hyper-V needs administrator rights.' }
 $Release = (Resolve-Path -LiteralPath $Release).Path
 if (-not (Test-Path (Join-Path $Release 'jumpbag.exe'))) { throw "$Release has no jumpbag.exe; pass an unzipped release folder." }
-if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) { throw 'A Windows Sandbox is running: close it first (this PC has memory for one or the other).' }
+if (Get-Process -Name 'WindowsSandbox*' -ErrorAction SilentlyContinue) { throw 'A Windows Sandbox is running: close it first. It and the VM together need more memory than most PCs have.' }
 # Every write in the guest grows the checkpoint's differencing disk, and Hyper-V pauses the VM when its drive fills.
 $vmDrive = Split-Path -Qualifier (Get-VM -Name $VMName).Path
 function Get-FreeGB { [math]::Round((Get-PSDrive ($vmDrive.TrimEnd(':'))).Free / 1GB, 1) }
