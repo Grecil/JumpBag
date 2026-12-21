@@ -34,4 +34,3 @@ verify:
       path: 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
       name: $name
       value: '2,0,0,0,0,0,0,0,0,0,0,0'
-rollback: startup.ps1#RestoreMachineItem

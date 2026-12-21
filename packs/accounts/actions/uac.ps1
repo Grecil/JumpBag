@@ -31,11 +31,3 @@ function TestUac {
     if ($now.consent -ne $values[0] -or $now.secureDesktop -ne $values[1]) { throw "UAC is at $($now.consent)/$($now.secureDesktop), not $Level." }
     return $true
 }
-
-function RestoreUac {
-    param($Captured, [string] $Key = $UacKey)
-    foreach ($pair in @(@('ConsentPromptBehaviorAdmin', $Captured.consent), @('PromptOnSecureDesktop', $Captured.secureDesktop))) {
-        if ($null -eq $pair[1]) { Remove-ItemProperty -LiteralPath $Key -Name $pair[0] -ErrorAction SilentlyContinue }
-        else { Set-ItemProperty -LiteralPath $Key -Name $pair[0] -Type DWord -Value ([int] $pair[1]) }
-    }
-}

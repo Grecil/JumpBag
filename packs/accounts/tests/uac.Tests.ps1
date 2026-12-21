@@ -31,19 +31,6 @@ Describe 'The UAC level' {
         (Get-ItemProperty -LiteralPath $script:key).EnableLUA | Should -Be 1
     }
 
-    It 'puts the old level back, and removes values that weren''t set' {
-        $saved = GetUac -Key $script:key
-        SetUac -Level 'never' -Key $script:key
-        RestoreUac -Captured $saved -Key $script:key
-        TestUac -Level 'default' -Key $script:key | Should -BeTrue
-
-        Remove-ItemProperty -LiteralPath $script:key -Name PromptOnSecureDesktop
-        $unset = GetUac -Key $script:key
-        SetUac -Level 'always' -Key $script:key
-        RestoreUac -Captured $unset -Key $script:key
-        (Get-Item -LiteralPath $script:key).GetValueNames() | Should -Not -Contain 'PromptOnSecureDesktop'
-    }
-
     It 'refuses a level that isn''t one' {
         { SetUac -Level 'off' -Key $script:key } | Should -Throw '*isn''t a UAC level*'
     }

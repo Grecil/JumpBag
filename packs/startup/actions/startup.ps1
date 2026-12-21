@@ -31,18 +31,6 @@ function Set-StartupApproved {
     Set-ItemProperty -LiteralPath $key -Name $Name -Type Binary -Value ([byte[]]($flag, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 }
 
-function Restore-StartupApproved {
-    param([string] $Root, [string] $Name, [string] $List, [hashtable] $Captured)
-
-    $key = Get-ApprovedKey -Root $Root -List $List
-    if ($Captured.ValueExists) {
-        Set-ItemProperty -LiteralPath $key -Name $Name -Type Binary -Value ([byte[]]$Captured.Value)
-    }
-    elseif (Test-Path -LiteralPath $key) {
-        Remove-ItemProperty -LiteralPath $key -Name $Name -ErrorAction SilentlyContinue
-    }
-}
-
 # Entry points named in the manifests.
 
 function UserItemExists { param([string] $Name, [string] $List) return Test-StartupEntry -Root 'HKCU:' -Name $Name -List $List }
@@ -52,6 +40,3 @@ function DisableUserItem { param([string] $Name, [string] $List) Set-StartupAppr
 function EnableUserItem { param([string] $Name, [string] $List) Set-StartupApproved -Root 'HKCU:' -Name $Name -List $List -Enabled $true }
 function DisableMachineItem { param([string] $Name, [string] $List) Set-StartupApproved -Root 'HKLM:' -Name $Name -List $List -Enabled $false }
 function EnableMachineItem { param([string] $Name, [string] $List) Set-StartupApproved -Root 'HKLM:' -Name $Name -List $List -Enabled $true }
-
-function RestoreUserItem { param([string] $Name, [string] $List, [hashtable] $Captured) Restore-StartupApproved -Root 'HKCU:' -Name $Name -List $List -Captured $Captured }
-function RestoreMachineItem { param([string] $Name, [string] $List, [hashtable] $Captured) Restore-StartupApproved -Root 'HKLM:' -Name $Name -List $List -Captured $Captured }

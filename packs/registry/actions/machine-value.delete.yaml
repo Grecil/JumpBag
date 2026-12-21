@@ -32,4 +32,3 @@ verify:
   - registry_value_absent:
       path: $path
       name: $name
-rollback: registry.ps1#RestoreValue

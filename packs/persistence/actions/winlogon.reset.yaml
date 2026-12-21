@@ -1,5 +1,5 @@
 id: persistence.winlogon.reset
-version: 1.0.0
+version: 2.0.0
 title: Put back Windows' own shell and startup program in Winlogon
 description: >-
   Sets Winlogon's Shell back to explorer.exe and Userinit back to Windows' userinit.exe, and removes a per-user Shell
@@ -29,11 +29,17 @@ preconditions:
   - script: persistence.ps1#CanResetWinlogon
 
 capture:
-  - script: persistence.ps1#GetWinlogon
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+      name: Shell
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+      name: Userinit
+  - registry_value:
+      path: 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+      name: Shell
 
 apply: persistence.ps1#ResetWinlogon
 
 verify:
   - script: persistence.ps1#TestWinlogon
-
-rollback: persistence.ps1#RestoreValues

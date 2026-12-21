@@ -1,5 +1,5 @@
-# Cleaning up persistence. Every function saves the values it touches exactly (kind and data), so undo puts each
-# back as it was, and a value that wasn't there is removed again.
+# Cleaning up persistence. Each manifest saves every value these functions change (registry_value), and the
+# engine puts each one back on undo.
 
 function Save-Values {
     param([object[]] $Places)
@@ -19,26 +19,6 @@ function Save-Values {
     return $saved # callers wrap it in @() to count or loop: a single value comes back on its own
 }
 
-function Restore-Values {
-    param($Captured)
-    foreach ($item in $Captured.values) {
-        if (-not $item.exists) {
-            if (Test-Path -LiteralPath $item.path) { Remove-ItemProperty -LiteralPath $item.path -Name $item.name -ErrorAction SilentlyContinue }
-            continue
-        }
-
-        if (-not (Test-Path -LiteralPath $item.path)) { New-Item -Path $item.path -Force | Out-Null }
-        $data = switch ($item.kind) {
-            'DWord' { [int] $item.value }
-            'QWord' { [long] $item.value }
-            'MultiString' { [string[]] $item.value }
-            'Binary' { [byte[]] $item.value }
-            default { [string] $item.value }
-        }
-        Set-ItemProperty -LiteralPath $item.path -Name $item.name -Type $item.kind -Value $data
-    }
-}
-
 # ---- Winlogon -----------------------------------------------------------------------------------------------
 
 $Winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
@@ -47,15 +27,6 @@ $UserWinlogon = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 function Get-WindowsUserinit { return "$env:SystemRoot\system32\userinit.exe," }
 
 # The keys are parameters that default to the real ones, so tests pass their own and can never reach these.
-function Get-WinlogonPlaces {
-    param([string] $Machine = $Winlogon, [string] $User = $UserWinlogon)
-    return @(
-        @{ path = $Machine; name = 'Shell' },
-        @{ path = $Machine; name = 'Userinit' },
-        @{ path = $User; name = 'Shell' } # a per-user shell override is another hiding place
-    )
-}
-
 function Test-WinlogonIsWindows {
     param([string] $Machine = $Winlogon, [string] $User = $UserWinlogon)
     $shell = (Get-ItemProperty -LiteralPath $Machine -Name Shell -ErrorAction SilentlyContinue).Shell
@@ -68,11 +39,6 @@ function CanResetWinlogon {
     param([string] $Machine = $Winlogon, [string] $User = $UserWinlogon)
     if (Test-WinlogonIsWindows -Machine $Machine -User $User) { throw 'Winlogon already starts Windows'' own shell (explorer.exe) and userinit.exe, with no per-user shell: nothing to clean up.' }
     return $true
-}
-
-function GetWinlogon {
-    param([string] $Machine = $Winlogon, [string] $User = $UserWinlogon)
-    return @{ values = @(Save-Values -Places (Get-WinlogonPlaces -Machine $Machine -User $User)) }
 }
 
 function ResetWinlogon {
@@ -111,11 +77,6 @@ function CanRemoveDebugger {
     $found = @((Save-Values -Places (Get-DebuggerPlaces -Exe $Exe -Roots $Roots)) | Where-Object { $_.exists })
     if ($found.Count -eq 0) { throw "$Exe has no Debugger set under Image File Execution Options: nothing to remove." }
     return $true
-}
-
-function GetDebugger {
-    param([string] $Exe, [string[]] $Roots = $IfeoRoots)
-    return @{ values = @(Save-Values -Places (Get-DebuggerPlaces -Exe $Exe -Roots $Roots)) }
 }
 
 function RemoveDebugger {
@@ -160,11 +121,6 @@ function CanClearAppInit {
     return $true
 }
 
-function GetAppInit {
-    param([string[]] $Roots = $AppInitRoots)
-    return @{ values = @(Save-Values -Places (Get-AppInitPlaces -Roots $Roots)) }
-}
-
 function ClearAppInit {
     param([string[]] $Roots = $AppInitRoots)
     foreach ($root in $Roots) {
@@ -178,9 +134,4 @@ function TestAppInitClear {
     param([string[]] $Roots = $AppInitRoots)
     if (-not (Test-AppInitIsClear -Roots $Roots)) { throw 'AppInit_DLLs are still set or still loaded.' }
     return $true
-}
-
-function RestoreValues {
-    param($Captured)
-    Restore-Values -Captured $Captured
 }

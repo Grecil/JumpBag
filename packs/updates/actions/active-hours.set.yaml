@@ -1,5 +1,5 @@
 id: updates.active-hours.set
-version: 1.0.0
+version: 2.0.0
 title: Set active hours (no update restarts during them)
 description: >-
   Sets the hours Windows treats as in use: it doesn't restart to finish updates between start and end.
@@ -29,11 +29,17 @@ preconditions:
   - script: updates.ps1#CanSetActiveHours
 
 capture:
-  - script: updates.ps1#GetActiveHours
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: ActiveHoursStart
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: ActiveHoursEnd
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: SmartActiveHoursState
 
 apply: updates.ps1#SetActiveHours
 
 verify:
   - script: updates.ps1#TestActiveHours
-
-rollback: updates.ps1#RestoreActiveHours

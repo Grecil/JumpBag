@@ -358,7 +358,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         {
             var message = EngineException.Describe(ex);
             entry.Record("apply", applyName, false, message);
-            return Rollback(entry, action, runner, $"Apply failed: {message}");
+            return Rollback(entry, action, runner, plan.Parameters, $"Apply failed: {message}");
         }
 
         foreach (var (name, args) in VerifySteps(manifest, plan.Parameters))
@@ -366,7 +366,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             var result = runner.Check(name, args);
             entry.Record("verify", name, result.Ok, result.Detail);
             if (!result.Ok)
-                return Rollback(entry, action, runner, $"Check {name} failed after the change: {result.Detail.TrimEnd('.')}.");
+                return Rollback(entry, action, runner, plan.Parameters, $"Check {name} failed after the change: {result.Detail.TrimEnd('.')}.");
         }
 
         if (manifest.Deadman is { } deadman)
@@ -402,7 +402,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 SaveDuringWait(entry); // the failed result is on disk before the revert starts
                 // A person answers at once; an automatic check fails only after the wait.
-                return Rollback(entry, action, runner, asksPerson
+                return Rollback(entry, action, runner, plan.Parameters, asksPerson
                     ? $"Dead-man's switch: the change wasn't kept ({result.Detail}), so it was reverted."
                     : string.Create(CultureInfo.InvariantCulture, $"Dead-man's switch: {deadman.Check} still failed {window.TotalSeconds:0} s after the change ({result.Detail}), so the change was reverted."));
             }
@@ -453,7 +453,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             var checks = entry.Steps.Where(s => s.Phase == "deadman").ToList();
             if (checks.Count >= 2 && !checks[^1].Ok)
             {
-                return Rollback(entry, action, runner,
+                return Rollback(entry, action, runner, parameters,
                     $"Dead-man's switch: {deadman.Check} had already failed ({checks[^1].Detail}); the backstop finished reverting after jumpbag.exe stopped during rollback.");
             }
 
@@ -473,7 +473,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
 
             journal.Save(entry); // the failed result is on disk before the revert starts
-            return Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
+            return Rollback(entry, action, runner, parameters, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
         }
     }
 
@@ -511,7 +511,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var action = catalog.Find(original.ActionId)
             ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");
         if (Major(action.Manifest.Version) != Major(original.ActionVersion))
-            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}; undo needs the same major version.");
+            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}, and undo needs the same major version. A checkpoint from before the change can put it back: 'jumpbag rollback <checkpoint>'. Nothing was changed.");
 
         // Refused before anything runs: a rollback without the rights it needs fails partway and sets the safety stop.
         if (action.Manifest.Elevation == "required" && !options.IsElevated())
@@ -529,11 +529,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         catch (EngineException ex)
         {
             bindError = ex.Message;
-            parameters = new Dictionary<string, object>(); // rollback still gets -Captured, which is what matters
+            parameters = new Dictionary<string, object>(); // a rollback script still gets -Captured
         }
 
+        // The guards and the engine's own restore of registry values both need the parameters.
+        var unbound = bindError is not null && (guards.Count > 0 || action.Manifest.Capture.Any(step => step.ContainsKey("registry_value")));
         using var runner = new StepRunner(action, parameters);
-        var changed = bindError is not null && guards.Count > 0 ? [] : CompareStates(original, item => runner.Capture(item.Provider, item.Args));
+        var changed = unbound ? [] : CompareStates(original, item => runner.Capture(item.Provider, item.Args));
         if (changed.Count > 0 && !request.Approved)
             throw new EngineException(DescribeExternalChanges(original.Id, changed));
 
@@ -550,7 +552,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.Outcome = Outcomes.Applying;
         journal.Save(entry);
 
-        if (bindError is not null && guards.Count > 0)
+        if (unbound)
             return Finish(entry, Outcomes.Refused, $"The saved parameters no longer pass the action's checks ({bindError}), so it isn't undone. Nothing was changed.");
 
         foreach (var (name, args) in Steps(guards, parameters))
@@ -571,7 +573,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             journal.Save(entry);
         }
 
-        var restored = Restore(entry, original.Captured, action, runner, "undo");
+        var restored = Restore(entry, original.Captured, action, runner, parameters, "undo");
         if (restored)
         {
             // An earlier try at this undo that was cut short is finished by this one, and stops blocking other changes.
@@ -709,22 +711,22 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return $"Something else changed what {originalId} touched after it ran: {details}. Run 'jumpbag undo {originalId} --yes' to restore the saved state anyway (what it replaces will be saved in the undo's journal entry). Nothing was changed.";
     }
 
-    private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, string reason)
+    private JournalEntry Rollback(JournalEntry entry, CatalogAction action, StepRunner runner, IReadOnlyDictionary<string, object> parameters, string reason)
     {
-        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && !action.Manifest.IsDeclarative))
+        if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && !action.Manifest.RestoredByEngine))
             return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
 
-        var restored = Restore(entry, entry.Captured, action, runner, "rollback");
+        var restored = Restore(entry, entry.Captured, action, runner, parameters, "rollback");
         if (!restored)
             journal.SetSafetyStop($"{entry.Id}: rollback of {entry.ActionId} did not restore the saved state");
 
         return Finish(entry, restored ? Outcomes.RolledBack : Outcomes.RollbackFailed, reason);
     }
 
-    private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner, string phase)
+    private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner,
+        IReadOnlyDictionary<string, object> parameters, string phase)
     {
-        var declarative = action.Manifest.SetRegistry.Count > 0;
-        var rollback = action.Manifest.DeclarativeName ?? action.Manifest.Rollback!;
+        var rollback = action.Manifest.DeclarativeName ?? action.Manifest.Rollback ?? "registry_value";
         var rollbackThrew = false;
         try
         {
@@ -743,29 +745,28 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 foreach (var state in captured)
                     JumpBag.Core.Peripherals.DisplayWriter.Restore(state.Args!["display"]!.ToString(), state.State);
             }
-            else if (declarative)
-            {
-                // Restore in reverse order, so values written later are undone first.
-                foreach (var state in captured.Reverse())
-                {
-                    // Only values the action itself writes are put back, whatever the journal says.
-                    var path = RegistryPaths.Normalize(state.Args?["path"]?.ToString() ?? "");
-                    var name = state.Args?["name"]?.ToString() ?? "";
-                    if (path is null || !action.Manifest.SetRegistry.Any(w => RegistryPaths.Normalize(w.Path) == path && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        record.Record(phase, rollback, false, $"The saved state names a registry value {action.Manifest.Id} doesn't write ({path}\\{name}); it isn't restored.");
-                        return false;
-                    }
-                    RegistryWriter.Restore(state.Args, state.State);
-                }
-            }
             else
             {
-                // One capture is passed as its state; several are passed as a list in manifest order.
-                object? argument = captured.Count == 1
-                    ? ScriptHost.ToPowerShell(captured[0].State)
-                    : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
-                runner.RunScript(rollback, new Dictionary<string, object?> { ["Captured"] = argument });
+                // The engine puts back every registry value it saved, newest first. The journal is data, so it puts back
+                // only values that this action's own capture steps name with these parameters, and checks them all first.
+                var allowed = CaptureSteps(action.Manifest, parameters).Where(s => s.Name == "registry_value").Select(s => RegistryTarget(s.Args)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var values = captured.Where(s => s.Provider == "registry_value").Reverse().ToList();
+                if (values.FirstOrDefault(s => !allowed.Contains(RegistryTarget(s.Args))) is { } stray)
+                {
+                    record.Record(phase, rollback, false, $"The saved state names a registry value that {action.Manifest.Id} doesn't capture ({RegistryTarget(stray.Args)}), so nothing is restored.");
+                    return false;
+                }
+                foreach (var state in values)
+                    RegistryWriter.Restore(state.Args, state.State);
+
+                // A rollback script, if the action has one, runs after. One capture is passed as its state, several as a list in manifest order.
+                if (action.Manifest.Rollback is { } script)
+                {
+                    object? argument = captured.Count == 1
+                        ? ScriptHost.ToPowerShell(captured[0].State)
+                        : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
+                    runner.RunScript(script, new Dictionary<string, object?> { ["Captured"] = argument });
+                }
             }
 
             record.Record(phase, rollback, true, "done");
@@ -951,7 +952,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             lines.Add($"Takes effect: {applies.Replace('-', ' ')}");
         lines.Add(manifest.Irreversible
             ? "If anything fails: stop (this action cannot be rolled back)"
-            : manifest.IsDeclarative
+            : manifest.Rollback is null
                 ? "If anything fails: put every saved value back, then confirm they match"
                 : $"If anything fails: roll back with {manifest.Rollback}, then confirm the saved state is back");
         return lines;

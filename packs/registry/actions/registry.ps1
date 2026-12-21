@@ -1,5 +1,5 @@
 # Registry editing. The core names hazard keys in the plan before these functions run
-# (registry_write_allowed, approved with --yes); these functions convert values and restore the saved state.
+# (registry_write_allowed, approved with --yes). These functions convert values. The engine puts back the saved state.
 #
 # Value formats, matching what verify compares:
 #   String, ExpandString   text as given (ExpandString keeps %VARIABLES% unexpanded)
@@ -161,87 +161,6 @@ function ValueExists {
         }
         finally {
             $key.Dispose()
-        }
-    }
-    finally {
-        $root.Dispose()
-    }
-}
-
-# The empty keys that the edit created, up to the deepest one that existed before.
-function Remove-CreatedKeys {
-    param([Microsoft.Win32.RegistryKey] $Root, [string] $SubKey, [string] $ExistingParent)
-
-    $current = $SubKey
-    while ($current.Length -gt $ExistingParent.Length) {
-        $check = $Root.OpenSubKey($current, $false)
-        if ($null -ne $check) {
-            try {
-                if ($check.ValueCount -gt 0 -or $check.SubKeyCount -gt 0) { return }
-            }
-            finally {
-                $check.Dispose()
-            }
-        }
-        $Root.DeleteSubKey($current, $false)
-        $cut = $current.LastIndexOf('\')
-        if ($cut -le 0) { return }
-        $current = $current.Substring(0, $cut)
-    }
-}
-
-function RestoreValue {
-    param([string] $Path, [string] $Name, [hashtable] $Captured)
-
-    $target = Split-RegistryPath -Path $Path
-    $valueName = Get-RegistryValueName -Name $Name
-    $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($target.Hive, [Microsoft.Win32.RegistryView]::Registry64)
-    try {
-        if (-not $Captured.KeyExists) {
-            $key = $root.OpenSubKey($target.SubKey, $true)
-            if ($null -ne $key) {
-                try {
-                    $otherValues = @($key.GetValueNames() | Where-Object { $_ -ne $valueName })
-                    if ($otherValues.Count -gt 0 -or $key.SubKeyCount -gt 0) {
-                        $key.DeleteValue($valueName, $false)
-                        return
-                    }
-                }
-                finally {
-                    $key.Dispose()
-                }
-                $root.DeleteSubKey($target.SubKey, $false)
-            }
-            # Older saved states don't record existingParent; then only the key itself is removed.
-            if ($null -ne $Captured.existingParent) {
-                Remove-CreatedKeys -Root $root -SubKey $target.SubKey -ExistingParent $Captured.existingParent
-            }
-            return
-        }
-
-        if (-not $Captured.ValueExists) {
-            $key = $root.OpenSubKey($target.SubKey, $true)
-            if ($null -ne $key) {
-                try {
-                    $key.DeleteValue($valueName, $false)
-                }
-                finally {
-                    $key.Dispose()
-                }
-            }
-            return
-        }
-
-        if ($Captured.Kind -notin @('Binary', 'None', 'MultiString', 'DWord', 'QWord', 'String', 'ExpandString')) {
-            throw "Can't restore registry value type '$($Captured.Kind)'."
-        }
-        $kind = [Enum]::Parse([Microsoft.Win32.RegistryValueKind], $Captured.Kind)
-        $writeKey = $root.CreateSubKey($target.SubKey, $true)
-        try {
-            Set-TypedRegistryValue -Key $writeKey -ValueName $valueName -Kind $kind -Value $Captured.Value
-        }
-        finally {
-            $writeKey.Dispose()
         }
     }
     finally {

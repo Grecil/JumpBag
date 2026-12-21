@@ -1,5 +1,5 @@
 id: updates.pause
-version: 1.0.0
+version: 2.0.0
 title: Pause Windows updates for a few weeks
 description: >-
   Pauses Windows Update for 1 to 5 weeks, the same as "Pause updates" in Settings, for example before a
@@ -24,11 +24,26 @@ preconditions:
   - script: updates.ps1#CanPause
 
 capture:
-  - script: updates.ps1#GetPause
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: PauseUpdatesStartTime
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: PauseUpdatesExpiryTime
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: PauseFeatureUpdatesStartTime
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: PauseFeatureUpdatesEndTime
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: PauseQualityUpdatesStartTime
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+      name: PauseQualityUpdatesEndTime
 
 apply: updates.ps1#PauseUpdates
 
 verify:
   - script: updates.ps1#TestPaused
-
-rollback: updates.ps1#RestorePause

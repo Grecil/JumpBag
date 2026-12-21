@@ -1,5 +1,5 @@
 id: persistence.appinit.clear
-version: 1.0.0
+version: 2.0.0
 title: Stop AppInit_DLLs loading into every program
 description: >-
   Empties AppInit_DLLs and turns off LoadAppInit_DLLs, in the 64-bit and 32-bit views. Windows loads those DLLs into
@@ -31,11 +31,20 @@ preconditions:
   - script: persistence.ps1#CanClearAppInit
 
 capture:
-  - script: persistence.ps1#GetAppInit
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows'
+      name: AppInit_DLLs
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows'
+      name: LoadAppInit_DLLs
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows'
+      name: AppInit_DLLs
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows'
+      name: LoadAppInit_DLLs
 
 apply: persistence.ps1#ClearAppInit
 
 verify:
   - script: persistence.ps1#TestAppInitClear
-
-rollback: persistence.ps1#RestoreValues

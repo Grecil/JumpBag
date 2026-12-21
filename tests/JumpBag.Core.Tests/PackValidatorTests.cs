@@ -63,9 +63,19 @@ public class PackValidatorTests
     [Fact]
     public void ReversibleAction_WithoutRollback_IsAnError()
     {
-        using var pack = WithAction(TempPack.ActionYaml.Replace("rollback: flag.ps1#Rollback", ""));
+        using var pack = WithAction(TempPack.ActionYaml
+            .Replace("- registry_value: { path: 'HKCU:\\Software\\Test', name: Flag }", "- service_state: { name: Spooler }")
+            .Replace("rollback: flag.ps1#Rollback", ""));
 
         Assert.Contains("action.rollback", ErrorCodes(pack));
+    }
+
+    [Fact]
+    public void ReversibleAction_ThatOnlySavesRegistryValues_NeedsNoRollback()
+    {
+        using var pack = WithAction(TempPack.ActionYaml.Replace("rollback: flag.ps1#Rollback", ""));
+
+        Assert.DoesNotContain("action.rollback", ErrorCodes(pack));
     }
 
     [Fact]

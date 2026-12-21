@@ -43,4 +43,3 @@ verify:
       path: $path
       name: $name
       value: $value
-rollback: registry.ps1#RestoreValue

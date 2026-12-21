@@ -272,6 +272,64 @@ public sealed class PackActionTests : IDisposable
     }
 
     [Fact]
+    public void UndoOfARegistryEditPutsBackAnOddSizedDword()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(KeySubpath))
+            RegistryWriter.SetRawValue(key, "Odd", 4, [1, 2, 3]);
+
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Odd", ["type"] = "DWord", ["value"] = "7" }, Approved);
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        var undo = engine.Undo(run.Id, Approved);
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        using var restored = Registry.CurrentUser.OpenSubKey(KeySubpath)!;
+        var (type, data) = RegistryWriter.QueryRaw(restored, "Odd")!.Value;
+        Assert.Equal(4u, type);
+        Assert.Equal(new byte[] { 1, 2, 3 }, data);
+    }
+
+    [Fact]
+    public void UndoOfARegistryEditRemovesTheKeysItMade()
+    {
+        Registry.CurrentUser.CreateSubKey(KeySubpath).Dispose(); // the deepest key that exists before the edit
+
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = $@"{KeyPath}\Outer\Inner", ["name"] = "Flag", ["type"] = "String", ["value"] = "x" }, Approved);
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        Assert.Equal(Outcomes.Undone, engine.Undo(run.Id, Approved).Outcome);
+        using var kept = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        Assert.NotNull(kept);
+        Assert.Empty(kept!.GetSubKeyNames()); // Outer and Outer\Inner are both gone
+    }
+
+    [Fact]
+    public void UndoOfARegistryEditPutsBackOnlyTheValueItsCaptureNames()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(KeySubpath))
+            key.SetValue("Flag", "old"); // so the saved state is a value that a restore would write
+
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Flag", ["type"] = "String", ["value"] = "x" }, Approved);
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        // Someone edits the saved state to point at another key. The saved parameters still pass the guards.
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var entry = journal.Load(run.Id)!;
+        entry.Captured[0].Args!["path"] = $@"{KeyPath}\Other";
+        journal.Save(entry);
+
+        var undo = engine.Undo(run.Id, Approved);
+
+        Assert.NotEqual(Outcomes.Undone, undo.Outcome);
+        Assert.Contains(undo.Steps, s => s.Detail.Contains("doesn't capture", StringComparison.Ordinal));
+        using var other = Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\Other");
+        Assert.Null(other);
+    }
+
+    [Fact]
     public void RegistryEditsNeedApproval()
     {
         var run = engine.Run("registry.user-value.set",

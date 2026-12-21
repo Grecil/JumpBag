@@ -47,7 +47,12 @@ public sealed class RollbackRetryTests : IDisposable
             }
             function Rollback {
                 param($Captured)
-                if (Test-Path -LiteralPath '{{BlockerPath}}') { throw 'blocked right now' }
+                # The engine puts the value back before this runs. A blocked rollback leaves the PC changed.
+                if (Test-Path -LiteralPath '{{BlockerPath}}') {
+                    New-Item -Path '{{KeyPath}}' -Force | Out-Null
+                    Set-ItemProperty -Path '{{KeyPath}}' -Name Flag -Value 'changed'
+                    throw 'blocked right now'
+                }
                 if (Test-Path -Path '{{KeyPath}}') { Remove-Item -Path '{{KeyPath}}' -Recurse -Force }
             }
             """);

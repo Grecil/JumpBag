@@ -1,5 +1,5 @@
 id: persistence.ifeo-debugger.remove
-version: 1.0.0
+version: 2.0.0
 title: Remove an Image File Execution Options debugger that hijacks a program
 description: >-
   Removes the Debugger value Windows reads before starting a program (under Image File Execution Options, in the
@@ -32,11 +32,14 @@ preconditions:
   - script: persistence.ps1#CanRemoveDebugger
 
 capture:
-  - script: persistence.ps1#GetDebugger
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\${exe}'
+      name: Debugger
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\${exe}'
+      name: Debugger
 
 apply: persistence.ps1#RemoveDebugger
 
 verify:
   - script: persistence.ps1#TestNoDebugger
-
-rollback: persistence.ps1#RestoreValues

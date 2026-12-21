@@ -44,11 +44,49 @@ public sealed class UndoSafetyTests : IDisposable
         return key?.GetValue(name) as string;
     }
 
-    [Fact]
-    public void StopsWithoutYesWhenSomethingElseChangedTheValueAfterwards()
+    /// <summary>A pack with one action, test.flag.set at <paramref name="tier"/>, that sets Flag to "one". The engine puts it back.</summary>
+    private TransactionEngine FlagEngine(string tier)
     {
-        var engine = Engine();
-        var first = Set(engine, "Flag", "one");
+        var packs = Path.Combine(scratch, $"{tier}-packs");
+        var pack = Path.Combine(packs, "test");
+        var keyPath = $@"HKCU:\{keySubpath}";
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "flag.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "flag.set.yaml"), $$"""
+            id: test.flag.set
+            version: 1.0.0
+            title: Set a flag
+            tier: {{tier}}
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Test-Path, New-Item, Set-ItemProperty, Out-Null]
+            capture:
+              - registry_value: { path: '{{keyPath}}', name: Flag }
+            apply: flag.ps1#Apply
+            verify:
+              - registry_value_equals: { path: '{{keyPath}}', name: Flag, value: one }
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "flag.ps1"), $$"""
+            function Apply {
+                if (-not (Test-Path -Path '{{keyPath}}')) { New-Item -Path '{{keyPath}}' -Force | Out-Null }
+                Set-ItemProperty -Path '{{keyPath}}' -Name 'Flag' -Value 'one'
+            }
+            """);
+        var catalog = ActionCatalog.Load(packs);
+        Assert.Empty(catalog.Problems);
+        return new TransactionEngine(catalog, new Journal(Path.Combine(scratch, $"{tier}-journal")), TestEngineOptions.Safe());
+    }
+
+    [Fact]
+    public void StopsWithoutYesForAnAutoUndoChangeWhenSomethingElseChangedTheValue()
+    {
+        // At the auto-undo tier nothing else asks first: only the comparison stops this undo.
+        var engine = FlagEngine("auto-undo");
+        var first = engine.Run("test.flag.set", new Dictionary<string, string>(), new RunRequest());
+        Assert.Equal(Outcomes.Committed, first.Outcome);
         using (var key = Registry.CurrentUser.CreateSubKey(keySubpath))
             key.SetValue("Flag", "external", RegistryValueKind.String);
 
@@ -63,53 +101,43 @@ public sealed class UndoSafetyTests : IDisposable
     [Fact]
     public void StopsWithoutYesEvenForConfirmTierWhenSomethingElseChangedTheValue()
     {
-        var confirmPacks = Path.Combine(scratch, "confirm-packs");
-        var pack = Path.Combine(confirmPacks, "test");
-        Directory.CreateDirectory(Path.Combine(pack, "actions"));
-        Directory.CreateDirectory(Path.Combine(pack, "tests"));
-        File.WriteAllText(Path.Combine(pack, "tests", "confirm.Tests.ps1"), "Describe 'x' { }");
-        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
-        var keyPath = $@"HKCU:\{keySubpath}";
-        File.WriteAllText(Path.Combine(pack, "actions", "confirm.set.yaml"), $$"""
-            id: test.confirm.set
-            version: 1.0.0
-            title: Set a confirm-tier flag
-            tier: confirm
-            elevation: none
-            reboot: none
-            touches: [registry]
-            commands: [Test-Path, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
-            capture:
-              - registry_value: { path: '{{keyPath}}', name: ConfirmFlag }
-            apply: confirm.ps1#Apply
-            verify:
-              - registry_value_equals: { path: '{{keyPath}}', name: ConfirmFlag, value: one }
-            rollback: confirm.ps1#Rollback
-            """);
-        File.WriteAllText(Path.Combine(pack, "actions", "confirm.ps1"), $$"""
-            function Apply {
-                if (-not (Test-Path -Path '{{keyPath}}')) { New-Item -Path '{{keyPath}}' -Force | Out-Null }
-                Set-ItemProperty -Path '{{keyPath}}' -Name 'ConfirmFlag' -Value 'one'
-            }
-            function Rollback {
-                param([hashtable] $Captured)
-                if ($Captured.ValueExists) { Set-ItemProperty -Path '{{keyPath}}' -Name 'ConfirmFlag' -Value $Captured.Value; return }
-                if (Test-Path -Path '{{keyPath}}') { Remove-ItemProperty -Path '{{keyPath}}' -Name 'ConfirmFlag' -ErrorAction SilentlyContinue }
-            }
-            """);
-        var catalog = ActionCatalog.Load(confirmPacks);
-        Assert.Empty(catalog.Problems);
-        var engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "confirm-journal")), TestEngineOptions.Safe());
-        var first = engine.Run("test.confirm.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
+        var engine = FlagEngine("confirm");
+        var first = engine.Run("test.flag.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
         Assert.Equal(Outcomes.Committed, first.Outcome);
         using (var key = Registry.CurrentUser.CreateSubKey(keySubpath))
-            key.SetValue("ConfirmFlag", "external", RegistryValueKind.String);
+            key.SetValue("Flag", "external", RegistryValueKind.String);
 
         var ex = Assert.Throws<EngineException>(() => engine.Undo(first.Id, new RunRequest(Approved: false)));
 
         Assert.Contains("one", ex.Message, StringComparison.Ordinal);
         Assert.Contains("external", ex.Message, StringComparison.Ordinal);
-        Assert.Equal("external", Read("ConfirmFlag"));
+        Assert.Equal("external", Read("Flag"));
+    }
+
+    [Fact]
+    public void UndoOfAnEntryFromTheOldMajorVersionIsRefusedBeforeAnythingChanges()
+    {
+        // beta.1 to beta.3 ran persistence.appinit.clear 1.0.0, which saved its values with one script capture.
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var old = new JournalEntry
+        {
+            Id = "20261201-120000-abc123",
+            Started = DateTimeOffset.Now.AddDays(-1),
+            ActionId = "persistence.appinit.clear",
+            ActionVersion = "1.0.0",
+            Pack = "persistence",
+            Tier = "confirm",
+            Outcome = Outcomes.Committed,
+            Captured = [new CapturedState("script", JsonValue.Create("persistence.ps1#GetAppInit"), JsonNode.Parse("""{ "values": [] }""")!)],
+        };
+        journal.Save(old);
+
+        var ex = Assert.Throws<EngineException>(() => Engine().Undo(old.Id, new RunRequest(Approved: true)));
+
+        Assert.Contains("major version", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("jumpbag rollback", ex.Message, StringComparison.Ordinal);
+        Assert.Equal([old.Id], journal.List().Select(e => e.Id)); // no undo entry was written, so no rollback ran
+        Assert.Null(journal.Load(old.Id)!.UndoneBy);
     }
 
     [Fact]

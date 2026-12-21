@@ -36,10 +36,4 @@ Describe 'startup user items' {
         EnableUserItem -Name $Name -List 'Run'
         Get-Flag | Should -Be 2
     }
-
-    It 'restores a missing StartupApproved value by removing it' {
-        DisableUserItem -Name $Name -List 'Run'
-        RestoreUserItem -Name $Name -List 'Run' -Captured @{ KeyExists = $true; ValueExists = $false }
-        Get-Flag | Should -BeNullOrEmpty
-    }
 }

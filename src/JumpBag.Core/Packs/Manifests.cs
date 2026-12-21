@@ -93,6 +93,9 @@ public sealed class ActionManifest
     /// <summary>True when the core does capture, apply, verify and rollback itself (set_registry, set_display, ...).</summary>
     public bool IsDeclarative => SetRegistry.Count > 0 || SetDisplay is not null || SetAudioDefault is not null || SetWslConfig is not null;
 
+    /// <summary>The engine puts back everything this action saves: no rollback script is needed.</summary>
+    public bool RestoredByEngine => IsDeclarative || (Capture.Count > 0 && Capture.All(step => step.ContainsKey("registry_value")));
+
     /// <summary>The declarative block's name, or null for a scripted action.</summary>
     public string? DeclarativeName =>
         SetWslConfig is not null ? "set_wsl_config"

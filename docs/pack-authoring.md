@@ -52,10 +52,10 @@ The file name is the action's id without the pack name. `example.demo-flag.set` 
 | `params` | no | A map of names to `type` (`bool`, `int`, `int[]`, `ip`, `ip[]`, `path`, `string`, `string[]`), `required`, `max`, `max_length` and `values` |
 | `preconditions` | no | Checks that must pass before anything runs |
 | `warnings` | no | Built-in warnings that the plan shows when they apply to this PC. They never stop the action |
-| `capture` | if reversible | The state to save before `apply`. `rollback` gets it |
+| `capture` | if reversible | The state to save before `apply`. The engine puts back each `registry_value` itself. `rollback` gets all of it |
 | `apply` | yes | `script.ps1#Function` |
 | `verify` | yes | Checks after `apply`. If one fails, the engine rolls back |
-| `rollback` | if reversible | `script.ps1#Function` |
+| `rollback` | if reversible | `script.ps1#Function`. Leave it out when every capture is a `registry_value`, because the engine puts those back |
 | `deadman` | for network, display, input | `window_s` (15 to 600) and a `check`. If the check still fails after that time, the engine rolls back by itself |
 | `recipe`, `setting_key`, `state` | no | How [recipes](recipes.md#for-pack-authors) treat the action |
 
@@ -162,7 +162,7 @@ Leave out `commands`, `apply`, `capture`, `verify` and `rollback`. The values ha
 A script is ordinary PowerShell in full language mode. It can use any command, .NET and modules.
 
 - `Apply` gets the action's parameters as named parameters.
-- `Rollback` gets `-Captured`, the saved state. With one `capture` entry, it's a hashtable. With several, it's a list in the order of the manifest.
+- `Rollback` gets `-Captured`, the saved state. With one `capture` entry, it's a hashtable. With several, it's a list in the order of the manifest. The engine puts back the registry values first, then runs it.
 - Don't catch and hide errors. Let them throw, and the engine rolls back. It runs with `$ErrorActionPreference = 'Stop'`.
 - `Add-Type` doesn't work in a JumpBag release, so `jumpbag pack validate` reports it. Use a .NET class that's already there, or run that part with `powershell.exe`.
 - The engine runs the script as text, so `$PSScriptRoot` is empty. `$PackFolder` is the pack's own folder, for data files that you ship.
@@ -220,9 +220,9 @@ A change that can't stop Windows from starting, such as the boot menu's timeout,
 
 ### Rollback and undo
 
-A rollback runs the pack's `Rollback`, captures the state again, and compares it with the saved copy. If they differ, or `Rollback` throws, the outcome is `rollback-failed`. A safety stop then blocks every other change, approved or not. Someone has to check the PC and run `jumpbag safety-stop clear`.
+A rollback puts back the saved registry values and runs the pack's `Rollback`, if it has one. Then it captures the state again, and compares it with the saved copy. The saved state decides, also when `Rollback` throws. If they differ, the outcome is `rollback-failed`. A safety stop then blocks every other change, approved or not. Someone has to check the PC and run `jumpbag safety-stop clear`.
 
-`jumpbag undo <entry>` does the same thing later, from the journal. You can undo each change once. For a registry tweak, undo restores only the values that its manifest writes.
+`jumpbag undo <entry>` does the same thing later, from the journal. You can undo each change once. Undo puts back only the registry values that the action itself saves.
 
 **Undo stops when something else changed the state later.** When a change is kept, the engine runs the captures again and saves that state in the entry too. Before undo, it runs them once more. Undo stops when a capture now matches neither the saved state before the change nor the one after it. It shows the difference and changes nothing, at every tier. A later JumpBag change, an installer or a command can cause this. If the capture can't run now, undo stops too. `jumpbag undo <entry> --yes` puts the old state back anyway, and the undo's entry records what it replaced.
 

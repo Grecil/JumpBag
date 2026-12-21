@@ -34,4 +34,3 @@ verify:
       path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\${list}'
       name: $name
       value: '3,0,0,0,0,0,0,0,0,0,0,0'
-rollback: startup.ps1#RestoreUserItem

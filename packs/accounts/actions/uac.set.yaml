@@ -1,5 +1,5 @@
 id: accounts.uac.set
-version: 1.0.0
+version: 2.0.0
 title: Set the User Account Control level (the four levels of the Control Panel slider)
 description: >-
   Sets how User Account Control asks before a program gets administrator rights, the same four levels as
@@ -32,11 +32,14 @@ preconditions:
       name: PromptOnSecureDesktop
 
 capture:
-  - script: uac.ps1#GetUac
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+      name: ConsentPromptBehaviorAdmin
+  - registry_value:
+      path: 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+      name: PromptOnSecureDesktop
 
 apply: uac.ps1#SetUac
 
 verify:
   - script: uac.ps1#TestUac
-
-rollback: uac.ps1#RestoreUac

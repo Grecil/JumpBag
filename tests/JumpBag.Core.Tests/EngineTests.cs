@@ -165,7 +165,9 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public void FailedRollbackSetsTheSafetyStop()
     {
-        var (engine, journal) = Setup(Manifest(verifyValue: "something-else"), Script(rollback: "throw 'rollback broke'"));
+        // The engine puts the value back before the script runs, so this script leaves the PC changed: the saved state decides.
+        var (engine, journal) = Setup(Manifest(verifyValue: "something-else"),
+            Script(rollback: $"New-Item -Path '{KeyPath}' -Force | Out-Null; Set-ItemProperty -Path '{KeyPath}' -Name 'Flag' -Value 'left behind'; throw 'rollback broke'"));
 
         var run = engine.Run("test.flag.set", On, new RunRequest());
 

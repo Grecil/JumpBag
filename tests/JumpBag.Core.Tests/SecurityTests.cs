@@ -59,7 +59,7 @@ public sealed class SecurityTests : IDisposable
         var undo = engine.Undo(run.Id, new RunRequest(Approved: true));
 
         Assert.NotEqual(Outcomes.Undone, undo.Outcome);
-        Assert.Contains(undo.Steps, s => s.Detail.Contains("doesn't write", StringComparison.Ordinal));
+        Assert.Contains(undo.Steps, s => s.Detail.Contains("doesn't capture", StringComparison.Ordinal));
         using var other = Registry.CurrentUser.OpenSubKey(keySubpath + "-other");
         Assert.Null(other);
     }

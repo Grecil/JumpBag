@@ -1,6 +1,6 @@
 # Windows Update restart settings, stored where Settings > Windows Update keeps them
-# (HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings). Captures save the values by name; restore writes
-# them back, or removes the ones that didn't exist.
+# (HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings). The manifests save these values (registry_value), and
+# the engine puts them back on undo.
 
 $ActiveHoursNames = @('ActiveHoursStart', 'ActiveHoursEnd', 'SmartActiveHoursState')
 $PauseNames = @('PauseUpdatesStartTime', 'PauseUpdatesExpiryTime', 'PauseFeatureUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesStartTime', 'PauseQualityUpdatesEndTime')
@@ -15,22 +15,6 @@ function Get-UxValues {
         $values[$name] = if ($null -ne $item) { $item.$name } else { $null }
     }
     return $values
-}
-
-function Restore-UxValues {
-    param([string[]] $Names, $Captured)
-    foreach ($name in $Names) {
-        $value = $Captured.$name
-        if ($null -eq $value) {
-            Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -ErrorAction SilentlyContinue
-        }
-        elseif ("$value" -match '^[0-9]+$') {
-            Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -Type DWord -Value ([int]::Parse("$value", [Globalization.CultureInfo]::InvariantCulture))
-        }
-        else {
-            Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name $name -Type String -Value "$value"
-        }
-    }
 }
 
 # Active hours: Windows doesn't restart for updates between start and end (up to 18 hours, may wrap past midnight).
@@ -49,8 +33,6 @@ function CanSetActiveHours {
     return $true
 }
 
-function GetActiveHours { return Get-UxValues -Names $ActiveHoursNames }
-
 function SetActiveHours {
     param([int] $Start, [int] $End)
     Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -Name 'ActiveHoursStart' -Type DWord -Value $Start
@@ -66,11 +48,6 @@ function TestActiveHours {
     return $true
 }
 
-function RestoreActiveHours {
-    param($Captured)
-    Restore-UxValues -Names $ActiveHoursNames -Captured $Captured
-}
-
 # Pausing: the same values Settings writes for "Pause updates" (UTC times).
 
 function Format-UtcTime {
@@ -83,8 +60,6 @@ function CanPause {
     if ($Weeks -lt 1 -or $Weeks -gt $MaxPauseWeeks) { throw "Windows pauses updates for 1 to $MaxPauseWeeks weeks." }
     return $true
 }
-
-function GetPause { return Get-UxValues -Names $PauseNames }
 
 function PauseUpdates {
     param([int] $Weeks)
@@ -109,9 +84,4 @@ function TestPaused {
     # Reject dates far in the future too, such as a Thai Buddhist year (2569) saved as if it were Gregorian.
     if (-not $valid -or $parsed -le $nowUtc -or $parsed -gt $nowUtc.AddYears(1)) { throw "Updates aren't paused (expiry '$until')." }
     return $true
-}
-
-function RestorePause {
-    param($Captured)
-    Restore-UxValues -Names $PauseNames -Captured $Captured
 }

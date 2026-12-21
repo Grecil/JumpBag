@@ -401,10 +401,10 @@ public static partial class PackValidator
             if (action.Capture.Count == 0)
                 issues.Add(Error("action.capture", file, "Reversible actions must capture state before apply (capture)."));
 
-            if (action.Rollback is null)
-                issues.Add(Error("action.rollback", file, "Reversible actions need a rollback, or irreversible: true with a reason."));
-            else
+            if (action.Rollback is not null)
                 ValidateScriptRef(action.Rollback, "rollback", actionsDir, file, issues);
+            else if (!action.RestoredByEngine)
+                issues.Add(Error("action.rollback", file, "Reversible actions need a rollback, or irreversible: true with a reason."));
         }
     }
 
