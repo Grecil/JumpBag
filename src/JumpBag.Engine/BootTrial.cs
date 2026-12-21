@@ -250,8 +250,10 @@ public static partial class BootTrial
 
         var current = CurrentEntry();
         // A kept settle that stopped part-way (a crash after it changed the original entry) already did the change:
-        // finish keeping it. Every step of keeping is safe to repeat.
-        var originalHasIt = state.Settings.All(s => string.Equals(ReadSetting(state.Original, s.Key), s.Value, StringComparison.OrdinalIgnoreCase));
+        // finish keeping it. Every step of keeping is safe to repeat. The original counts only when the trial changes
+        // something there: when it already had the trial's values before, they're no sign of a kept settle.
+        var originalHasIt = state.Settings.Any(s => !string.Equals(state.Previous.GetValueOrDefault(s.Key), s.Value, StringComparison.OrdinalIgnoreCase))
+            && state.Settings.All(s => string.Equals(ReadSetting(state.Original, s.Key), s.Value, StringComparison.OrdinalIgnoreCase));
         if (!current.Equals(state.Trial, StringComparison.OrdinalIgnoreCase) && !originalHasIt)
         {
             var dropped = $"Windows didn't start from the trial entry ({state.Description}), so the change was dropped: the original entry is as it was.";

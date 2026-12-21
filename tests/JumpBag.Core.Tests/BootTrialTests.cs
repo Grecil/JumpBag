@@ -374,6 +374,22 @@ public sealed class BootTrialTests : IDisposable
     }
 
     [Fact]
+    public void ATrialThatChangedNothingIsDroppedWhenWindowsStartsFromTheOriginal()
+    {
+        // The original already had the trial's value before the trial was armed: that's no sign of a kept settle.
+        store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"] = "Off";
+        var entry = SaveTheChangeAroundArm();
+        store.Restart();
+        store.Restart(); // back into Windows: the trial didn't get as far as the settle task
+
+        var result = BootTrial.Settle(journal);
+
+        Assert.Contains("dropped", result, StringComparison.Ordinal);
+        Assert.Equal(Outcomes.RolledBack, new Journal(journal).Load(entry.Id)!.Outcome);
+        Assert.Null(BootTrial.Pending(journal));
+    }
+
+    [Fact]
     public void SettleChangesNoJournalEntryWhenNoneWasRunningAtArmed()
     {
         var state = Arm();
