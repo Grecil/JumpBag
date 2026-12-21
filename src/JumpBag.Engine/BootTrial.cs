@@ -249,7 +249,10 @@ public static partial class BootTrial
         }
 
         var current = CurrentEntry();
-        if (!current.Equals(state.Trial, StringComparison.OrdinalIgnoreCase))
+        // A kept settle that stopped part-way (a crash after it changed the original entry) already did the change:
+        // finish keeping it. Every step of keeping is safe to repeat.
+        var originalHasIt = state.Settings.All(s => string.Equals(ReadSetting(state.Original, s.Key), s.Value, StringComparison.OrdinalIgnoreCase));
+        if (!current.Equals(state.Trial, StringComparison.OrdinalIgnoreCase) && !originalHasIt)
         {
             var dropped = $"Windows didn't start from the trial entry ({state.Description}), so the change was dropped: the original entry is as it was.";
             TryBcdedit("/delete", state.Trial, "/f");

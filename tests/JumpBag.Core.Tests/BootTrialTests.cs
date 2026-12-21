@@ -355,6 +355,25 @@ public sealed class BootTrialTests : IDisposable
     }
 
     [Fact]
+    public void ACrashWhileKeepingIsKeptAtTheNextStart()
+    {
+        // The kept settle put the setting on the original entry, then the PC lost power before it wrote the record.
+        var entry = SaveTheChangeAroundArm();
+        store.Restart();
+        store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"] = "Off";
+        store.Restart();
+        Assert.Equal(FakeBootStore.Windows, BootTrial.CurrentEntry());
+
+        var result = BootTrial.Settle(journal);
+
+        Assert.Contains("kept", result, StringComparison.Ordinal);
+        var saved = new Journal(journal).Load(entry.Id)!;
+        Assert.Equal(Outcomes.Committed, saved.Outcome);
+        Assert.Contains(saved.Steps, s => s.Phase == "boot-trial" && s.Ok);
+        Assert.True(BootTrial.Pending(journal)!.Kept);
+    }
+
+    [Fact]
     public void SettleChangesNoJournalEntryWhenNoneWasRunningAtArmed()
     {
         var state = Arm();
