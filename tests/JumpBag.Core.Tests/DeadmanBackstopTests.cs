@@ -248,6 +248,18 @@ public sealed class DeadmanBackstopTests : IDisposable
         Assert.StartsWith("journal settle 20261125-1&2 --journal", xml.Descendants(ns + "Arguments").Single().Value, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SetsOneDayEndBoundaryAndDeletesWhenExpired()
+    {
+        var runAt = new DateTime(2026, 11, 25, 21, 30, 0);
+        var xml = XDocument.Parse(DeadmanBackstop.TaskXml("e1", runAt, @"C:\jumpbag.exe", @"C:\j", @"C:\p"));
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        Assert.Equal(["2026-11-26T21:30:00", "2026-11-26T21:30:00"], xml.Descendants(ns + "EndBoundary").Select(e => e.Value));
+        Assert.All(xml.Descendants(ns + "EndBoundary"), e => Assert.Contains(e.Parent!.Name.LocalName, new[] { "TimeTrigger", "BootTrigger" }));
+        Assert.Equal("PT0S", xml.Descendants(ns + "Settings").Single().Element(ns + "DeleteExpiredTaskAfter")?.Value);
+    }
+
     // Under the dotnet host (dotnet run), the task must give dotnet.exe the program before its own arguments.
     [Fact]
     public void UnderTheDotnetHostTheTaskNamesTheProgram()

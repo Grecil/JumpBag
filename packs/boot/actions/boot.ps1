@@ -20,6 +20,7 @@ function Assert-Armed {
 function NoTrialPending {
     $now = Get-BootSetting -Names @()
     if ($now.trialPending) { throw 'Another boot change is waiting for its trial restart: restart first (jumpbag boot status), or undo that change.' }
+    if ($now.trialCopyLeft) { throw 'The copy from the last kept boot change is still being cleaned up: restart once more before making another boot change.' }
     return $true
 }
 

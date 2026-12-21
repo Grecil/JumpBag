@@ -66,7 +66,16 @@ public static partial class BootTrial
     public static BootTrialState? Pending(string journalDirectory)
     {
         var path = StatePath(journalDirectory);
-        return File.Exists(path) ? JsonSerializer.Deserialize<BootTrialState>(File.ReadAllText(path), Json) : null;
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<BootTrialState>(File.ReadAllText(path), Json);
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException($"The boot trial record ({path}) is damaged and can't be read. Check the boot entries with 'bcdedit /enum', then remove {path}.");
+        }
     }
 
     /// <summary>The identifier of the entry Windows is running from ({current}), as a GUID.</summary>
@@ -164,14 +173,16 @@ public static partial class BootTrial
             Description = description,
         };
 
+        // The one-time boot goes last: once it's set, the next start boots the copy, and the record and the task that
+        // settle it must be there already (the power can fail between any two steps).
         try
         {
             Apply(trial, state.Settings);
-            Bcdedit("/bootsequence", trial);
             state.BitLockerSuspended = Hooks.SuspendBitLocker();
             Directory.CreateDirectory(journalDirectory);
-            File.WriteAllText(StatePath(journalDirectory), JsonSerializer.Serialize(state, Json));
+            AtomicFile.Write(StatePath(journalDirectory), JsonSerializer.Serialize(state, Json));
             Hooks.RegisterTask(journalDirectory);
+            Bcdedit("/bootsequence", trial);
         }
         catch
         {
@@ -180,6 +191,15 @@ public static partial class BootTrial
             TryBcdedit("/delete", trial);
             if (state.BitLockerSuspended)
                 Hooks.ResumeBitLocker();
+            try
+            {
+                Hooks.RemoveTask();
+            }
+            catch (Exception)
+            {
+                // Not registered, or it can't be deleted now: the task finds no record when it runs, and deletes itself.
+            }
+
             DeleteState(journalDirectory);
             throw;
         }
@@ -196,11 +216,29 @@ public static partial class BootTrial
             ? $"Windows started from the trial entry for {trial.Description}: within about 2 minutes of the start it's settled and kept ('jumpbag boot settle' does it now)."
             : string.Create(CultureInfo.InvariantCulture, $"{trial.Description} is waiting for its trial restart (armed {trial.Armed.LocalDateTime:yyyy-MM-dd HH:mm}{(trial.BitLockerSuspended ? ", BitLocker suspended for it" : "")}). Restart to try it; two minutes after Windows starts it's kept, and if Windows doesn't start, the next restart is the old entry, unchanged.");
 
-    /// <summary>After the trial restart: keeps the change if Windows came up from the copy, drops it otherwise. Null when nothing was pending.</summary>
-    public static string? Settle(string journalDirectory)
+    /// <summary>
+    /// After the trial restart: keeps the change if Windows came up from the copy, drops it otherwise, and says so in the
+    /// journal entry of the change that armed the trial. Null when nothing was pending (then the task goes too). Holds
+    /// the journal lock, so it never settles while a change runs; when the lock can't be had it throws and leaves the
+    /// trial for the next run.
+    /// </summary>
+    /// <param name="lockWait">How long to wait for the lock. 5 minutes by default: at boot, the dead-man's switch's own
+    /// settle can hold it while its check runs.</param>
+    public static string? Settle(string journalDirectory, TimeSpan? lockWait = null)
     {
-        if (Pending(journalDirectory) is not { } state)
+        if (!Directory.Exists(journalDirectory))
+        {
+            Hooks.RemoveTask();
             return null;
+        }
+
+        var journal = new Journal(journalDirectory);
+        using var lockHandle = journal.AcquireLock(lockWait ?? TimeSpan.FromMinutes(5));
+        if (Pending(journalDirectory) is not { } state)
+        {
+            Hooks.RemoveTask(); // nothing left to settle: a task left from an earlier trial
+            return null;
+        }
 
         // A copy left from a kept trial, which couldn't be deleted while Windows ran from it.
         if (state.Kept)
@@ -213,9 +251,18 @@ public static partial class BootTrial
         var current = CurrentEntry();
         if (!current.Equals(state.Trial, StringComparison.OrdinalIgnoreCase))
         {
+            var dropped = $"Windows didn't start from the trial entry ({state.Description}), so the change was dropped: the original entry is as it was.";
             TryBcdedit("/delete", state.Trial, "/f");
+            if (ArmedBy(journal, state) is { } entry)
+            {
+                entry.Record("boot-trial", "settle", false, dropped);
+                entry.Outcome = Outcomes.RolledBack;
+                entry.Error = dropped;
+                journal.Save(entry);
+            }
+
             Finish(journalDirectory);
-            return $"Windows didn't start from the trial entry ({state.Description}), so the change was dropped: the original entry is as it was.";
+            return dropped;
         }
 
         // Windows is running from the copy: the change worked. The original (still the default) gets it, and the copy
@@ -224,9 +271,32 @@ public static partial class BootTrial
         // (found on a real PC: the undo that followed couldn't check itself).
         Apply(state.Original, state.Settings);
         TryBcdedit("/displayorder", state.Trial, "/remove");
+        var kept = $"Windows started with the change ({state.Description}), so it's kept: the original boot entry has it now. The trial entry is out of the boot menu, and is deleted at the next start.";
+        if (ArmedBy(journal, state) is { } change)
+        {
+            // What the change left was read while the trial waited, so the kept settings differ from it: without this,
+            // undo would say something else changed them.
+            change.After = null;
+            change.Record("boot-trial", "settle", true, kept);
+            journal.Save(change);
+        }
+
         state.Kept = true;
-        File.WriteAllText(StatePath(journalDirectory), JsonSerializer.Serialize(state, Json));
-        return $"Windows started with the change ({state.Description}), so it's kept: the original boot entry has it now. The trial entry is out of the boot menu, and is deleted at the next start.";
+        AtomicFile.Write(StatePath(journalDirectory), JsonSerializer.Serialize(state, Json));
+        return kept;
+    }
+
+    /// <summary>
+    /// The committed change that was running when the trial was armed: the lock lets one change run at a time, so it's
+    /// the one. Null when there's none.
+    /// </summary>
+    private static JournalEntry? ArmedBy(Journal journal, BootTrialState state)
+    {
+        var now = DateTimeOffset.Now;
+        return journal.List(int.MaxValue).FirstOrDefault(e =>
+            e.Started <= state.Armed && (e.Finished ?? now) >= state.Armed
+            && e.Outcome == Outcomes.Committed && e.UndoOf is null && e.UndoneBy is null
+            && e.ActionId != Session.ExecRunner.ActionId && e.ActionId != Checkpoints.TimeMachine.RollbackActionId);
     }
 
     /// <summary>
@@ -284,8 +354,15 @@ public static partial class BootTrial
         Hooks.RemoveTask();
     }
 
+    /// <summary>Sets the settings. Every name is checked first, here too: the record Settle reads them from is a file.</summary>
     private static void Apply(string entry, IReadOnlyDictionary<string, string?> settings)
     {
+        foreach (var name in settings.Keys)
+        {
+            if (!SettingName().IsMatch(name))
+                throw new ArgumentException($"'{name}' isn't a boot setting name.");
+        }
+
         foreach (var (name, value) in settings)
         {
             if (value is null)
@@ -325,61 +402,27 @@ public static partial class BootTrial
 
     // ---- the settle task ------------------------------------------------------------------------------------
 
-    internal static string TaskXml(string exe, string journal, string? dll) => $"""
-        <?xml version="1.0" encoding="UTF-16"?>
-        <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-          <RegistrationInfo>
-            <Description>JumpBag boot trial: after the restart, keeps a boot change if Windows started with it, and drops it otherwise.</Description>
-          </RegistrationInfo>
-          <Triggers>
+    /// <summary>The settle task. It has no end date: whenever the restart comes, the trial must be settled.</summary>
+    internal static string TaskXml(string exe, string journal, string? dll) => ScheduledTasks.BuildSystemTaskXml(
+        "JumpBag boot trial: after the restart, keeps a boot change if Windows started with it, and drops it otherwise.",
+        """
             <BootTrigger>
               <Delay>PT2M</Delay>
               <Enabled>true</Enabled>
             </BootTrigger>
-          </Triggers>
-          <Principals>
-            <Principal id="Author">
-              <UserId>S-1-5-18</UserId>
-              <RunLevel>HighestAvailable</RunLevel>
-            </Principal>
-          </Principals>
-          <Settings>
-            <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-            <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-            <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-            <StartWhenAvailable>true</StartWhenAvailable>
-            <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
-            <Enabled>true</Enabled>
-          </Settings>
-          <Actions Context="Author">
-            <Exec>
-              <Command>{SecurityElement.Escape(exe)}</Command>
-              <Arguments>{(dll is null ? "" : $"\"{SecurityElement.Escape(dll)}\" ")}boot settle --journal "{SecurityElement.Escape(journal)}"</Arguments>
-            </Exec>
-          </Actions>
-        </Task>
-        """;
+        """,
+        exe,
+        $"{(dll is null ? "" : $"\"{SecurityElement.Escape(dll)}\" ")}boot settle --journal {ScheduledTasks.Quoted(journal)}");
 
     private static void RegisterSettleTask(string journal)
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("This program's path isn't known.");
-        var dll = ProcessRunner.HostedDll(exe);
-        var xml = Path.Combine(Path.GetTempPath(), $"jumpbag-boot-trial-{System.Guid.NewGuid():N}.xml");
-        try
-        {
-            File.WriteAllText(xml, TaskXml(exe, journal, dll), System.Text.Encoding.Unicode);
-            var result = ProcessRunner.RunSystem("schtasks.exe", ["/Create", "/TN", TaskName, "/XML", xml, "/F"], TimeSpan.FromSeconds(30));
-            if (result is not { ExitCode: 0 })
-                throw new InvalidOperationException($"The task that settles the trial after the restart couldn't be registered, so nothing was changed: {(result?.Output + result?.Error)?.Trim()}");
-        }
-        finally
-        {
-            File.Delete(xml);
-        }
+        var (ok, error) = ScheduledTasks.Register(TaskName, TaskXml(exe, journal, ProcessRunner.HostedDll(exe)), ScheduledTasks.ServiceAccount);
+        if (!ok)
+            throw new InvalidOperationException($"The task that settles the trial after the restart couldn't be registered, so nothing was changed: {error}");
     }
 
-    private static void RemoveSettleTask() =>
-        ProcessRunner.RunSystem("schtasks.exe", ["/Delete", "/TN", TaskName, "/F"], TimeSpan.FromSeconds(30));
+    private static void RemoveSettleTask() => ScheduledTasks.Delete(TaskName);
 
     // ---- bcdedit --------------------------------------------------------------------------------------------
 
@@ -448,6 +491,8 @@ public sealed class GetBootSettingCommand : PSCmdlet
             ["values"] = values,
             // A kept trial waits only for its copy to be deleted: no trial is waiting for a restart.
             ["trialPending"] = pending is { Kept: false },
+            // Its copy is deleted at the next start: until then, a new trial would copy that copy.
+            ["trialCopyLeft"] = pending is { Kept: true },
             ["trialSettings"] = pending is { Kept: false } ? new Hashtable(pending.Settings) : null,
         });
     }

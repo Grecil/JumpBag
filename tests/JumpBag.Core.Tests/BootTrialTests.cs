@@ -258,6 +258,174 @@ public sealed class BootTrialTests : IDisposable
         Assert.StartsWith("boot settle --journal", xml.Descendants(ns + "Arguments").Single().Value, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SettleTaskHasNoEndBoundaryAndQuotesTrailingBackslash()
+    {
+        var xml = XDocument.Parse(BootTrial.TaskXml(@"C:\JumpBag\jumpbag.exe", @"D:\j\", null));
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        Assert.Empty(xml.Descendants(ns + "EndBoundary"));
+        Assert.Empty(xml.Descendants(ns + "DeleteExpiredTaskAfter"));
+        Assert.Equal("boot settle --journal \"D:\\j\\\\\"", xml.Descendants(ns + "Arguments").Single().Value);
+    }
+
+    [Fact]
+    public void ArmWritesStateAndRegistersTaskBeforeSettingBootSequence()
+    {
+        var order = new List<string>();
+        BootTrial.Hooks.RegisterTask = _ =>
+        {
+            order.Add($"state={File.Exists(BootTrial.StatePath(journal))}");
+            order.Add("task");
+            tasks++;
+        };
+        BootTrial.Hooks.Bcdedit = arguments =>
+        {
+            if (arguments[0] == "/bootsequence")
+                order.Add("bootsequence");
+            return store.Run(arguments);
+        };
+
+        Arm();
+
+        Assert.Equal(["state=True", "task", "bootsequence"], order);
+    }
+
+    [Fact]
+    public void ArmRemovesTaskIfBootSequenceFails()
+    {
+        store.FailOn = "/bootsequence";
+
+        Assert.Throws<InvalidOperationException>(Arm);
+
+        Assert.Equal(0, tasks);
+        Assert.False(File.Exists(BootTrial.StatePath(journal)));
+        Assert.False(bitLockerSuspended);
+    }
+
+    /// <summary>The change whose apply armed the trial: it started before and finished after the trial was armed.</summary>
+    private JournalEntry SaveTheChangeAroundArm()
+    {
+        var entries = new Journal(journal);
+        var entry = new JournalEntry
+        {
+            Id = "20261221-boot",
+            Started = DateTimeOffset.Now.AddSeconds(-1),
+            ActionId = "boot.hypervisor.set",
+            After = [null],
+        };
+        Arm();
+        entry.Finished = DateTimeOffset.Now.AddSeconds(1);
+        entry.Outcome = Outcomes.Committed;
+        entries.Save(entry);
+        return entry;
+    }
+
+    [Fact]
+    public void SettleRecordsDroppedTrialInItsJournalEntry()
+    {
+        var entry = SaveTheChangeAroundArm();
+        var other = new JournalEntry { Id = "20261221-later", Started = DateTimeOffset.Now.AddMinutes(1), Finished = DateTimeOffset.Now.AddMinutes(2), ActionId = "boot.testsigning.set", Outcome = Outcomes.Committed };
+        new Journal(journal).Save(other);
+        store.Restart();
+        store.Restart(); // back into Windows: the trial didn't get as far as the settle task
+
+        var result = BootTrial.Settle(journal);
+
+        var saved = new Journal(journal).Load(entry.Id)!;
+        Assert.Equal(Outcomes.RolledBack, saved.Outcome);
+        Assert.Equal(result, saved.Error);
+        Assert.Contains(saved.Steps, s => s.Phase == "boot-trial" && !s.Ok);
+        Assert.Equal(Outcomes.Committed, new Journal(journal).Load(other.Id)!.Outcome);
+    }
+
+    [Fact]
+    public void SettleForgetsTheAfterStateOfAKeptTrial()
+    {
+        // After was read while the trial waited: the kept settings differ from it, and undo mustn't call that someone else's change.
+        var entry = SaveTheChangeAroundArm();
+        store.Restart();
+
+        BootTrial.Settle(journal);
+
+        var saved = new Journal(journal).Load(entry.Id)!;
+        Assert.Null(saved.After);
+        Assert.Equal(Outcomes.Committed, saved.Outcome);
+        Assert.Contains(saved.Steps, s => s.Phase == "boot-trial" && s.Ok);
+    }
+
+    [Fact]
+    public void SettleChangesNoJournalEntryWhenNoneWasRunningAtArmed()
+    {
+        var state = Arm();
+        var before = new JournalEntry { Id = "20261221-before", Started = state.Armed.AddHours(-2), Finished = state.Armed.AddHours(-1), ActionId = "boot.hypervisor.set", Outcome = Outcomes.Committed };
+        new Journal(journal).Save(before);
+        store.Restart();
+        store.Restart();
+
+        BootTrial.Settle(journal);
+
+        var saved = new Journal(journal).Load(before.Id)!;
+        Assert.Equal(Outcomes.Committed, saved.Outcome);
+        Assert.Empty(saved.Steps);
+    }
+
+    [Fact]
+    public void SettleLeavesTheTrialAloneWhileTheJournalIsLocked()
+    {
+        Arm();
+        store.Restart();
+        using (new Journal(journal).AcquireLock())
+            Assert.Throws<EngineException>(() => BootTrial.Settle(journal, TimeSpan.Zero));
+
+        Assert.False(BootTrial.Pending(journal)!.Kept);
+        Assert.Equal("Auto", store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"]);
+        Assert.Equal(1, tasks);
+    }
+
+    [Fact]
+    public void SettleRemovesOrphanTaskWhenNoTrialIsPending()
+    {
+        Directory.CreateDirectory(journal);
+        tasks = 1;
+
+        Assert.Null(BootTrial.Settle(journal));
+
+        Assert.Equal(0, tasks);
+    }
+
+    [Fact]
+    public void PendingThrowsHelpfulMessageWhenStateFileIsCorrupt()
+    {
+        Directory.CreateDirectory(journal);
+        File.WriteAllText(BootTrial.StatePath(journal), "{ not json");
+
+        var error = Assert.Throws<InvalidOperationException>(() => BootTrial.Pending(journal));
+
+        Assert.Contains("BOOT-TRIAL.json", error.Message, StringComparison.Ordinal);
+        Assert.Contains("bcdedit /enum", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SettleValidatesSettingNamesBeforeApplying()
+    {
+        var state = Arm();
+        state.Settings = new Dictionary<string, string?> { ["hypervisorlaunchtype /f"] = "Off" };
+        File.WriteAllText(BootTrial.StatePath(journal), System.Text.Json.JsonSerializer.Serialize(state, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+        store.Restart();
+        var sets = 0;
+        BootTrial.Hooks.Bcdedit = arguments =>
+        {
+            if (arguments[0] == "/set")
+                sets++;
+            return store.Run(arguments);
+        };
+
+        Assert.Throws<ArgumentException>(() => BootTrial.Settle(journal));
+
+        Assert.Equal(0, sets);
+    }
+
     /// <summary>A boot store that answers the bcdedit commands the trial uses, as Windows prints them with /v.</summary>
     private sealed class FakeBootStore
     {

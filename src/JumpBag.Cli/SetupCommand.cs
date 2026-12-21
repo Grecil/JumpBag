@@ -107,7 +107,11 @@ internal static class SetupCommand
             }
 
             if (everything)
+            {
+                RemoveSystemTasks(stdout);
                 stdout.WriteLine($"The program (versions and current) and your journal and checkpoints are still in {UserRoot}: delete versions and current to remove the program too.");
+            }
+
             return failed ? 1 : 0;
         }
 
@@ -686,6 +690,44 @@ internal static class SetupCommand
 
         stdout.WriteLine("The JumpBag watcher service is running. jumpbag findings (or get_watcher_findings) shows what it notices.");
         return true;
+    }
+
+    /// <summary>
+    /// JumpBag's SYSTEM tasks: the boot trial's (kept while a boot change still waits to be settled) and any dead-man's
+    /// switch backstop left behind. Deleting them needs administrator rights; without, this only says they're there.
+    /// </summary>
+    private static void RemoveSystemTasks(TextWriter stdout)
+    {
+        static bool Ours(string path)
+        {
+            var leaf = path[(path.LastIndexOf('\\') + 1)..];
+            return path.Equals(BootTrial.TaskName, StringComparison.OrdinalIgnoreCase) || leaf.StartsWith("deadman-", StringComparison.OrdinalIgnoreCase);
+        }
+
+        var tasks = ScheduledTasks.List(DeadmanBackstop.Folder)?.Where(Ours).ToList() ?? [];
+        if (!Elevation.IsElevated())
+        {
+            if (tasks.Count > 0)
+                stdout.WriteLine($"JumpBag's scheduled tasks ({string.Join(", ", tasks)}) are still there: remove them with 'jumpbag setup --remove' from an elevated terminal, or in Task Scheduler.");
+            return;
+        }
+
+        var waiting = true; // when it can't be told, the task stays
+        try
+        {
+            waiting = BootTrial.Pending(Journal.DefaultDirectory) is not null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            stdout.WriteLine(ex.Message);
+        }
+
+        if (!waiting)
+            ScheduledTasks.Delete(BootTrial.TaskName);
+        else
+            stdout.WriteLine($"{BootTrial.TaskName} was kept: a boot change still waits to be settled after a restart (jumpbag boot status).");
+        foreach (var task in tasks.Where(t => !t.Equals(BootTrial.TaskName, StringComparison.OrdinalIgnoreCase)))
+            ScheduledTasks.Delete(task);
     }
 
     private static bool RemoveService(TextWriter stdout, TextWriter stderr)

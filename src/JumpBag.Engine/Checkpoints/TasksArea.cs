@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using JumpBag.Core;
 using JumpBag.Core.Insight;
 
@@ -249,8 +250,6 @@ internal sealed partial class TasksArea : ICheckpointArea
         foreach (var change in changes)
         {
             var task = (TaskChange)change.Key!;
-            ProcessResult? result;
-            string did;
             if (task.Old is null && !WasNotThere(info, old, Elevation.IsElevated(), task.Path))
             {
                 log.Record(change, false, "the checkpoint can't tell whether this task was there, so it wasn't deleted");
@@ -259,38 +258,76 @@ internal sealed partial class TasksArea : ICheckpointArea
 
             if (task.Old is null)
             {
-                result = Schtasks(["/delete", "/tn", task.Path, "/f"]);
-                did = "deleted";
+                var (deleted, error) = ScheduledTasks.Delete(task.Path);
+                log.Record(change, deleted, deleted ? "deleted" : $"Task Scheduler couldn't delete it: {error}");
             }
             else if (task.New is null || (!IsWindows(task.Path) && !task.OnlyOnOff && task.New.Xml != task.Old.Xml))
             {
-                var xml = Path.Combine(Path.GetTempPath(), $"jumpbag-task-{Guid.NewGuid():N}.xml");
-                File.WriteAllText(xml, task.Old.Xml, Encoding.Unicode);
-                try
+                // Task Scheduler takes the saved definition as it is, with the account and logon type it names.
+                var (logonType, user) = Principal(task.Old.Xml);
+                var (registered, error) = ScheduledTasks.Register(task.Path, task.Old.Xml, logonType, user);
+                if (!registered)
                 {
-                    result = Schtasks(["/create", "/tn", task.Path, "/xml", xml, "/f"]);
-                }
-                finally
-                {
-                    File.Delete(xml);
+                    log.Record(change, false, $"Task Scheduler couldn't re-create it from the saved definition: {error}");
+                    continue;
                 }
 
-                did = "re-created from the saved definition";
-                if (result is { Succeeded: true } && !task.Old.Enabled)
-                    result = Schtasks(["/change", "/tn", task.Path, "/disable"]);
+                var result = task.Old.Enabled ? null : Schtasks(["/change", "/tn", task.Path, "/disable"]);
+                log.Record(change, result is null or { Succeeded: true }, result is null or { Succeeded: true }
+                    ? "re-created from the saved definition"
+                    : $"re-created from the saved definition, but schtasks couldn't turn it off: {Failure(result)}");
             }
             else
             {
-                result = Schtasks(["/change", "/tn", task.Path, task.Old.Enabled ? "/enable" : "/disable"]);
-                did = task.Old.Enabled ? "turned on" : "turned off";
+                var result = Schtasks(["/change", "/tn", task.Path, task.Old.Enabled ? "/enable" : "/disable"]);
+                log.Record(change, result is { Succeeded: true }, result is { Succeeded: true } ? (task.Old.Enabled ? "turned on" : "turned off") : $"schtasks failed: {Failure(result)}");
             }
-
-            log.Record(change, result is { Succeeded: true }, result is { Succeeded: true } ? did : $"schtasks failed: {(result is null ? "it couldn't be started" : (result.Error + " " + result.Output).Trim())}");
         }
     }
 
     private static ProcessResult? Schtasks(string[] arguments) =>
         ProcessRunner.Run(RegistryArea.System32("schtasks.exe"), arguments, TimeSpan.FromSeconds(60));
+
+    private static string Failure(ProcessResult? result) => result is null ? "it couldn't be started" : (result.Error + " " + result.Output).Trim();
+
+    /// <summary>
+    /// The logon type (TASK_LOGON_*) and account a saved task definition names, for registering it again. A task with no
+    /// principal runs as whoever registers it, signed in.
+    /// </summary>
+    internal static (int LogonType, string? User) Principal(string xml)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        XElement? principal;
+        try
+        {
+            principal = XDocument.Parse(xml).Descendants(ns + "Principal").FirstOrDefault();
+        }
+        catch (System.Xml.XmlException)
+        {
+            principal = null; // Task Scheduler refuses it, and says why
+        }
+
+        if (principal?.Element(ns + "GroupId")?.Value.Trim() is { Length: > 0 } group)
+            return (4, group);
+        var user = principal?.Element(ns + "UserId")?.Value.Trim() is { Length: > 0 } id ? id : null;
+        var logonType = principal?.Element(ns + "LogonType")?.Value.Trim() switch
+        {
+            "Password" => 1,
+            "S4U" => 2,
+            "InteractiveToken" => 3,
+            "Group" => 4,
+            "ServiceAccount" => 5,
+            "InteractiveTokenOrPassword" => 6,
+            // Windows writes no logon type for the service accounts.
+            _ => user is not null && ServiceAccounts.Contains(user) ? 5 : 3,
+        };
+        return (logonType, user);
+    }
+
+    private static readonly HashSet<string> ServiceAccounts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "S-1-5-18", "S-1-5-19", "S-1-5-20", "SYSTEM", @"NT AUTHORITY\SYSTEM", "LOCAL SERVICE", @"NT AUTHORITY\LOCAL SERVICE", "NETWORK SERVICE", @"NT AUTHORITY\NETWORK SERVICE",
+    };
 
     // ---- reading -------------------------------------------------------------------------------------------
 

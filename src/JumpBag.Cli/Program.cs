@@ -61,8 +61,19 @@ internal static class Cli
 
             case ["boot", "status", .. var rest]:
             {
-                var journal = rest is ["--journal", var folder] ? folder : JumpBag.Engine.Journal.DefaultDirectory;
-                if (JumpBag.Engine.BootTrial.Pending(journal) is not { } trial)
+                var journal = rest is ["--journal", var folder] ? Path.GetFullPath(folder) : JumpBag.Engine.Journal.DefaultDirectory;
+                JumpBag.Engine.BootTrialState? trial;
+                try
+                {
+                    trial = JumpBag.Engine.BootTrial.Pending(journal);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    stderr.WriteLine(ex.Message);
+                    return 1;
+                }
+
+                if (trial is null)
                 {
                     stdout.WriteLine("No boot change is waiting for a restart.");
                     return 0;
@@ -84,13 +95,23 @@ internal static class Cli
             case ["boot", "settle", .. var rest]:
             {
                 // Run by the trial's SYSTEM task two minutes after Windows starts, or by hand.
-                var journal = rest is ["--journal", var folder] ? folder : JumpBag.Engine.Journal.DefaultDirectory;
+                var journal = rest is ["--journal", var folder] ? Path.GetFullPath(folder) : JumpBag.Engine.Journal.DefaultDirectory;
+
+                // By hand, elevated: the same check as journal settle. The task's own run (as SYSTEM) isn't checked: the
+                // elevated run that armed the trial already was.
+                if (ActionCommands.Elevated && !System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem
+                    && ActionCommands.WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The journal", journal)]) is { } why)
+                {
+                    stderr.WriteLine(why);
+                    return 1;
+                }
+
                 try
                 {
                     stdout.WriteLine(JumpBag.Engine.BootTrial.Settle(journal) ?? "No boot change was waiting.");
                     return 0;
                 }
-                catch (InvalidOperationException ex)
+                catch (Exception ex) when (ex is InvalidOperationException or JumpBag.Engine.EngineException)
                 {
                     stderr.WriteLine(ex.Message);
                     return 1;

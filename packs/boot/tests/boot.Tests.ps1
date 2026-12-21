@@ -53,6 +53,11 @@ Describe 'One trial at a time' {
         Mock Confirm-SecureBootUEFI { $false }
         { CanSetTestSigning -State 'off' } | Should -Throw '*waiting for its trial restart*'
     }
+
+    It 'asks for one more restart while a kept trial''s copy is still there' {
+        Mock Get-BootSetting { @{ entry = '{o}'; values = @{}; trialPending = $false; trialCopyLeft = $true; trialSettings = $null } }
+        { NoTrialPending } | Should -Throw '*restart once more*'
+    }
 }
 
 Describe 'Test signing, tried once' {

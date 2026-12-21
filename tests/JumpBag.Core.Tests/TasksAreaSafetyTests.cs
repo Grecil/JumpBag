@@ -125,4 +125,20 @@ public sealed class TasksAreaSafetyTests
         Assert.Contains(notes, n => n.Contains("1 task(s) or task folder(s) couldn't be read", StringComparison.Ordinal));
         Assert.Contains(@"\Gone isn't there now", Assert.Single(notes, n => n.Contains("isn't there", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
+
+    /// <summary>Rollback re-creates a task with the account and logon type its saved definition names.</summary>
+    [Theory]
+    [InlineData("<UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType>", 5, "S-1-5-18")]
+    [InlineData("<UserId>S-1-5-18</UserId>", 5, "S-1-5-18")]
+    [InlineData("<UserId>PC\\me</UserId><LogonType>InteractiveToken</LogonType>", 3, "PC\\me")]
+    [InlineData("<UserId>PC\\me</UserId><LogonType>S4U</LogonType>", 2, "PC\\me")]
+    [InlineData("<GroupId>S-1-5-32-545</GroupId>", 4, "S-1-5-32-545")]
+    [InlineData(null, 3, null)]
+    public void RestoredTasksRunAsTheirSavedPrincipal(string? principal, int logonType, string? user)
+    {
+        var principals = principal is null ? "" : $"<Principals><Principal id=\"Author\">{principal}<RunLevel>LeastPrivilege</RunLevel></Principal></Principals>";
+        var xml = $"""<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">{principals}<Actions Context="Author"><Exec><Command>a.exe</Command></Exec></Actions></Task>""";
+
+        Assert.Equal((logonType, user), TasksArea.Principal(xml));
+    }
 }

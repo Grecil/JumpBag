@@ -35,9 +35,9 @@ internal static class RecipeCommands
             {
                 case "--since" when i + 1 < args.Length: since = args[++i]; break;
                 case "--title" when i + 1 < args.Length: title = args[++i]; break;
-                case "--packs" when i + 1 < args.Length: packs = args[++i]; break;
-                case "--journal" when i + 1 < args.Length: journalDir = args[++i]; break;
-                case "--checkpoints" when i + 1 < args.Length: checkpointsDir = args[++i]; break;
+                case "--packs" when i + 1 < args.Length: packs = Path.GetFullPath(args[++i]); break;
+                case "--journal" when i + 1 < args.Length: journalDir = Path.GetFullPath(args[++i]); break;
+                case "--checkpoints" when i + 1 < args.Length: checkpointsDir = Path.GetFullPath(args[++i]); break;
                 case "--yes": yes = true; break;
                 case "--keep-going": keepGoing = true; break;
                 case "--json": json = true; break;
