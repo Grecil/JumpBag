@@ -126,9 +126,8 @@ function RollBack {
         pnputil.exe /export-driver $inf $backup | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Exporting $inf for undo failed (exit code $LASTEXITCODE), so nothing was removed." }
     }
-    else {
-        Assert-TrustedBackup -Path $backup
-    }
+    # Undo refuses a backup that another account can change, so don't remove the driver either.
+    Assert-TrustedBackup -Path $backup
 
     # Removing the package from the device and the store makes Windows install the best remaining one.
     pnputil.exe /delete-driver $inf /uninstall /force | Out-Null

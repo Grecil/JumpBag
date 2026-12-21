@@ -82,6 +82,18 @@ Describe 'RollBack' {
         $caught | Should -Match 'another account'
         $script:calls | Should -BeNullOrEmpty
     }
+
+    It 'checks a new backup too and keeps the driver when another account can change it' {
+        $folder = Join-Path $TestDrive 'Dev\1.2.3'
+        Mock Assert-TrustedBackup { throw "The driver backup '$Path' can be changed by another account, so it isn't used: test" }
+
+        $caught = $null
+        try { RollBack -Device 'Dev' | Out-Null } catch { $caught = $_.Exception.Message }
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Contains($folder) | Should -BeTrue
+        $script:calls[0][0] | Should -Be '/export-driver'
+        @($script:calls | Where-Object { $_[0] -eq '/delete-driver' }).Count | Should -Be 0
+    }
 }
 
 Describe 'Restore' {
