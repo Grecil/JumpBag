@@ -179,16 +179,16 @@ public sealed class GroupUndoTests : IDisposable
         Assert.All(journal.Since(first.Started.AddSeconds(-1)).Where(e => e.UndoOf is null), e => Assert.NotNull(e.UndoneBy));
     }
 
-    [Fact]
-    public void UndoSinceReportsAlreadyUndoneItemsWhenEngineThrows()
+    /// <summary>Adds an action like test.flag.set that sets the value <paramref name="name"/>, at <paramref name="tier"/>.</summary>
+    private TransactionEngine AddAction(string id, string name, string tier = "auto-undo")
     {
-        var (engine, _) = Setup();
         var pack = Path.Combine(root, "packs", "test");
-        File.WriteAllText(Path.Combine(pack, "actions", "other.set.yaml"), $$"""
-            id: test.other.set
+        var file = id.Replace("test.", "", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(pack, "actions", $"{file}.yaml"), $$"""
+            id: {{id}}
             version: 1.0.0
             title: Set another test flag
-            tier: auto-undo
+            tier: {{tier}}
             elevation: none
             reboot: none
             touches: [registry]
@@ -198,45 +198,134 @@ public sealed class GroupUndoTests : IDisposable
                 type: string
                 required: true
             capture:
-              - registry_value: { path: '{{KeyPath}}', name: Other }
-            apply: other.ps1#Apply
+              - registry_value: { path: '{{KeyPath}}', name: {{name}} }
+            apply: {{file}}.ps1#Apply
             verify:
-              - registry_value_equals: { path: '{{KeyPath}}', name: Other, value: $value }
-            rollback: other.ps1#Rollback
+              - registry_value_equals: { path: '{{KeyPath}}', name: {{name}}, value: $value }
+            rollback: {{file}}.ps1#Rollback
             """);
-        File.WriteAllText(Path.Combine(pack, "actions", "other.ps1"), $$"""
+        File.WriteAllText(Path.Combine(pack, "actions", $"{file}.ps1"), $$"""
             function Apply {
                 param([string] $Value)
                 if (-not (Test-Path -Path '{{KeyPath}}')) { New-Item -Path '{{KeyPath}}' -Force | Out-Null }
-                Set-ItemProperty -Path '{{KeyPath}}' -Name 'Other' -Value $Value
+                Set-ItemProperty -Path '{{KeyPath}}' -Name '{{name}}' -Value $Value
             }
 
             function Rollback {
                 param([hashtable] $Captured)
-                if ($Captured.ValueExists) { Set-ItemProperty -Path '{{KeyPath}}' -Name 'Other' -Value $Captured.Value; return }
-                if (Test-Path -Path '{{KeyPath}}') { Remove-ItemProperty -Path '{{KeyPath}}' -Name 'Other' }
+                if ($Captured.ValueExists) { Set-ItemProperty -Path '{{KeyPath}}' -Name '{{name}}' -Value $Captured.Value; return }
+                if (Test-Path -Path '{{KeyPath}}') { Remove-ItemProperty -Path '{{KeyPath}}' -Name '{{name}}' }
             }
             """);
         var catalog = ActionCatalog.Load(Path.Combine(root, "packs"));
         Assert.Empty(catalog.Problems);
-        engine = new TransactionEngine(catalog, new Journal(Path.Combine(root, "journal")), TestEngineOptions.Safe());
+        return new TransactionEngine(catalog, new Journal(Path.Combine(root, "journal")), TestEngineOptions.Safe());
+    }
 
+    private ProcessResult UndoSince(string since, params string[] more)
+    {
+        var dll = JournalDurabilityTests.FindCliDll();
+        return ProcessRunner.Run("dotnet", [dll, "undo", "--since", since, .. more, "--packs", Path.Combine(root, "packs"), "--journal", Path.Combine(root, "journal")], TimeSpan.FromSeconds(30))!;
+    }
+
+    private void SetFlag(string value)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey($@"Software\JumpBagPlaceholder\GroupUndo\{keyName}");
+        key.SetValue("Flag", value, RegistryValueKind.String);
+    }
+
+    [Fact]
+    public void UndoSinceReportsAlreadyUndoneItemsWhenEngineThrows()
+    {
+        Setup();
+        var engine = AddAction("test.other.set", "Other");
         var first = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
         Thread.Sleep(20);
         var second = engine.Run("test.other.set", new Dictionary<string, string> { ["value"] = "two" }, new RunRequest());
         Assert.Equal(Outcomes.Committed, first.Outcome);
         Assert.Equal(Outcomes.Committed, second.Outcome);
 
-        using (var key = Registry.CurrentUser.CreateSubKey($@"Software\JumpBagPlaceholder\GroupUndo\{keyName}"))
-            key.SetValue("Flag", "external", RegistryValueKind.String);
-
-        var dll = JournalDurabilityTests.FindCliDll();
-        var run = ProcessRunner.Run("dotnet", [dll, "undo", "--since", first.Id, "--packs", Path.Combine(root, "packs"), "--journal", Path.Combine(root, "journal")], TimeSpan.FromSeconds(30))!;
+        // The first change's action is gone, so its undo throws after the second one is undone.
+        File.Delete(Path.Combine(root, "packs", "test", "actions", "flag.set.yaml"));
+        var run = UndoSince(first.Id);
 
         Assert.Equal(1, run.ExitCode);
         Assert.Contains($"undone  {second.Id}", run.Output, StringComparison.Ordinal);
         Assert.Contains($"FAILED  {first.Id}", run.Output, StringComparison.Ordinal);
         Assert.Contains("Stopped there. 1 undone", run.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>A sets the flag, something else changes it, then B (Confirm-tier) sets it again.</summary>
+    private (JournalEntry A, JournalEntry B, Journal Journal) AnOutsideChangeBetweenTwoChanges()
+    {
+        var (_, journal) = Setup();
+        var engine = AddAction("test.confirm.set", "Flag", tier: "confirm");
+        var a = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
+        SetFlag("five");
+        Thread.Sleep(20);
+        var b = engine.Run("test.confirm.set", new Dictionary<string, string> { ["value"] = "two" }, new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, a.Outcome);
+        Assert.Equal(Outcomes.Committed, b.Outcome);
+        return (a, b, journal);
+    }
+
+    [Fact]
+    public void UndoSinceShowsAnOutsideChangeFirstAndChangesNothingEvenWithAConfirmTierChange()
+    {
+        var (a, b, journal) = AnOutsideChangeBetweenTwoChanges();
+
+        var run = UndoSince(a.Id);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"Something else changed what {a.Id}", run.Output, StringComparison.Ordinal);
+        Assert.Contains("five", run.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain($"Something else changed what {b.Id}", run.Output, StringComparison.Ordinal); // B found what it left
+        Assert.EndsWith("Nothing was changed.", run.Output.TrimEnd(), StringComparison.Ordinal);
+        Assert.Equal("two", Flag());
+        Assert.All(journal.Since(a.Started.AddSeconds(-1)), e => Assert.Null(e.UndoneBy));
+    }
+
+    [Fact]
+    public void UndoSinceDoesntFlagAChainOfChangesToTheSameValue()
+    {
+        var (engine, journal) = Setup();
+        var a = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
+        Thread.Sleep(20);
+        var b = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "two" }, new RunRequest());
+
+        Assert.Empty(engine.GroupDifferences([b, a]));
+        var run = UndoSince(a.Id);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("All 2 change(s) undone.", run.Output, StringComparison.Ordinal);
+        Assert.Null(Flag());
+        Assert.All(journal.Since(a.Started.AddSeconds(-1)).Where(e => e.UndoOf is null), e => Assert.NotNull(e.UndoneBy));
+    }
+
+    [Fact]
+    public void GroupDifferencesFindsAnOutsideChangeBetweenTwoChangesToTheSameValue()
+    {
+        var (a, b, _) = AnOutsideChangeBetweenTwoChanges();
+        var engine = new TransactionEngine(ActionCatalog.Load(Path.Combine(root, "packs")), new Journal(Path.Combine(root, "journal")), TestEngineOptions.Safe());
+
+        var found = Assert.Single(engine.GroupDifferences([b, a]));
+
+        Assert.Equal(a.Id, found.Entry.Id);
+    }
+
+    [Fact]
+    public void UndoSinceWithYesSaysWhatEachUndoReplaced()
+    {
+        var (a, _, _) = AnOutsideChangeBetweenTwoChanges();
+
+        var run = UndoSince(a.Id, "--yes");
+
+        Assert.Equal(0, run.ExitCode);
+        var undoneA = run.Output.IndexOf($"undone  {a.Id}", StringComparison.Ordinal);
+        Assert.True(undoneA >= 0, run.Output);
+        Assert.Contains("replaced", run.Output[undoneA..], StringComparison.Ordinal);
+        Assert.Contains("five", run.Output[undoneA..], StringComparison.Ordinal);
+        Assert.Null(Flag());
     }
 
     [Fact]

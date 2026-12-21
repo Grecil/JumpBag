@@ -201,19 +201,31 @@ internal static class ActionCommands
 
         if (plan.ToUndo.Count == 0)
             return Fail(stdout, "Nothing in that range can be undone.");
-        if (!options.Yes && plan.ToUndo.Any(i => i.Entry.Tier == "confirm"))
-            return Fail(stdout, "Some of these are Confirm-tier changes: undoing them needs approval (--yes, after the person agreed). Nothing was changed.");
 
-        // Checked before undoing any of them, so the group doesn't stop halfway on the first one that needs admin rights.
+        // Checked before undoing any of them, so the group doesn't stop halfway on the first one that needs admin rights,
+        // and before the comparison, which can need them to read what such a change touched.
         if (!Elevated && plan.ToUndo.FirstOrDefault(i => catalog.Find(i.Entry.ActionId)?.Manifest.Elevation == "required") is { } admin)
             return Fail(stdout, $"{admin.Entry.Id} ({admin.Entry.ActionId}) was made with administrator rights, so undoing this group needs them too. {JumpBag.Core.Insight.Elevation.HowTo} Nothing was changed.");
 
+        // Compared before the Confirm-tier check, so the person sees what else changed before anyone passes --yes.
         var engine = Engine(catalog, journal, options, stdout);
+        if (!options.Yes && engine.GroupDifferences(plan.ToUndo.Select(i => i.Entry).ToList()) is { Count: > 0 } differences)
+        {
+            foreach (var (entry, details) in differences)
+                stdout.WriteLine($"Something else changed what {entry.Id} ({entry.ActionId}) touched after it ran: {details}.");
+            return Fail(stdout, $"Run 'jumpbag undo --since {since} --yes' to put back the saved states anyway (each undo's journal entry saves what it replaces). Nothing was changed.");
+        }
+
+        if (!options.Yes && plan.ToUndo.Any(i => i.Entry.Tier == "confirm"))
+            return Fail(stdout, "Some of these are Confirm-tier changes: undoing them needs approval (--yes, after the person agreed). Nothing was changed.");
+
+        var replaced = new Dictionary<string, List<string>>();
         var result = GroupUndo.Run(plan, item =>
         {
             try
             {
                 var undo = engine.Undo(item.Entry.Id, new RunRequest(options.Yes, RequestedBy, options.Reason ?? $"undo --since {since}"));
+                replaced[item.Entry.Id] = undo.Steps.Where(s => s.Phase == "replaced").Select(s => $"{s.Name}: {s.Detail}").ToList();
                 return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
             }
             catch (EngineException ex)
@@ -223,7 +235,11 @@ internal static class ActionCommands
         });
 
         foreach (var item in result.Undone)
+        {
             stdout.WriteLine($"undone  {GroupUndo.Line(item)}");
+            foreach (var line in replaced.GetValueOrDefault(item.Entry.Id) ?? [])
+                stdout.WriteLine($"        replaced {line}");
+        }
         if (result.FailedAt is { } failed)
         {
             stdout.WriteLine($"FAILED  {GroupUndo.Line(failed)}: {result.Failure}");

@@ -533,7 +533,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         using var runner = new StepRunner(action, parameters);
-        var changed = bindError is not null && guards.Count > 0 ? [] : CompareStates(original, runner);
+        var changed = bindError is not null && guards.Count > 0 ? [] : CompareStates(original, item => runner.Capture(item.Provider, item.Args));
         if (changed.Count > 0 && !request.Approved)
             throw new EngineException(DescribeExternalChanges(original.Id, changed));
 
@@ -590,6 +590,36 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return Finish(entry, Outcomes.RollbackFailed, "The earlier state could not be fully restored.");
     }
 
+    /// <summary>
+    /// What something else changed since each change of a group was made, read before any of it is undone, so that
+    /// undo --since can stop before it changes anything. The group is undone newest first: where a newer change in the
+    /// group touched the same thing, its undo puts back what it saved, so that is what the older change will find.
+    /// Changes whose action is no longer installed aren't compared: their undo says why it can't run.
+    /// </summary>
+    public IReadOnlyList<(JournalEntry Entry, string Differences)> GroupDifferences(IReadOnlyList<JournalEntry> newestFirst)
+    {
+        using var lockHandle = journal.AcquireLock();
+        var putBack = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        static string Key(CapturedState item) => $"{item.Provider} {item.Args?.ToJsonString()}";
+
+        var found = new List<(JournalEntry, string)>();
+        foreach (var original in newestFirst)
+        {
+            if (catalog.Find(original.ActionId) is { } action)
+            {
+                using var runner = new StepRunner(action, new Dictionary<string, object>()); // captures take no parameters
+                var changed = CompareStates(original, item => putBack.TryGetValue(Key(item), out var expected) ? expected : runner.Capture(item.Provider, item.Args));
+                if (changed.Count > 0)
+                    found.Add((original, DescribeDifferences(changed)));
+            }
+
+            foreach (var item in original.Captured)
+                putBack[Key(item)] = item.State;
+        }
+
+        return found;
+    }
+
     private sealed record ExternalChange(CapturedState Before, CapturedState After, JsonNode? Now, string? Error);
 
     /// <summary>Saves what each captured target looked like after the change succeeded, so undo can notice outside edits.</summary>
@@ -615,7 +645,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             entry.After = after;
     }
 
-    private static List<ExternalChange> CompareStates(JournalEntry original, StepRunner runner)
+    /// <summary>The captured targets whose state now (from <paramref name="now"/>) is neither the saved before nor the saved after.</summary>
+    private static List<ExternalChange> CompareStates(JournalEntry original, Func<CapturedState, JsonNode> now)
     {
         if (original.After is not { Count: > 0 } savedAfter)
             return [];
@@ -627,10 +658,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 continue;
 
             var before = original.Captured[i];
-            JsonNode? now;
+            JsonNode current;
             try
             {
-                now = runner.Capture(before.Provider, before.Args);
+                current = now(before);
             }
             catch (Exception ex)
             {
@@ -638,9 +669,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                 continue;
             }
 
-            if (!StepRunner.MatchesState(before.Provider, after.State, now)
-                && !StepRunner.MatchesState(before.Provider, before.State, now))
-                changed.Add(new ExternalChange(before, after, now, null));
+            if (!StepRunner.MatchesState(before.Provider, after.State, current)
+                && !StepRunner.MatchesState(before.Provider, before.State, current))
+                changed.Add(new ExternalChange(before, after, current, null));
         }
 
         return changed;
@@ -657,11 +688,14 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         ? $"before {change.Before.State.ToJsonString()}, after {change.After.State.ToJsonString()}, replaced {change.Now.ToJsonString()}"
         : $"before {change.Before.State.ToJsonString()}, after {change.After.State.ToJsonString()}, could not read current state ({change.Error})";
 
-    private static string DescribeExternalChanges(string originalId, IReadOnlyList<ExternalChange> changed)
-    {
-        var details = string.Join("; ", changed.Select(c => c.Now is not null
+    private static string DescribeDifferences(IReadOnlyList<ExternalChange> changed) =>
+        string.Join("; ", changed.Select(c => c.Now is not null
             ? $"{DescribeTarget(c.Before)} (before: {c.Before.State.ToJsonString()}, after: {c.After.State.ToJsonString()}, now: {c.Now.ToJsonString()})"
             : $"{DescribeTarget(c.Before)} (before: {c.Before.State.ToJsonString()}, after: {c.After.State.ToJsonString()}, could not read now: {c.Error})"));
+
+    private static string DescribeExternalChanges(string originalId, IReadOnlyList<ExternalChange> changed)
+    {
+        var details = DescribeDifferences(changed);
         return $"Something else changed what {originalId} touched after it ran: {details}. Run 'jumpbag undo {originalId} --yes' to restore the saved state anyway (what it replaces will be saved in the undo's journal entry). Nothing was changed.";
     }
 
