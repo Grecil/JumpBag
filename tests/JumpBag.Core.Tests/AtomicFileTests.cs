@@ -67,6 +67,18 @@ public sealed class AtomicFileTests : IDisposable
     }
 
     [Fact]
+    public void ASaveGoesThroughWhileAnotherHoldsTheOldTempName()
+    {
+        var path = Path.Combine(root, "state.json");
+        AtomicFile.Write(path, "old");
+
+        using (new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None)) // another process saving the same file
+            AtomicFile.Write(path, "new");
+
+        Assert.Equal("new", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void ReadSeesTheWholeFile()
     {
         var path = Path.Combine(root, "state.json");
