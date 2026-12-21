@@ -334,6 +334,7 @@ public sealed class UndoSafetyTests : IDisposable
         var undo = engine.Undo(first.Id, new RunRequest(Approved: true));
 
         Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.Null(Read("PersistFlag"));
         Assert.True(File.Exists(snapshot));
         var midRestore = JsonNode.Parse(File.ReadAllText(snapshot))!;
         var replaced = Assert.Single(midRestore["replaced"]!.AsArray())!;
