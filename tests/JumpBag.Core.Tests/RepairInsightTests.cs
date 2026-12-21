@@ -348,4 +348,19 @@ public class RepairStatusTests
 
         Assert.Equal("0x80070643", Assert.Single(kept).Code);
     }
+
+    [Fact]
+    public void FilterUpdateFailuresKeepsAnUntitledFailureAfterAnotherUntitledSuccess()
+    {
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (20, T0, null, null, "0x80070643"),
+            (19, T0.AddHours(1), "{OTHER}", null, ""),
+            (19, T0.AddHours(2), null, null, ""),
+        ]);
+
+        var failure = Assert.Single(kept);
+        Assert.Equal("an update", failure.Update);
+        Assert.Equal("0x80070643", failure.Code);
+    }
 }
