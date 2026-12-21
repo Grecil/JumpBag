@@ -115,6 +115,27 @@ public static class ScheduledTasks
         return ok ? paths : null;
     }
 
+    /// <summary>
+    /// True when the folder is there. An account without admin rights can see the folder even when it can't see the
+    /// SYSTEM tasks in it. False when it isn't there, or when Task Scheduler couldn't be read.
+    /// </summary>
+    public static bool FolderExists(string folderPath)
+    {
+        var exists = false;
+        Run(service =>
+        {
+            try
+            {
+                service.GetFolder(folderPath);
+                exists = true;
+            }
+            catch (Exception ex) when (Missing(ex))
+            {
+            }
+        });
+        return exists;
+    }
+
     private static (string Folder, string Leaf) Split(string taskPath)
     {
         var path = "\\" + taskPath.Trim('\\');

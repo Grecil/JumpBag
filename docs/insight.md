@@ -148,7 +148,7 @@ From a release, run `jumpbag setup`. From source, run `./skill/install.ps1`, whi
 
 **The tray icon** (`--tray`) and **the watcher service** (`--service`, elevated) are off unless you ask. Once they're on, later setups keep them. See [the watcher](watcher.md).
 
-**To uninstall,** run `jumpbag setup --remove`, elevated if the watcher service is installed. It removes JumpBag from every client and from PATH, and removes the tray icon and the service. Elevated, it also deletes JumpBag's SYSTEM tasks in Task Scheduler: the dead-man's switch tasks and the boot trial's task. It keeps the boot trial's task while a boot change still needs a restart, and tells you. Without admin rights, it names the tasks that are left. Then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag`. The rest of that folder is your journal and checkpoints.
+**To uninstall,** run `jumpbag setup --remove`, elevated if the watcher service is installed. It removes JumpBag from every client and from PATH, and removes the tray icon and the service. Elevated, it also deletes JumpBag's SYSTEM tasks in Task Scheduler: the dead-man's switch tasks and the boot trial's task. It keeps the boot trial's task while a boot change still needs a restart, and tells you. Without admin rights, it names the tasks that it can see. If it sees none but JumpBag's task folder is there, it tells you to run it again from an elevated terminal. Then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag`. The rest of that folder is your journal and checkpoints.
 
 ## Snapshot from the command line
 

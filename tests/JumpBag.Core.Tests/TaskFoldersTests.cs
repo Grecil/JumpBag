@@ -74,4 +74,11 @@ public sealed class TaskFoldersTests
         Assert.Equal(["a", "b"], tasks);
         Assert.Empty(problems);
     }
+
+    [Fact]
+    public void FolderExistsTellsAFolderThatIsThereFromOneThatIsnt()
+    {
+        Assert.True(JumpBag.Engine.ScheduledTasks.FolderExists(@"\Microsoft\Windows"));
+        Assert.False(JumpBag.Engine.ScheduledTasks.FolderExists($@"\JumpBag-no-such-folder-{Guid.NewGuid():N}"));
+    }
 }

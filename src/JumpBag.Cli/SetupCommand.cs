@@ -705,11 +705,14 @@ internal static class SetupCommand
             return path.Equals(BootTrial.TaskName, StringComparison.OrdinalIgnoreCase) || leaf.StartsWith("deadman-", StringComparison.OrdinalIgnoreCase);
         }
 
-        var tasks = ScheduledTasks.List(DeadmanBackstop.Folder)?.Where(Ours).ToList() ?? [];
+        var listed = ScheduledTasks.List(DeadmanBackstop.Folder);
+        var tasks = listed?.Where(Ours).ToList() ?? [];
         if (!Elevation.IsElevated())
         {
             if (tasks.Count > 0)
                 stdout.WriteLine($"JumpBag's scheduled tasks ({string.Join(", ", tasks)}) are still there: remove them with 'jumpbag setup --remove' from an elevated terminal, or in Task Scheduler.");
+            else if (listed is null || ScheduledTasks.FolderExists(DeadmanBackstop.Folder))
+                stdout.WriteLine("JumpBag's SYSTEM tasks can't be seen without admin rights: run 'jumpbag setup --remove' from an elevated terminal to delete any that are left.");
             return true;
         }
 
