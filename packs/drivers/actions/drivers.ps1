@@ -19,7 +19,7 @@ function Secure-BackupRoot {
     param([string] $Root)
     $moved = @(Protect-BackupRoot -Root $Root)
     if ($moved.Count -gt 0) {
-        throw "Another account could change the driver backups folder or the folder above it, so JumpBag moved it aside to $($moved -join ', '). Earlier driver backups are in there, and undo of an earlier driver change needs them. Nothing was changed."
+        throw "Another account could change the driver backups folder or the folder above it, so JumpBag moved it aside to $($moved -join ', '). The earlier driver backups are in that folder now, and undo of an earlier driver change needs them. No driver was changed."
     }
 }
 

@@ -117,6 +117,8 @@ Describe 'RollBack when securing the backup root moved folders aside' {
         try { RollBack -Device 'Dev' | Out-Null } catch { $caught = $_.Exception.Message }
         $caught | Should -Not -BeNullOrEmpty
         $caught.Contains("$TestDrive.not-ours-1234") | Should -BeTrue
+        $caught | Should -Match 'No driver was changed'
+        $caught | Should -Not -Match 'Nothing was changed'
         @($script:calls | Where-Object { $_[0] -eq '/delete-driver' }).Count | Should -Be 0
     }
 }
