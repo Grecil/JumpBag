@@ -100,14 +100,27 @@ public sealed class Journal(string directory)
         System.IO.Directory.CreateDirectory(Directory);
         var marker = MarkerOf(entry.Id);
         var open = IsOpen(entry);
+        var made = false;
         if (open && !File.Exists(marker))
         {
             System.IO.Directory.CreateDirectory(OpenDirectory);
-            using var stream = new FileStream(marker, FileMode.Create);
-            stream.Flush(flushToDisk: true);
+            using (var stream = new FileStream(marker, FileMode.Create))
+                stream.Flush(flushToDisk: true);
+            made = true;
         }
 
-        AtomicFile.Write(PathOf(entry.Id), JsonSerializer.Serialize(entry, Options)); // a crash never leaves half an entry
+        try
+        {
+            AtomicFile.Write(PathOf(entry.Id), JsonSerializer.Serialize(entry, Options)); // a crash never leaves half an entry
+        }
+        catch when (made)
+        {
+            // The entry never reached the disk (a full disk), so nothing can have changed under it yet.
+            // A marker from an earlier save stays: then the change may have happened.
+            File.Delete(marker);
+            throw;
+        }
+
         if (!open && File.Exists(marker))
             File.Delete(marker);
     }
@@ -314,6 +327,8 @@ public sealed class Journal(string directory)
     {
         if (entry.Damaged)
             return entry.Error!;
+        if (entry.Irreversible)
+            return $"Check it with 'jumpbag journal {entry.Id}'. It can't be undone, so keep the PC as it is with 'jumpbag journal resolve {entry.Id}'. A checkpoint from before it ('jumpbag checkpoint list') can then put back what that checkpoint covers.";
         var undo = entry switch
         {
             { UndoOf: { } original } => $"run 'jumpbag undo {original}' again to finish it",

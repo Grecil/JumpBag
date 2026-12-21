@@ -179,9 +179,13 @@ public sealed class GroupUndoTests : IDisposable
         Assert.All(journal.Since(first.Started.AddSeconds(-1)).Where(e => e.UndoOf is null), e => Assert.NotNull(e.UndoneBy));
     }
 
-    /// <summary>Adds an action like test.flag.set that sets the value <paramref name="name"/>, at <paramref name="tier"/>.</summary>
-    private TransactionEngine AddAction(string id, string name, string tier = "auto-undo")
+    /// <summary>
+    /// Adds an action like test.flag.set that sets the value <paramref name="name"/>, at <paramref name="tier"/>.
+    /// Its capture and verify name the key as <paramref name="spelledAs"/>, when given.
+    /// </summary>
+    private TransactionEngine AddAction(string id, string name, string tier = "auto-undo", string? spelledAs = null)
     {
+        var named = spelledAs ?? KeyPath;
         var pack = Path.Combine(root, "packs", "test");
         var file = id.Replace("test.", "", StringComparison.Ordinal);
         File.WriteAllText(Path.Combine(pack, "actions", $"{file}.yaml"), $$"""
@@ -198,10 +202,10 @@ public sealed class GroupUndoTests : IDisposable
                 type: string
                 required: true
             capture:
-              - registry_value: { path: '{{KeyPath}}', name: {{name}} }
+              - registry_value: { path: '{{named}}', name: {{name}} }
             apply: {{file}}.ps1#Apply
             verify:
-              - registry_value_equals: { path: '{{KeyPath}}', name: {{name}}, value: $value }
+              - registry_value_equals: { path: '{{named}}', name: {{name}}, value: $value }
             rollback: {{file}}.ps1#Rollback
             """);
         File.WriteAllText(Path.Combine(pack, "actions", $"{file}.ps1"), $$"""
@@ -300,6 +304,20 @@ public sealed class GroupUndoTests : IDisposable
         Assert.Contains("All 2 change(s) undone.", run.Output, StringComparison.Ordinal);
         Assert.Null(Flag());
         Assert.All(journal.Since(a.Started.AddSeconds(-1)).Where(e => e.UndoOf is null), e => Assert.NotNull(e.UndoneBy));
+    }
+
+    [Fact]
+    public void UndoSinceSeesOneValueUnderTwoSpellings()
+    {
+        Setup();
+        var engine = AddAction("test.flag-upper.set", "Flag", spelledAs: KeyPath.ToUpperInvariant());
+        var a = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
+        Thread.Sleep(20);
+        var b = engine.Run("test.flag-upper.set", new Dictionary<string, string> { ["value"] = "two" }, new RunRequest());
+        Assert.Equal(Outcomes.Committed, a.Outcome);
+        Assert.Equal(Outcomes.Committed, b.Outcome);
+
+        Assert.Empty(engine.GroupDifferences([b, a]));
     }
 
     [Fact]

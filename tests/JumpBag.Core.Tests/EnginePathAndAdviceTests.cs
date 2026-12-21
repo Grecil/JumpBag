@@ -59,6 +59,18 @@ public sealed class EnginePathAndAdviceTests : IDisposable
     }
 
     [Fact]
+    public void AnInterruptedIrreversibleChangeIsNotSentToUndo()
+    {
+        var entry = Entry("sfc-1", 1, Outcomes.Interrupted);
+        entry.Irreversible = true;
+
+        var advice = Journal.HowToSettle(entry);
+
+        Assert.DoesNotContain("jumpbag undo", advice, StringComparison.Ordinal); // undo refuses an irreversible change
+        Assert.Contains("jumpbag journal resolve sfc-1", advice, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnInterruptedRollbackSaysHowToFinishItOrGoBack()
     {
         var entry = Entry("roll-1", 1, Outcomes.Interrupted);

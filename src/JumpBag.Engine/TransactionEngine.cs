@@ -379,7 +379,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             var seconds = ((int)window.TotalSeconds).ToString(CultureInfo.InvariantCulture);
             entry.Record("deadman", deadman.Check, true,
                 asksPerson ? $"asking the person to keep the change; {seconds} s to answer" : $"waiting {seconds} s, then confirming");
-            journal.Save(entry);
+            SaveDuringWait(entry);
 
             // If this process dies while waiting, the backstop finishes the check (jumpbag journal settle).
             // Only automatic checks: a person's confirmation needs their session.
@@ -398,9 +398,9 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
 
             entry.Record("deadman", deadman.Check, result.Ok, result.Detail);
-            journal.Save(entry);
             if (!result.Ok)
             {
+                SaveDuringWait(entry); // the failed result is on disk before the revert starts
                 // A person answers at once; an automatic check fails only after the wait.
                 return Rollback(entry, action, runner, asksPerson
                     ? $"Dead-man's switch: the change wasn't kept ({result.Detail}), so it was reverted."
@@ -466,13 +466,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
 
             entry.Record("deadman", deadman.Check, result.Ok, $"{result.Detail} (finished by the backstop: jumpbag.exe stopped during the window)");
-            journal.Save(entry);
             if (result.Ok)
             {
                 CaptureAfter(entry, runner);
                 return Finish(entry, Outcomes.Committed, null);
             }
 
+            journal.Save(entry); // the failed result is on disk before the revert starts
             return Rollback(entry, action, runner, $"Dead-man's switch: {deadman.Check} failed when the backstop checked after jumpbag.exe stopped ({result.Detail}), so the change was reverted.");
         }
     }
@@ -599,8 +599,11 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     public IReadOnlyList<(JournalEntry Entry, string Differences)> GroupDifferences(IReadOnlyList<JournalEntry> newestFirst)
     {
         using var lockHandle = journal.AcquireLock();
-        var putBack = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-        static string Key(CapturedState item) => $"{item.Provider} {item.Args?.ToJsonString()}";
+        // One target under any spelling: registry paths by hive and key, and Windows names are case-insensitive.
+        var putBack = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+        static string Key(CapturedState item) => item.Provider == "registry_value"
+            ? $"registry_value {RegistryTarget(item.Args)}"
+            : $"{item.Provider} {item.Args?.ToJsonString()}";
 
         var found = new List<(JournalEntry, string)>();
         foreach (var original in newestFirst)
@@ -618,6 +621,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         return found;
+    }
+
+    /// <summary>The registry value a registry_value capture names, spelled one way: the normalized key, then the value's name.</summary>
+    internal static string RegistryTarget(JsonNode? args)
+    {
+        var path = args?["path"]?.ToString() ?? "";
+        return $"{RegistryPaths.Normalize(path) ?? path}\\{args?["name"]?.ToString() ?? ""}";
     }
 
     private sealed record ExternalChange(CapturedState Before, CapturedState After, JsonNode? Now, string? Error);
@@ -793,10 +803,23 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return allRestored;
     }
 
+    /// <summary>A save that may fail (a full disk) without stopping the dead-man check and its revert, which matter more.</summary>
+    private void SaveDuringWait(JournalEntry entry)
+    {
+        try
+        {
+            journal.Save(entry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            entry.Record("journal", "save", false, EngineException.Describe(ex));
+        }
+    }
+
     private JournalEntry Finish(JournalEntry entry, string outcome, string? error)
     {
         entry.Outcome = outcome;
-        entry.Error ??= error;
+        entry.Error = error;
         entry.Finished = DateTimeOffset.Now;
         journal.Save(entry);
         return entry;

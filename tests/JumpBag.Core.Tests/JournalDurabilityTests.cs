@@ -60,6 +60,18 @@ public sealed class JournalDurabilityTests : IDisposable
     }
 
     [Fact]
+    public void AnEntryThatCantBeWrittenLeavesNoMarker()
+    {
+        var journal = new Journal(JournalDir);
+        var entry = new JournalEntry { Id = "full-1", ActionId = "demo.flag.set", Outcome = Outcomes.Applying };
+        Directory.CreateDirectory(Path.Combine(JournalDir, entry.Id + ".json")); // a folder where the entry goes: the write fails, as on a full disk
+
+        Assert.ThrowsAny<IOException>(() => journal.Save(entry));
+
+        Assert.Empty(journal.MarkInterrupted());
+    }
+
+    [Fact]
     public void ResolveMovesDamagedFileAsideAndRemovesMarker()
     {
         var original = "{\"id\":\"bad-2\",\"broken"u8.ToArray();

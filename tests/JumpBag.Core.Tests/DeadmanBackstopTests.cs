@@ -107,6 +107,22 @@ public sealed class DeadmanBackstopTests : IDisposable
     }
 
     [Fact]
+    public void ASettledChangeKeepsNoStoppedText()
+    {
+        var (journal, catalog, id) = ChangeThenDieDuringTheWindow();
+        journal.MarkInterrupted(); // the next run finds it before the backstop settles it
+        var backstop = new TransactionEngine(catalog, journal, TestEngineOptions.Safe(new EngineOptions
+        {
+            DeadmanCheck = _ => new CheckResult(true, "gateway answers"),
+        }));
+
+        var settled = backstop.Settle(id)!;
+
+        Assert.Equal(Outcomes.Committed, settled.Outcome);
+        Assert.Null(settled.Error);
+    }
+
+    [Fact]
     public void LeavesAChangeAloneWhileItsProcessStillRuns()
     {
         var (journal, catalog, id) = ChangeThenDieDuringTheWindow();
@@ -145,7 +161,8 @@ public sealed class DeadmanBackstopTests : IDisposable
         var passed = journal.Load(id)!;
         passed.Outcome = Outcomes.Applying;
         passed.UndoneBy = null;
-        passed.Steps.Add(new StepRecord(DateTimeOffset.Now, "deadman", "gateway_reachable", true, "recovered"));
+        var last = passed.Steps.FindLastIndex(s => s.Phase == "deadman");
+        passed.Steps[last] = passed.Steps[last] with { Ok = true, Detail = "recovered" };
         Assert.False(TransactionEngine.DeadmanPending(passed));
     }
 
