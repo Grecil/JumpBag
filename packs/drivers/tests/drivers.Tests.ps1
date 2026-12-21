@@ -96,6 +96,31 @@ Describe 'RollBack' {
     }
 }
 
+Describe 'RollBack when securing the backup root moved folders aside' {
+    BeforeAll {
+        # The real Secure-BackupRoot runs. Only WatchFolder.Secure, behind Protect-BackupRoot, is replaced.
+        function Get-BackupRoot { return $TestDrive }
+        function Protect-BackupRoot { param([string] $Root) return @("$Root.not-ours-1234") }
+        function Get-DeviceDrivers { return , @([pscustomobject] @{ DriverName = 'oem1.inf' }) }
+        function Get-Packages { return @([pscustomobject] @{ Inf = 'oem1.inf'; Version = '1.2.3' }) }
+        function Assert-TrustedBackup { param([string] $Path) }
+        function pnputil.exe { $script:calls += , $args; $global:LASTEXITCODE = 0 }
+    }
+
+    BeforeEach {
+        if ((Get-Command pnputil.exe).CommandType -ne 'Function') { throw 'The pnputil.exe stub is not in place.' }
+        $script:calls = @()
+    }
+
+    It 'stops before removing the driver and names where the old backups went' {
+        $caught = $null
+        try { RollBack -Device 'Dev' | Out-Null } catch { $caught = $_.Exception.Message }
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Contains("$TestDrive.not-ours-1234") | Should -BeTrue
+        @($script:calls | Where-Object { $_[0] -eq '/delete-driver' }).Count | Should -Be 0
+    }
+}
+
 Describe 'Restore' {
     BeforeAll {
         function Get-BackupRoot { return $TestDrive }

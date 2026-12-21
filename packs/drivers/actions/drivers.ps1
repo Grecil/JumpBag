@@ -8,10 +8,18 @@ function Get-BackupRoot {
     return Join-Path $env:ProgramData 'JumpBag\driver-backups'
 }
 
+# Returns the folders that WatchFolder.Secure moved aside because another account could change them.
+function Protect-BackupRoot {
+    param([string] $Root)
+    if (-not [JumpBag.Core.Insight.Elevation]::IsElevated()) { return @() }
+    return @([JumpBag.Core.Watcher.WatchFolder]::Secure($Root))
+}
+
 function Secure-BackupRoot {
     param([string] $Root)
-    if ([JumpBag.Core.Insight.Elevation]::IsElevated()) {
-        $null = [JumpBag.Core.Watcher.WatchFolder]::Secure($Root)
+    $moved = @(Protect-BackupRoot -Root $Root)
+    if ($moved.Count -gt 0) {
+        throw "Another account could change the driver backups folder or the folder above it, so JumpBag moved it aside to $($moved -join ', '). Earlier driver backups are in there, and undo of an earlier driver change needs them. Nothing was changed."
     }
 }
 
