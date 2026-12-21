@@ -314,6 +314,17 @@ public sealed class GroupUndoTests : IDisposable
     }
 
     [Fact]
+    public void UndoSinceKeepsOnlyInTheCommandItSuggests()
+    {
+        var (a, b, _) = AnOutsideChangeBetweenTwoChanges();
+
+        var run = UndoSince(a.Id, "--only", $"{a.Id},{b.Id}");
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"'jumpbag undo --since {a.Id} --only {a.Id},{b.Id} --yes'", run.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void UndoSinceWithYesSaysWhatEachUndoReplaced()
     {
         var (a, _, _) = AnOutsideChangeBetweenTwoChanges();

@@ -213,7 +213,8 @@ internal static class ActionCommands
         {
             foreach (var (entry, details) in differences)
                 stdout.WriteLine($"Something else changed what {entry.Id} ({entry.ActionId}) touched after it ran: {details}.");
-            return Fail(stdout, $"Run 'jumpbag undo --since {since} --yes' to put back the saved states anyway (each undo's journal entry saves what it replaces). Nothing was changed.");
+            var onlyArg = options.OnlyText is { } typed ? $" --only {(typed.Any(char.IsWhiteSpace) ? $"\"{typed}\"" : typed)}" : "";
+            return Fail(stdout, $"Run 'jumpbag undo --since {since}{onlyArg} --yes' to put back the saved states anyway (each undo's journal entry saves what it replaces). Nothing was changed.");
         }
 
         if (!options.Yes && plan.ToUndo.Any(i => i.Entry.Tier == "confirm"))
@@ -365,6 +366,9 @@ internal static class ActionCommands
         public bool List { get; private set; }
         public bool Ids { get; private set; }
         public HashSet<string>? Only { get; private set; }
+
+        /// <summary>--only as it was typed, for the command undo --since suggests.</summary>
+        public string? OnlyText { get; private set; }
         public string? Error { get; private set; }
 
         public string Target() => Positional.Count > 0 ? Positional[0] : throw new EngineException("Name the action or journal entry.");
@@ -399,7 +403,8 @@ internal static class ActionCommands
                         options.Ids = true;
                         break;
                     case "--only" when i + 1 < args.Length:
-                        options.Only = [.. args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+                        options.OnlyText = args[++i];
+                        options.Only = [.. options.OnlyText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
                         break;
                     case "--last" when i + 1 < args.Length && int.TryParse(args[i + 1], out var last):
                         options.Last = last;
