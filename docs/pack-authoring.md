@@ -228,6 +228,7 @@ A rollback runs the pack's `Rollback`, captures the state again, and compares it
 
 - A capture that fails right after the change isn't compared. After `storage.files.recycle`, for example, the item is gone.
 - Entries from 0.1.0-beta.3 and earlier have no saved state after the change. Undo puts them back without this check.
+- A boot change kept after its trial restart isn't compared. Undo puts the old setting back even if something changed it since.
 
 **Captures of many files.** A script capture can return `compare = 'by-path'` with an `items` list of objects that each have a `path`. Undo is then complete when every saved item that still exists is back as it was. Files that were deleted or created later don't make it fail. The restore function should skip saved paths that no longer exist. The permissions pack does this.
 

@@ -6,9 +6,10 @@
 
 - **Undo could throw away a change that something else made later.** An installer or a command could change a value after a JumpBag action did. Undo then wrote the old value back without a word. Now each action also saves the state right after its change. When the PC matches neither the state before nor the state after, undo stops, shows the difference, and changes nothing. That's true at every tier. `--yes` puts the old state back anyway, and the undo's journal entry keeps what it replaced. Changes made with an earlier version have no saved state after the change, and undo puts them back as before.
 - **`jumpbag undo --since` didn't say what it had undone when it failed halfway.** Now it lists the changes it undid, the one that failed, and the ones it didn't reach.
+- **`jumpbag undo --since` didn't compare first.** Now it compares the whole group before it undoes any of it, at every tier. If something else changed the state, it shows the differences and changes nothing. With `--yes`, it lists what each undo replaced.
 - **A driver rollback could use a backup that another account could change.** Now elevated driver actions close `%ProgramData%\JumpBag\driver-backups` to other accounts. A rollback and its undo refuse a backup that another account could change, and say why. A rollback checks the backup before it removes the driver.
 - **The dead-man's switch could run its check twice.** If `jumpbag.exe` stopped while it reverted a change after a failed check, the backstop task ran the check again. If the check passed by then, the change stayed. Now the engine saves the failed check before it reverts, and the task finishes the revert. The task waits up to 30 seconds for the journal. It ends a day after it was due, and Windows then deletes it.
-- **Commands that went through a session from a normal terminal stopped after an hour.** That includes `jumpbag run`, `undo` and `rollback`, so a long repair could be cut off. Now they can run for up to 24 hours.
+- **JumpBag's own commands (`jumpbag run`, `undo`, `rollback` ...) stopped after an hour when they went through a session.** A long repair could be cut off. Now they can run for up to 24 hours.
 
 ### Boot changes
 
@@ -31,8 +32,8 @@
 
 ### Sessions and setup
 
-- **JumpBag could start a program from the current folder.** Windows looks there first for a program such as `powershell`, `git` or `explorer`. A file with that name in the folder where JumpBag ran could start in its place, with JumpBag's rights. Now JumpBag turns that search off for itself (`NoDefaultCurrentDirectoryInExePath`). The programs it starts get the setting that you had.
-- **`jumpbag setup --remove` left JumpBag's scheduled tasks behind.** Now, elevated, it deletes the dead-man's switch tasks and the boot trial's task. It keeps the boot trial's task while a boot change still needs a restart, and says so. It names a task that it can't delete, and exits 1. Without admin rights, it names the tasks that are left.
+- **JumpBag could start a program from the current folder.** Windows looks there first for a program such as `powershell`, `git` or `explorer`. A file with that name in the folder where JumpBag ran could start in its place, with JumpBag's rights. Now JumpBag turns that search off for itself (`NoDefaultCurrentDirectoryInExePath`). The commands you run through `exec` and recipes get the setting that you had.
+- **`jumpbag setup --remove` left JumpBag's scheduled tasks behind.** Now, elevated, it deletes the dead-man's switch tasks and the boot trial's task. It keeps the boot trial's task while a boot change still needs a restart, and says so. It names a task that it can't delete, and exits 1. Without admin rights, it names the tasks that it can see. If it sees none but JumpBag's task folder is there, it tells you to run it again from an elevated terminal.
 
 ### Reports
 
