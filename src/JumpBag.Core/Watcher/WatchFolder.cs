@@ -21,7 +21,6 @@ public static class WatchFolder
     public static List<string> Secure(string folder, SecurityIdentifier? you = null)
     {
         SecurityIdentifier[] trusted = you is null ? [System, Administrators] : [System, Administrators, you];
-        var security = Security(trusted);
         var moved = new List<string>();
 
         // The one above first: after that, nobody else can put anything new in it.
@@ -38,10 +37,11 @@ public static class WatchFolder
             }
 
             var directory = new DirectoryInfo(path);
-            directory.Create(security); // made with its permissions, so there's no moment without them
+            // A new one each time: .NET writes nothing for a security object that it already wrote once.
+            directory.Create(Security(trusted)); // made with its permissions, so there's no moment without them
             if (Foreign())
                 throw new IOException($"Another account keeps putting its own folder at {path}, so the watcher can't use it.");
-            directory.SetAccessControl(security);
+            directory.SetAccessControl(Security(trusted));
         }
 
         return moved;

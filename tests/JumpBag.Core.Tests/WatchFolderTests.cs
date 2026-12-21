@@ -82,6 +82,22 @@ public sealed class WatchFolderTests : IDisposable
         AssertOnlyAdministratorsCanChange(findings);
     }
 
+    [Fact]
+    public void AnExistingFolderThatLetsUsersWriteIsSecuredToo()
+    {
+        Directory.CreateDirectory(folder);
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var directory = new DirectoryInfo(folder);
+        var open = directory.GetAccessControl();
+        open.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        directory.SetAccessControl(open);
+
+        Assert.Empty(WatchFolder.Secure(folder, You));
+
+        Assert.True(new DirectoryInfo(folder).GetAccessControl().AreAccessRulesProtected);
+        AssertOnlyAdministratorsCanChange(folder);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
