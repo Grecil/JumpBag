@@ -275,7 +275,77 @@ public class RepairStatusTests
         Assert.Contains(findings, f => f.Contains("couldn't repair", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.StartsWith("A restart is pending", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("wuauserv service is disabled", StringComparison.Ordinal));
-        Assert.Contains(findings, f => f.Contains("0x80073712", StringComparison.Ordinal) && f.Contains("component store", StringComparison.Ordinal));
+        Assert.Contains(findings, f => f.Contains("0x80073712", StringComparison.Ordinal) && f.Contains("component store", StringComparison.Ordinal)
+            && f.Contains("haven't installed since", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("7.5 GB", StringComparison.Ordinal));
+    }
+
+    private static readonly DateTimeOffset T0 = new(2026, 11, 20, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void FilterUpdateFailuresSkipsUpdatesThatSucceededLater()
+    {
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (20, T0, "{A}", "Update A", "0x80070002"),
+            (19, T0.AddHours(1), "{A}", "Update A", ""),
+            (20, T0, "{B}", "Update B", "0x80073712"),
+            (20, T0, null, "KB1", "0x80070070"),
+            (19, T0.AddHours(2), "", "KB1", ""),
+            (19, T0, "{C}", "Update C", ""),
+            (20, T0.AddHours(1), "{C}", "Update C", "0x80070002"),
+        ]);
+
+        Assert.Equal(["Update C", "Update B"], kept.Select(f => f.Update));
+        Assert.Equal(RepairCollector.UpdateErrorMeaning("0x80073712"), kept[1].Meaning);
+        Assert.Equal("0x80073712", kept[1].Code);
+    }
+
+    [Fact]
+    public void FilterUpdateFailuresSkipsStoreApps()
+    {
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (20, T0, "{S}", "9NBLGGH4NNS1-Microsoft.DesktopAppInstaller", "0x80073D02"),
+            (20, T0, "{D}", "Some driver", "0x80070643"),
+        ]);
+
+        Assert.Equal("Some driver", Assert.Single(kept).Update);
+    }
+
+    [Fact]
+    public void FilterUpdateFailuresTreatsTheNextMonthsCumulativeUpdateAsAFix()
+    {
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (20, T0, "{OCT}", "2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5044284)", "0x800F0922"),
+            (19, T0.AddDays(30), "{NOV}", "2026-11 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5046617)", ""),
+        ]);
+
+        Assert.Empty(kept);
+    }
+
+    [Fact]
+    public void FilterUpdateFailuresTreatsANewerDriverAsAFix()
+    {
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (20, T0, "{OLD}", "Intel - Display - 31.0.101.5186", "0x80070643"),
+            (19, T0.AddDays(3), "{NEW}", "Intel - Display - 31.0.101.5590", ""),
+        ]);
+
+        Assert.Empty(kept);
+    }
+
+    [Fact]
+    public void FilterUpdateFailuresKeepsAFailureAfterAnEarlierSuccess()
+    {
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (19, T0, "{NEW}", "Intel - Display - 31.0.101.5590", ""),
+            (20, T0.AddDays(3), "{OLD}", "Intel - Display - 31.0.101.5186", "0x80070643"),
+        ]);
+
+        Assert.Equal("0x80070643", Assert.Single(kept).Code);
     }
 }

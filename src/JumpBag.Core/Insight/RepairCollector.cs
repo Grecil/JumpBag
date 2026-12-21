@@ -156,23 +156,25 @@ public static partial class RepairCollector
         return reasons;
     }
 
+    /// <summary>
+    /// Windows Update writes installs (event 19) and failures (event 20) to the System log, not to its own Operational log.
+    /// </summary>
     private static List<UpdateFailure> UpdateFailures(int days, List<string> notes)
     {
-        var result = new List<UpdateFailure>();
+        var events = new List<(int, DateTimeOffset, string?, string, string)>();
         var ms = ((long)TimeSpan.FromDays(days).TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
         try
         {
-            using var reader = new EventLogReader(new EventLogQuery("Microsoft-Windows-WindowsUpdateClient/Operational", PathType.LogName,
-                $"*[System[EventID=20 and TimeCreated[timediff(@SystemTime) <= {ms}]]]"));
+            using var reader = new EventLogReader(new EventLogQuery("System", PathType.LogName,
+                $"*[System[Provider[@Name='Microsoft-Windows-WindowsUpdateClient'] and (EventID=19 or EventID=20) and TimeCreated[timediff(@SystemTime) <= {ms}]]]"));
             for (var record = reader.ReadEvent(); record is not null; record = reader.ReadEvent())
             {
                 using (record)
                 {
                     var data = XDocument.Parse(record.ToXml()).Descendants().Where(e => e.Name.LocalName == "Data")
                         .ToDictionary(e => (string?)e.Attribute("Name") ?? "", e => e.Value, StringComparer.OrdinalIgnoreCase);
-                    var code = data.GetValueOrDefault("errorCode") ?? "";
-                    result.Add(new UpdateFailure(record.TimeCreated is { } t ? new DateTimeOffset(t) : DateTimeOffset.MinValue,
-                        data.GetValueOrDefault("updateTitle") ?? "an update", code, UpdateErrorMeaning(code)));
+                    events.Add((record.Id, record.TimeCreated is { } t ? new DateTimeOffset(t) : DateTimeOffset.MinValue,
+                        data.GetValueOrDefault("updateGuid"), data.GetValueOrDefault("updateTitle") ?? "an update", data.GetValueOrDefault("errorCode") ?? ""));
                 }
             }
         }
@@ -181,8 +183,38 @@ public static partial class RepairCollector
             notes.Add("The Windows Update event log could not be read.");
         }
 
-        return result.OrderByDescending(f => f.Time).ToList();
+        return FilterUpdateFailures(events);
     }
+
+    /// <summary>
+    /// The failures (event 20) that still matter: not Store apps, which retry on their own, and not updates that
+    /// installed later (event 19). A later install counts when it has the same update ID, or the same title once
+    /// KB numbers, year-month and version numbers are taken out: next month's cumulative update or a newer driver
+    /// replaces the one that failed.
+    /// </summary>
+    internal static List<UpdateFailure> FilterUpdateFailures(IEnumerable<(int EventId, DateTimeOffset Time, string? Guid, string Title, string Code)> events)
+    {
+        var list = events.ToList();
+        var successes = list.Where(e => e.EventId == 19).Select(e => (e.Time, e.Guid, Family: UpdateFamily(e.Title))).ToList();
+        return list
+            .Where(e => e.EventId == 20 && !HealthCollector.IsStoreApp(e.Title))
+            .Where(f => !successes.Any(s => s.Time > f.Time
+                && (!string.IsNullOrWhiteSpace(f.Guid) && string.Equals(s.Guid, f.Guid, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(s.Family, UpdateFamily(f.Title), StringComparison.OrdinalIgnoreCase))))
+            .Select(f => new UpdateFailure(f.Time, f.Title, f.Code, UpdateErrorMeaning(f.Code)))
+            .OrderByDescending(f => f.Time)
+            .ToList();
+    }
+
+    /// <summary>An update's title without its KB number, year-month and version numbers; the whole title when nothing else is left.</summary>
+    private static string UpdateFamily(string title) =>
+        Spaces().Replace(VersionParts().Replace(title, ""), " ").Trim() is { Length: > 0 } family ? family : title.Trim();
+
+    [GeneratedRegex(@"KB\d+|\d{4}-\d{2}\b|(?<=\d)(?:\.\d+)+")]
+    private static partial Regex VersionParts();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     /// <summary>Common Windows Update error codes, and what fixes them.</summary>
     internal static string? UpdateErrorMeaning(string code) => code.Trim().ToUpperInvariant() switch
@@ -350,7 +382,7 @@ public static partial class RepairCollector
         foreach (var group in failures.GroupBy(f => f.Code).OrderByDescending(g => g.Count()))
         {
             var f = group.First();
-            findings.Add($"{group.Count()} update installation(s) failed with {f.Code} (last: {f.Update}, {f.Time:yyyy-MM-dd}){(f.Meaning is null ? "." : $": {f.Meaning}.")}");
+            findings.Add($"{group.Count()} update installation(s) failed with {f.Code} and haven't installed since (last: {f.Update}, {f.Time:yyyy-MM-dd}){(f.Meaning is null ? "." : $": {f.Meaning}.")}");
         }
 
         if (cacheGb > 5)
