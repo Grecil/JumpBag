@@ -172,7 +172,7 @@ internal static class Cli
             case ["setup", .. var rest]:
                 return SetupCommand.Run(rest, stdout, stderr);
 
-            case ["repair" or "drivers", "fix", .. var rest]:
+            case ["drivers", "fix", .. var rest]:
                 return DoctorCommands.Run(args[0], rest, stdout, stderr);
 
             case ["network", .. var rest]:
@@ -599,9 +599,8 @@ internal static class Cli
         writer.WriteLine("                                    terminal). Hazards it recognizes need --yes; nothing runs during a safety stop. Journaled.");
         writer.WriteLine("  jumpbag network fix                 Find what breaks the network and fix it, step by step.");
         writer.WriteLine("                                    Works offline; asks before every change.");
-        writer.WriteLine("  jumpbag repair fix                  Restart, DISM, SFC and Windows Update problems, fixed in order, step by step.");
-        writer.WriteLine("  jumpbag drivers fix                 Devices with a problem: roll a driver back, step by step. Both work without");
-        writer.WriteLine("                                    the model and ask before every change.");
+        writer.WriteLine("  jumpbag drivers fix                 Devices with a problem: roll a driver back, step by step.");
+        writer.WriteLine("                                    Works offline; asks before every change.");
         writer.WriteLine();
         writer.WriteLine("Find the cause:");
         writer.WriteLine("  jumpbag checkup                     The quick checks at once, causes first, and what wasn't checked. Read-only.");

@@ -1,5 +1,4 @@
 using JumpBag.Core.Devices;
-using JumpBag.Core.Insight;
 using JumpBag.Core.Network;
 using JumpBag.Core.Packs;
 using JumpBag.Core.Safety;
@@ -7,85 +6,9 @@ using JumpBag.Engine;
 
 namespace JumpBag.Core.Tests;
 
-/// <summary>'jumpbag repair fix' and 'jumpbag drivers fix': what they check, in what order, and what they offer.</summary>
+/// <summary>'jumpbag drivers fix': what it checks and offers, and the fixers' conversation.</summary>
 public sealed class DoctorsTests
 {
-    private static RepairReport Repair(bool restart = false, string? store = "healthy", int unrepairable = 0, List<UpdateFailure>? failures = null, Dictionary<string, string>? services = null) => new()
-    {
-        RestartPending = restart,
-        RestartReasons = restart ? ["files are waiting to be replaced"] : [],
-        ComponentStore = store,
-        SystemFiles = new SystemFileScan(0, unrepairable, null, []),
-        UpdateFailures = failures ?? [],
-        UpdateServices = services ?? new() { ["wuauserv"] = "Running, start Manual" },
-    };
-
-    [Fact]
-    public void AHealthyWindowsHasNothingToFix()
-    {
-        var report = Doctors.Repair(Repair());
-        Assert.False(report.Broken);
-        Assert.Empty(report.Fixes);
-    }
-
-    [Fact]
-    public void ARestartComesBeforeAnyRepair()
-    {
-        var report = Doctors.Repair(Repair(restart: true, store: "repairable", unrepairable: 3));
-
-        Assert.True(report.Broken);
-        Assert.Empty(report.Fixes); // nothing to run: restart first
-        Assert.Contains("Restart Windows first", report.Advice, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DismComesBeforeSfc()
-    {
-        var report = Doctors.Repair(Repair(store: "repairable", unrepairable: 3));
-        Assert.Equal("repair.dism-restorehealth", Assert.Single(report.Fixes).Action);
-    }
-
-    [Fact]
-    public void SfcWhenTheStoreIsHealthy()
-    {
-        var report = Doctors.Repair(Repair(unrepairable: 3));
-        Assert.Equal("repair.sfc", Assert.Single(report.Fixes).Action);
-    }
-
-    [Fact]
-    public void ABrokenStoreBeyondRepairGetsAdviceNotAFix()
-    {
-        var report = Doctors.Repair(Repair(store: "not repairable"));
-        Assert.Empty(report.Fixes);
-        Assert.Contains("in-place upgrade", report.Advice, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void CacheErrorsGetTheCacheReset()
-    {
-        var report = Doctors.Repair(Repair(failures: [new UpdateFailure(DateTimeOffset.Now, "KB5000001", "0x80070002", null)]));
-        Assert.Equal("repair.wu-cache.reset", Assert.Single(report.Fixes).Action);
-    }
-
-    [Fact]
-    public void DisabledUpdateServicesAreTurnedBackOnToWindowsOwnStartType()
-    {
-        var report = Doctors.Repair(Repair(services: new() { ["wuauserv"] = "Stopped, start Disabled", ["UsoSvc"] = "Stopped, start Disabled" }));
-
-        Assert.Equal(2, report.Fixes.Count);
-        Assert.All(report.Fixes, f => Assert.Equal("services.start-type.set", f.Action));
-        Assert.Contains(report.Fixes, f => f.Parameters["name"] == "wuauserv" && f.Parameters["start_type"] == "Manual");
-        Assert.Contains(report.Fixes, f => f.Parameters["name"] == "UsoSvc" && f.Parameters["start_type"] == "AutomaticDelayed");
-    }
-
-    [Fact]
-    public void OtherUpdateFailuresAreAWarningOnly()
-    {
-        var report = Doctors.Repair(Repair(failures: [new UpdateFailure(DateTimeOffset.Now, "KB5000001", "0x800F0922", null)]));
-        Assert.False(report.Broken);
-        Assert.Equal("warning", report.Checks.Single(c => c.Name == "Windows Update").Status);
-    }
-
     private static DriverPackage Package(string inf, string version) => new(inf, "Contoso", version, new DateOnly(2026, 1, 1), "", "");
 
     private static DeviceDrivers Device(string name, string cls, int code, bool fallback) =>
@@ -154,40 +77,45 @@ public sealed class DoctorsTests
         Assert.Contains(expected, report.Advice, StringComparison.Ordinal);
     }
 
+    private static DoctorReport Broken() =>
+        Doctors.Drivers(new DevicesReport { DevicesChecked = 100, ProblemDevices = [Device("Contoso Device", "Media", 43, fallback: true)] });
+
+    private static DoctorReport Healthy() => Doctors.Drivers(new DevicesReport { DevicesChecked = 100 });
+
     [Fact]
     public void TheDoctorSaysTheAdviceWhenNothingCanBeRun()
     {
         var output = new StringWriter();
         var doctor = new Doctor("intro", "working",
-            () => Doctors.Repair(Repair(restart: true)),
-            fix => new ActionPlan(new CatalogAction("repair", "", "", new ActionManifest { Id = fix.Action, Tier = "confirm" }), new Dictionary<string, object>(), [], []),
+            () => Doctors.Drivers(new DevicesReport { DevicesChecked = 100, ProblemDevices = [Device("Contoso Device", "Media", 28, fallback: false)] }),
+            fix => new ActionPlan(new CatalogAction("drivers", "", "", new ActionManifest { Id = fix.Action, Tier = "confirm" }), new Dictionary<string, object>(), [], []),
             _ => throw new InvalidOperationException("nothing should run"),
             new StringReader("yes\n"),
             output);
 
         Assert.Equal(1, doctor.Run());
-        Assert.Contains("Restart Windows first", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("has no driver", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheDoctorPrintsHowTheFixWent()
     {
         var output = new StringWriter();
-        var reports = new Queue<DoctorReport>([Doctors.Repair(Repair(unrepairable: 2)), Doctors.Repair(Repair())]);
+        var reports = new Queue<DoctorReport>([Broken(), Healthy()]);
         var doctor = new Doctor("intro", "working",
             () => reports.Count > 1 ? reports.Dequeue() : reports.Peek(),
-            fix => new ActionPlan(new CatalogAction("repair", "", "", new ActionManifest { Id = fix.Action, Tier = "confirm" }), new Dictionary<string, object>(), ["Apply: sfc"], []),
-            _ => new FixOutcome(true, "20261126-000000-abcdef  committed  repair.sfc"),
+            fix => new ActionPlan(new CatalogAction("drivers", "", "", new ActionManifest { Id = fix.Action, Tier = "confirm" }), new Dictionary<string, object>(), ["Apply: roll back"], []),
+            _ => new FixOutcome(true, "20261126-000000-abcdef  committed  drivers.rollback"),
             new StringReader("yes\n"),
             output);
 
         Assert.Equal(0, doctor.Run());
-        Assert.Contains("committed  repair.sfc", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Windows looks healthy", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("committed  drivers.rollback", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("All 100 devices are working", output.ToString(), StringComparison.Ordinal);
     }
 
     private static ActionPlan HazardPlan(SuggestedFix fix) =>
-        new(new CatalogAction("repair", "", "", new ActionManifest { Id = fix.Action, Tier = "auto-undo" }), new Dictionary<string, object>(), ["Apply: sfc"], [])
+        new(new CatalogAction("drivers", "", "", new ActionManifest { Id = fix.Action, Tier = "auto-undo" }), new Dictionary<string, object>(), ["Apply: roll back"], [])
         {
             Hazards = [new Hazard("driver", "Removing a driver from the driver store", "Windows can stop starting.", "Undo puts it back.")],
         };
@@ -197,7 +125,7 @@ public sealed class DoctorsTests
     {
         var output = new StringWriter();
         var doctor = new Doctor("intro", "working",
-            () => Doctors.Repair(Repair(unrepairable: 2)),
+            () => Broken(),
             HazardPlan,
             _ => throw new InvalidOperationException("nothing should run"),
             new StringReader("y\n"),
@@ -211,7 +139,7 @@ public sealed class DoctorsTests
     public void AHazardRunsAfterATypedYes()
     {
         var output = new StringWriter();
-        var reports = new Queue<DoctorReport>([Doctors.Repair(Repair(unrepairable: 2)), Doctors.Repair(Repair())]);
+        var reports = new Queue<DoctorReport>([Broken(), Healthy()]);
         var doctor = new Doctor("intro", "working",
             () => reports.Count > 1 ? reports.Dequeue() : reports.Peek(),
             HazardPlan,

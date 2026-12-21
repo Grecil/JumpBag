@@ -59,7 +59,7 @@ When no tool fits, the agent can read any event log, registry key or WMI class. 
 
 ## What else it does
 
-- **It works offline.** `jumpbag network fix` finds and fixes common network problems step by step, without an AI model. `jumpbag repair fix` and `jumpbag drivers fix` do the same for Windows repair and drivers.
+- **It works offline.** `jumpbag network fix` finds and fixes common network problems step by step, without an AI model. `jumpbag drivers fix` does the same for drivers.
 - **It reverts changes that cut you off.** If a network change breaks the connection, or you don't confirm a new display setting, JumpBag puts the old one back.
 - **It tries boot changes once.** A new boot setting goes on a copy of the boot entry. If Windows doesn't start with it, restart and you're back on the old one.
 - **It remembers your setup.** `jumpbag recipe export` writes the settings you changed to a file. Keep it in git, and apply it to your next PC. See [recipes](docs/recipes.md).

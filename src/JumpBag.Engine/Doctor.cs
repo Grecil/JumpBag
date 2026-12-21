@@ -19,7 +19,7 @@ public sealed record FixOutcome(bool Kept, string Message)
 }
 
 /// <summary>
-/// The offline fixers' conversation ('jumpbag network fix', 'jumpbag repair fix', 'jumpbag drivers fix'):
+/// The offline fixers' conversation ('jumpbag network fix', 'jumpbag drivers fix'):
 /// check, explain, offer the fixes for the first problem, show the plan, ask, run it the way 'jumpbag run'
 /// does (journaled, verified, undoable), and check again.
 /// No internet and no model needed.

@@ -2,7 +2,7 @@ using JumpBag.Core.Network;
 using JumpBag.Engine;
 
 /// <summary>
-/// 'jumpbag network fix', 'jumpbag repair fix' and 'jumpbag drivers fix': the offline fixers. Each fix runs exactly as
+/// 'jumpbag network fix' and 'jumpbag drivers fix': the offline fixers. Each fix runs exactly as
 /// 'jumpbag run' would, with the answer typed here standing for the person's yes. Changes that need administrator
 /// rights need the fixer run from an elevated terminal.
 /// </summary>
@@ -40,7 +40,6 @@ internal static class DoctorCommands
         var doctor = area switch
         {
             "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout, PutBackRun).Run,
-            "repair" => new Doctor(Doctors.RepairIntro, Doctors.RepairWorking, () => Doctors.Repair(JumpBag.Core.Insight.RepairCollector.Collect()), Plan, Fix, Console.In, stdout) { PutBack = PutBackRun }.Run,
             "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout) { PutBack = PutBackRun }.Run,
             _ => throw new ArgumentOutOfRangeException(nameof(area)),
         };

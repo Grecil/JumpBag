@@ -106,7 +106,7 @@ public sealed record UpdateManagement
         return parts.Count == 0 ? null : string.Join("; ", parts);
     }
 
-    /// <summary>The warning for a Windows Update repair (cache reset, repair fix), or null.</summary>
+    /// <summary>The warning for a Windows Update repair (such as a cache reset), or null.</summary>
     public string? UpdateRepairWarning() => Describe() is { } how
         ? $"Windows Update on this PC is managed by an organisation ({how}). A repair won't change that policy, and an update that doesn't arrive may be the policy working as intended: check with whoever manages this PC first."
         : null;
