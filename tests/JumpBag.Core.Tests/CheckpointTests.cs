@@ -768,6 +768,21 @@ public class CheckpointAreaTests
     }
 
     [Fact]
+    public void ImportingTheFirewallPolicyWaitsWhenAnUpdateMadeARuleAgain()
+    {
+        const string rules = @"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+        static RegValue Rule(string app) => new("String", $"v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=17|LPort=5353|App={app}|Name=Contoso|");
+        static Dictionary<string, RegValue> Rules(params (string Name, RegValue Value)[] items) => items.ToDictionary(i => i.Name, i => i.Value, StringComparer.OrdinalIgnoreCase);
+
+        Assert.True(RegistryArea.ImportWouldDropRules(rules,
+            Rules(("{2}", Rule(@"C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe"))),
+            Rules(("{6}", Rule(@"C:\Program Files\WindowsApps\Claude_19.39161.4.0_x64__pzs8sxrjxfjjc\app\Claude.exe")))));
+        Assert.False(RegistryArea.ImportWouldDropRules(rules,
+            Rules(("{2}", Rule(@"C:\Contoso\a.exe"))),
+            Rules(("{6}", Rule(@"C:\Contoso\b.exe")))));
+    }
+
+    [Fact]
     public void PuttingBackACoreServiceDisabledIsNoHazardButDisablingOneIs()
     {
         const string key = @"HKLM\SYSTEM\CurrentControlSet\Services\RpcSs";

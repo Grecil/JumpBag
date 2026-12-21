@@ -134,7 +134,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\(UserAssist|RecentDocs|ComDlg32|TypedPaths|RunMRU|FeatureUsage|SessionInfo|StreamMRU|Streams|WordWheelQuery|MountPoints2|CIDOpen|CIDSave|BamThrottling|TWinUI|Discardable|SearchPlatform|ApplicationViewManagement|VirtualDesktops|StartPage2?|Taskband|LowRegistry|RecentApps|JumpListItems)",
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\(CloudStore|Store|PushNotifications|Notifications\\Data|BackgroundAccessApplications|Search\\(JumpListData|RecentApps)|UFH|Shell Extensions\\Cached|ApplicationFrame|TaskManager|Group Policy|CDP|Prelaunch|InstallService|SettingSync|Holographic|ActivityDataModel|Lock Screen\\Creative|DeviceAccess|Diagnostics|SmartActionPlatform|WinTrust\\Trust Providers\\Software Publishing\\Trust Database|AccountPicture|PenWorkspace|Widgets|UserProfileEngagement|Privacy\\CoreParameters|AppHost|Mobility|WindowsCopilot|Capture|GameDVR\\Capture)",
         @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager\\[^\\]+",
-        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\(Cache|5\.0\\Cache|Wpad|Connections)",
+        @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\(Cache|5\.0\\Cache|Wpad)",
         @"HK(CU|LM)\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\(ConsentStore\\[^\\]+\\[^\\]+|UsageStatistics|Capabilities)",
         @"HKCU\\Software\\Classes\\Local Settings",
         @"HKCU\\Software\\Microsoft\\Windows\\Shell\\(Bags|BagMRU)",
@@ -219,6 +219,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static readonly (string Key, string Values)[] KeyNoiseValues =
     [
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Winlogon\\Notifications\\Components\\TrustedInstaller", "Events"),
+        // The proxy as Windows uses it. Its other values have the same layout and counter, and nothing writes them back.
+        (@"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Connections", "(?!DefaultConnectionSettings$).*"),
         // Secure Boot servicing's progress and status reports. (AvailableUpdates, one key up, is a request register
         // with its own rule: see SecureBootRequestsOnlyCleared.)
         (@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing",
@@ -484,7 +486,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
                         Add(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null, leftAlone);
                     }
                 }
-                else if (current != value && !SameText(key, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current)
+                else if (current != value && !SameText(key, value, current) && !SameProxy(key, name, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current)
                     && !devices.SameBindings(key, value, current) && !IsInstallerWaiting(key, name, value, current) && !IsCloudAddressList(key, name, value, current))
                 {
                     var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name)
@@ -1200,13 +1202,15 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // saved values are then written too, since the import stores some of them differently (a log path's type).
         var firewall = todo.Where(c => c.Area == "firewall").ToList();
         var policy = Path.Combine(folder, FirewallFile);
-        // Unless Windows made rules for Store apps since (the import would drop them), or no saved policy exists:
+        // Unless Windows made rules for Store apps since, or an app update made a rule again for its new version (the
+        // import would drop them), or no saved policy exists:
         // write the saved values to the registry and tell the person they apply after a restart.
         var rules = Firewall + @"\FirewallRules";
-        var appRulesSince = firewall.Count > 0 && StoreAppRulesAddedSince(old.Keys.GetValueOrDefault(rules)?.Keys.ToList() ?? [], LiveValueNames(rules));
-        if (firewall.Count > 0 && (appRulesSince || !File.Exists(policy)))
+        var importDrops = firewall.Count > 0
+            && ImportWouldDropRules(rules, old.Keys.GetValueOrDefault(rules) ?? [], Read([rules]).Keys.GetValueOrDefault(rules) ?? []);
+        if (firewall.Count > 0 && (importDrops || !File.Exists(policy)))
         {
-            RestoreFirewallToRegistry(firewall, old, appRulesSince, log, Write);
+            RestoreFirewallToRegistry(firewall, old, importDrops, log, Write);
             todo = todo.Except(firewall).ToList();
         }
         else if (firewall.Count > 0)
@@ -1266,12 +1270,27 @@ internal sealed partial class RegistryArea : ICheckpointArea
         }
 
         // Hibernation through powercfg, which also makes or removes hiberfil.sys. Power plans are the power area's.
-        foreach (var change in todo.Where(c => ((RegChange)c.Key!) is { ValueName: "HibernateEnabled", Old: { Kind: "DWord" } } reg && reg.KeyPath.Equals(@"HKLM\SYSTEM\CurrentControlSet\Control\Power", StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var change in todo.Where(c => HibernationTurnsOn((RegChange)c.Key!, old) is not null).ToList())
         {
-            var on = ((RegChange)change.Key!).Old!.Data != "0";
+            var reg = (RegChange)change.Key!;
+            var on = HibernationTurnsOn(reg, old)!.Value;
             var result = ProcessRunner.Run(System32("powercfg.exe"), ["/hibernate", on ? "on" : "off"], TimeSpan.FromSeconds(60));
             if (result is { Succeeded: true })
             {
+                // powercfg wrote the value. The checkpoint had none, which means Windows' default: delete it again.
+                if (reg.Old is null)
+                {
+                    try
+                    {
+                        using var key = OpenWritable(reg.KeyPath);
+                        key?.DeleteValue(reg.ValueName!, throwOnMissingValue: false);
+                    }
+                    catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+                    {
+                        // Hibernation is as the checkpoint had it. The value stays, and the diff shows it as added.
+                    }
+                }
+
                 log.Record(change, true, $"powercfg /hibernate {(on ? "on" : "off")}");
                 todo.Remove(change);
             }
@@ -1305,10 +1324,26 @@ internal sealed partial class RegistryArea : ICheckpointArea
             BroadcastEnvironment();
     }
 
-    internal static void RestoreFirewallToRegistry(IReadOnlyList<Change> firewall, RegistrySnapshot old, bool appRulesSince, RestoreLog log, Func<RegChange, RegistrySnapshot, string> write)
+    /// <summary>
+    /// Whether rollback turns hibernation on (true) or off (false); null when the change isn't hibernation. An absent
+    /// saved value means Windows' default for this PC, which HibernateEnabledDefault holds (on when that's absent too).
+    /// </summary>
+    internal static bool? HibernationTurnsOn(RegChange reg, RegistrySnapshot old)
     {
-        var reason = appRulesSince
-            ? "importing the saved policy would drop the rules Windows made for Store apps since"
+        const string power = @"HKLM\SYSTEM\CurrentControlSet\Control\Power";
+        if (reg is not { ValueName: "HibernateEnabled" } || reg.Old is not (null or { Kind: "DWord" }) || !reg.KeyPath.Equals(power, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return (reg.Old ?? old.Keys.GetValueOrDefault(power)?.GetValueOrDefault("HibernateEnabledDefault"))?.Data != "0";
+    }
+
+    /// <summary>Importing the saved firewall policy would drop rules made since: Windows' rules for Store apps, or a rule an app update made again.</summary>
+    internal static bool ImportWouldDropRules(string rulesKey, Dictionary<string, RegValue> saved, Dictionary<string, RegValue> live) =>
+        StoreAppRulesAddedSince(saved.Keys, live.Keys) || RulesMadeAgain(rulesKey, saved, live).Count > 0;
+
+    internal static void RestoreFirewallToRegistry(IReadOnlyList<Change> firewall, RegistrySnapshot old, bool importDrops, RestoreLog log, Func<RegChange, RegistrySnapshot, string> write)
+    {
+        var reason = importDrops
+            ? "importing the saved policy would drop rules Windows or an app update made since"
             : "no saved firewall policy was found";
         var written = 0;
         foreach (var change in firewall.OrderBy(c => Order((RegChange)c.Key!)).ThenBy(c => ((RegChange)c.Key!).KeyPath.Length))
@@ -1328,8 +1363,8 @@ internal sealed partial class RegistryArea : ICheckpointArea
         // The verifying diff reads the registry, so it finds nothing left: the person must hear it from here.
         if (written > 0)
         {
-            log.Notes.Add(appRulesSince
-                ? "firewall: the firewall rules were written back, but Windows applies them after a restart. Until then, the rules changed since stay in force. The saved policy wasn't imported because that would drop the rules Windows made for Store apps since."
+            log.Notes.Add(importDrops
+                ? "firewall: the firewall rules were written back, but Windows applies them after a restart. Until then, the rules changed since stay in force. The saved policy wasn't imported because importing the saved policy would drop rules Windows or an app update made since."
                 : "firewall: no saved policy was found, so the firewall rules were written to the registry. They apply after a restart. Until then, the rules changed since stay in force.");
         }
     }
@@ -1389,10 +1424,55 @@ internal sealed partial class RegistryArea : ICheckpointArea
             default:
                 using (var key = Open(reg.KeyPath, create: true)!)
                 {
-                    SetValue(key, reg.ValueName!, reg.Old!);
+                    SetValue(key, reg.ValueName!, WithNewerCounter(reg));
                 }
 
                 return "value put back";
+        }
+    }
+
+    /// <summary>The proxy blob: only its flags, server, bypass list and setup script count. Its counter and detection data change by themselves.</summary>
+    private static bool SameProxy(string key, string name, RegValue old, RegValue now) =>
+        IsProxyBlob(key, name, old) && now.Kind == "Binary" && ParseProxy(old) is { } then && then == ParseProxy(now);
+
+    private static bool IsProxyBlob(string key, string name, RegValue value) =>
+        name.Equals("DefaultConnectionSettings", StringComparison.OrdinalIgnoreCase) && value.Kind == "Binary"
+        && key.EndsWith(@"\Internet Settings\Connections", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The proxy settings in a blob, or null when the blob is too short or not one.</summary>
+    private static JumpBag.Core.Network.ProxySettings.ConnectionSettings? ParseProxy(RegValue value)
+    {
+        try
+        {
+            return JumpBag.Core.Network.ProxySettings.ParseConnectionSettings(Convert.FromBase64String(value.Data));
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The saved value, and for the proxy blob with a counter above the live one, as network.ps1 does, so that
+    /// Windows takes it as the newer setting.
+    /// </summary>
+    private static RegValue WithNewerCounter(RegChange reg)
+    {
+        var value = reg.Old!;
+        if (!IsProxyBlob(reg.KeyPath, reg.ValueName!, value) || ReadLiveValue(reg.KeyPath, reg.ValueName!) is not { Kind: "Binary" } live)
+            return value;
+        try
+        {
+            var bytes = Convert.FromBase64String(value.Data);
+            var now = Convert.FromBase64String(live.Data);
+            if (bytes.Length < 8 || now.Length < 8)
+                return value;
+            BitConverter.GetBytes(BitConverter.ToInt32(now, 4) + 1).CopyTo(bytes, 4);
+            return value with { Data = Convert.ToBase64String(bytes) };
+        }
+        catch (FormatException)
+        {
+            return value;
         }
     }
 
@@ -1616,19 +1696,6 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 break;
             default:
                 throw new ArgumentException($"Unsupported registry kind '{value.Kind}'.");
-        }
-    }
-
-    private static string[] LiveValueNames(string path)
-    {
-        try
-        {
-            using var key = Open(path, create: false);
-            return key?.GetValueNames() ?? [];
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
-        {
-            return [];
         }
     }
 

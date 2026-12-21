@@ -384,6 +384,41 @@ public class CheckpointUpdatesTests
             Snap((device, Values(("Speed", DWord(2)))))).Count);
     }
 
+    // ---- proxy and hibernation ------------------------------------------------------------------------------
+
+    private const string Connections = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections";
+
+    /// <summary>The proxy blob: a version, a change counter, the flags, then the server, bypass list and setup script.</summary>
+    private static RegValue ProxyBlob(int counter, int flags)
+    {
+        var bytes = new byte[24];
+        BitConverter.GetBytes(0x46).CopyTo(bytes, 0);
+        BitConverter.GetBytes(counter).CopyTo(bytes, 4);
+        BitConverter.GetBytes(flags).CopyTo(bytes, 8);
+        return new RegValue("Binary", Convert.ToBase64String(bytes));
+    }
+
+    [Fact]
+    public void AProxyBlobDiffersOnlyInItsSettings()
+    {
+        Assert.False(RegistryArea.IsLeftOut(Connections));
+        Assert.Empty(Compare(Connections, "DefaultConnectionSettings", ProxyBlob(5, 0x01), ProxyBlob(9, 0x01)));
+        Assert.Single(Compare(Connections, "DefaultConnectionSettings", ProxyBlob(5, 0x03), ProxyBlob(5, 0x01)));
+    }
+
+    [Fact]
+    public void AShortProxyBlobDoesNotThrow() =>
+        Assert.Single(Compare(Connections, "DefaultConnectionSettings", new RegValue("Binary", Convert.ToBase64String([1, 2, 3])), ProxyBlob(5, 0x01)));
+
+    [Fact]
+    public void HibernationAddedSinceTheCheckpointComesBackOn()
+    {
+        const string power = Set + @"\Control\Power";
+        var added = new RegChange(RegChangeKind.AddedValue, power, "HibernateEnabled", null, DWord(0));
+        Assert.True(RegistryArea.HibernationTurnsOn(added, Snap((power, Values(("CsEnabled", DWord(0)))))));
+        Assert.False(RegistryArea.HibernationTurnsOn(added, Snap((power, Values(("HibernateEnabledDefault", DWord(0)))))));
+    }
+
     // ---- tasks ----------------------------------------------------------------------------------------------
 
     private static string Xml(string command, string version = "1", string start = "2026-12-03T20:34:28") =>

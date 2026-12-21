@@ -335,7 +335,7 @@ public sealed class RegistryAreaRestoreTests : IDisposable
         };
         var log = new RestoreLog();
 
-        RegistryArea.RestoreFirewallToRegistry([change], Snap([rules]), appRulesSince: false, log, (_, _) => "value deleted");
+        RegistryArea.RestoreFirewallToRegistry([change], Snap([rules]), importDrops: false, log, (_, _) => "value deleted");
 
         Assert.Contains(log.Notes, n => n.Contains("after a restart", StringComparison.OrdinalIgnoreCase) && n.Contains("no saved policy", StringComparison.OrdinalIgnoreCase));
         var result = Assert.Single(log.Results);
