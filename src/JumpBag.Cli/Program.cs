@@ -111,7 +111,7 @@ internal static class Cli
                     stdout.WriteLine(JumpBag.Engine.BootTrial.Settle(journal) ?? "No boot change was waiting.");
                     return 0;
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or JumpBag.Engine.EngineException)
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or JumpBag.Engine.EngineException)
                 {
                     stderr.WriteLine(ex.Message);
                     return 1;

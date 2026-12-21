@@ -108,7 +108,7 @@ internal static class SetupCommand
 
             if (everything)
             {
-                RemoveSystemTasks(stdout);
+                failed |= !RemoveSystemTasks(stdout, stderr);
                 stdout.WriteLine($"The program (versions and current) and your journal and checkpoints are still in {UserRoot}: delete versions and current to remove the program too.");
             }
 
@@ -696,7 +696,8 @@ internal static class SetupCommand
     /// JumpBag's SYSTEM tasks: the boot trial's (kept while a boot change still waits to be settled) and any dead-man's
     /// switch backstop left behind. Deleting them needs administrator rights; without, this only says they're there.
     /// </summary>
-    private static void RemoveSystemTasks(TextWriter stdout)
+    /// <returns>False when a task that should go couldn't be deleted.</returns>
+    private static bool RemoveSystemTasks(TextWriter stdout, TextWriter stderr)
     {
         static bool Ours(string path)
         {
@@ -709,25 +710,41 @@ internal static class SetupCommand
         {
             if (tasks.Count > 0)
                 stdout.WriteLine($"JumpBag's scheduled tasks ({string.Join(", ", tasks)}) are still there: remove them with 'jumpbag setup --remove' from an elevated terminal, or in Task Scheduler.");
-            return;
+            return true;
         }
 
-        var waiting = true; // when it can't be told, the task stays
+        var ok = true;
+        void Delete(string task)
+        {
+            var (deleted, error) = ScheduledTasks.Delete(task);
+            if (!deleted)
+            {
+                stderr.WriteLine($"The scheduled task {task} couldn't be deleted: {error}. Delete it in Task Scheduler.");
+                ok = false;
+            }
+        }
+
+        BootTrialState? trial = null;
+        var known = false; // when the record can't be read, the task stays
         try
         {
-            waiting = BootTrial.Pending(Journal.DefaultDirectory) is not null;
+            trial = BootTrial.Pending(Journal.DefaultDirectory);
+            known = true;
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            stdout.WriteLine(ex.Message);
+            stderr.WriteLine($"The boot trial record couldn't be read, so {BootTrial.TaskName} was kept: {ex.Message}");
         }
 
-        if (!waiting)
-            ScheduledTasks.Delete(BootTrial.TaskName);
-        else
-            stdout.WriteLine($"{BootTrial.TaskName} was kept: a boot change still waits to be settled after a restart (jumpbag boot status).");
+        if (known && trial is null)
+            Delete(BootTrial.TaskName);
+        else if (trial is { Kept: true })
+            stdout.WriteLine($"{BootTrial.TaskName} was kept: the next start deletes the copy of the boot entry left from a kept boot change. Restart once more, then run 'jumpbag setup --remove' again to delete the task.");
+        else if (trial is not null)
+            stdout.WriteLine($"{BootTrial.TaskName} was kept: a boot change still waits for its trial restart (jumpbag boot status). Restart, or undo that change, then run 'jumpbag setup --remove' again to delete the task.");
         foreach (var task in tasks.Where(t => !t.Equals(BootTrial.TaskName, StringComparison.OrdinalIgnoreCase)))
-            ScheduledTasks.Delete(task);
+            Delete(task);
+        return ok;
     }
 
     private static bool RemoveService(TextWriter stdout, TextWriter stderr)
