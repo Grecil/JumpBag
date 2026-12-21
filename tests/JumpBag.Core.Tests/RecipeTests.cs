@@ -326,6 +326,7 @@ public sealed class RecipeTests : IDisposable
         var commented = Assert.Single(result.Recipe.Steps, s => s.Action == "test.entry.add");
         Assert.True(commented.Commented);
         Assert.Contains("isn't in place", commented.Note, StringComparison.Ordinal);
+        Assert.Contains("a boot change before its restart", commented.Note, StringComparison.Ordinal); // not only "rolled back"
     }
 
     [Fact]

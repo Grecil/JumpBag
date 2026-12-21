@@ -99,7 +99,7 @@ public static class RecipeExport
                 }
                 else if (present == false)
                 {
-                    const string notInPlace = "This setting isn't in place on this PC now (it may have been rolled back or changed back since): uncomment it to include it in the recipe.";
+                    const string notInPlace = "This setting isn't in place on this PC now (for example a boot change before its restart, or a change rolled back or changed back since): uncomment it to include it in the recipe.";
                     step.Commented = true;
                     step.Note = step.Note is null ? notInPlace : step.Note + "\n" + notInPlace;
                     kept.Add(step);
