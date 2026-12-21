@@ -19,11 +19,13 @@ internal static class Instructions
         "something, prefer a JumpBag action when one exists. The `jumpbag` CLI is on PATH (its full path is " +
         "%LOCALAPPDATA%\\JumpBag\\current\\jumpbag.exe): `jumpbag plan <action> name=value ...` shows an action, `jumpbag run <action> " +
         "name=value ...` runs it as a transaction that verifies the result, and `jumpbag undo <entry>` puts it back. `jumpbag actions` " +
-        "lists them. Run `jumpbag undo <entry>` without --yes first. If something changed the value after JumpBag did, undo stops, " +
-        "shows the difference and changes nothing. If a later JumpBag change did it, undo that change first. --yes puts the old state " +
-        "back anyway and saves what it replaced in the journal. Pass it only after the user agrees. Undo only covers JumpBag's actions. Before changing things with your own shell, run `jumpbag checkpoint <name>` " +
-        "(or `jumpbag capture <key|service:name|task:path|file>` for one item); afterwards `jumpbag diff` shows the user what changed " +
-        "and `jumpbag rollback` puts it back.\n" +
+        "lists them. Run `jumpbag undo <entry>` without --yes first. If something changed the state after JumpBag did, undo stops, " +
+        "shows the difference and changes nothing. If a later JumpBag change did it, undo that change first. `jumpbag journal` lists " +
+        "the later JumpBag changes. The same holds for `jumpbag undo --since <entry>`. Run it without --yes first. If something else " +
+        "changed the state, it shows the differences and changes nothing. --yes puts the old state back anyway and saves what it " +
+        "replaced in the journal. Pass it only after the user agrees. Undo only covers JumpBag's actions. Before changing things with " +
+        "your own shell, run `jumpbag checkpoint <name>` (or `jumpbag capture <key|service:name|task:path|file>` for one item); " +
+        "afterwards `jumpbag diff` shows the user what changed and `jumpbag rollback` puts it back.\n" +
         "3. Hazards need a yes, from JumpBag's plans and your own commands alike. A plan marked HAZARD (boot, security protections, " +
         "sign-in, core services and boot drivers, Windows' own files, wiping disks, deleting files or backups) says what can go wrong and the way back; treat the same " +
         "changes made with your shell the same way. Tell the user both, and pass --yes (to jumpbag run or jumpbag rollback) only after they agree; Confirm-tier actions need " +
