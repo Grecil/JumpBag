@@ -216,7 +216,7 @@ A change that can't stop Windows from starting, such as the boot menu's timeout,
 8. **Dead-man's switch**, if the action has one. The engine waits `window_s` and then runs the check up to 3 times. If it still fails, the engine rolls back. This uses only built-in code, so it works offline.
 9. **Commit.**
 
-**If `jumpbag.exe` dies during the wait**, a one-time SYSTEM task takes over. The engine creates it (`\JumpBag\deadman-<entry>`) before the wait, and removes it once it decides. It does this for elevated runs of actions with `elevation: required`. The task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot. That runs the same check, and keeps or reverts the change. A display check that asks a person has no such task, because it needs that person's session.
+**If `jumpbag.exe` dies during the wait**, a one-time SYSTEM task takes over. The engine creates it (`\JumpBag\deadman-<entry>`) before the wait, and removes it once it decides. It does this for elevated runs of actions with `elevation: required`. The task runs `jumpbag journal settle <entry>` a minute after the window, and two minutes after boot. That runs the same check, and keeps or reverts the change. It waits up to 30 seconds for the journal lock. The engine saves a failed check before it reverts, so a task that finds one doesn't run the check again. It finishes the revert. The task ends a day after it was due, and Windows then deletes it. A display check that asks a person has no such task, because it needs that person's session.
 
 ### Rollback and undo
 
@@ -224,13 +224,10 @@ A rollback runs the pack's `Rollback`, captures the state again, and compares it
 
 `jumpbag undo <entry>` does the same thing later, from the journal. You can undo each change once. For a registry tweak, undo restores only the values that its manifest writes.
 
-**Undo refuses when a later change covers the same thing.** Otherwise the older state would overwrite the later change. The refusal names the later change, so you can undo that one first. Two changes cover the same thing when they captured one of these:
+**Undo stops when something else changed the state later.** When a change is kept, the engine runs the captures again and saves that state in the entry too. Before undo, it runs them once more. Undo stops when a capture now matches neither the saved state before the change nor the one after it. It shows the difference and changes nothing, at every tier. A later JumpBag change, an installer or a command can cause this. If the capture can't run now, undo stops too. `jumpbag undo <entry> --yes` puts the old state back anyway, and the undo's entry records what it replaced.
 
-- the same registry value (by path and name, from any action)
-- the same other capture with the same arguments
-- the same script capture function, with the same values for the parameters that it takes
-
-So give a script capture function the parameters that name its target, such as a folder path or an account. If two actions change the same thing, let them share one capture function.
+- A capture that fails right after the change isn't compared. After `storage.files.recycle`, for example, the item is gone.
+- Entries from 0.1.0-beta.3 and earlier have no saved state after the change. Undo puts them back without this check.
 
 **Captures of many files.** A script capture can return `compare = 'by-path'` with an `items` list of objects that each have a `path`. Undo is then complete when every saved item that still exists is back as it was. Files that were deleted or created later don't make it fail. The restore function should skip saved paths that no longer exist. The permissions pack does this.
 

@@ -18,7 +18,7 @@ A recipe is a folder with `recipe.yaml` (and any scripts and files it uses), usu
 jumpbag recipe export D:\recipes\my-pc [--since <checkpoint>] [--title "my PC"]
 ```
 
-- It writes the actions still in effect. Undone, failed, one-off (repairs, cleanups) and temporary (pauses) changes are left out, with why.
+- It writes the actions that weren't undone. It checks each one on this PC now. One that isn't in place (after a rollback, for example) is written as a comment with a note. Undone, failed, one-off (repairs, cleanups) and temporary (pauses) changes are left out, with why.
 - Commands `jumpbag exec` ran are written commented out: export can't tell which changed something. Go through them with the user, uncomment the ones that set something up, and add a check to each, so apply doesn't run it again. `--execs` writes them all as steps.
 - Changes made outside JumpBag (the user's own installer, a tweak by hand) aren't in the journal. Add them as `exec` or `ps` steps with a check, or keep a file next to `recipe.yaml` and use it as `{recipe}\files\...` (in exec and check) or `$Recipe` (in scripts).
 - Show the user `recipe.yaml`, then `jumpbag recipe show <folder>` to check it reads as intended.

@@ -13,7 +13,7 @@ Boot entry changes (hypervisor, test signing) are **tried once**. The change goe
 2. They restart. If Windows starts, the change is kept about 2 minutes later, by a task; if it doesn't, the next restart is the old entry, unchanged.
 3. `jumpbag boot status` shows a change waiting for its restart, or one just started. `jumpbag undo` before the restart cancels it; after it was kept, it puts the old setting back.
 
-One boot change at a time: a second one is refused until the first has had its restart.
+One boot change at a time: a second one is refused until the first has had its restart. After a change was kept, the next one also waits for one more restart, which deletes the copy of the entry.
 
 Before any boot change, check where the BitLocker recovery key is (the [bitlocker](bitlocker.md) playbook), even though it's suspended for the trial.
 

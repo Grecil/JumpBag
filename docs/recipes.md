@@ -50,9 +50,9 @@ Commands, scripts and checks run in the recipe's folder. To use a file you keep 
 
 `jumpbag recipe export <folder> [--since <checkpoint | journal entry>] [--title T] [--execs] [--force]` reads the journal and writes `recipe.yaml`.
 
-**Actions.** Every action still in effect becomes a step. Export leaves out changes you undid, runs that failed or were refused, and one-off and temporary actions. It tells you what it left out and why.
+**Actions.** Every action you didn't undo becomes a step. Export checks each one on this PC now. A setting that isn't in place, for example after a rollback, is written as a comment with a note. Uncomment it to include it. Export leaves out changes you undid, runs that failed or were refused, and one-off and temporary actions. It tells you what it left out and why.
 
-**Repeats.** If you changed the same setting more than once, export keeps only the last value. If you ran exactly the same thing twice, it writes it once. The action's `setting_key` says which runs change the same setting. Two registry values with different names are two settings. If one of them changed back since, it stays in the recipe, and drift reports it.
+**Repeats.** If you changed the same setting more than once, export keeps only the last value. If you ran exactly the same thing twice, it writes it once. The action's `setting_key` says which runs change the same setting. Two registry values with different names are two settings. An earlier value that a later run changed again, and that isn't in place now, is left out.
 
 **Commands.** Export can't tell a command that changed something from one that only looked. So it writes commands from `jumpbag exec` as comments, with the time they ran. Remove the `#` from the ones you want, and add a check. `--execs` writes them all as steps. Export leaves out commands that failed, and JumpBag's own commands.
 
@@ -88,7 +88,7 @@ You can apply a recipe twice. The second run skips what's in place.
 
 **To undo a recipe**, use `jumpbag undo --since <entry>` for its actions, or `jumpbag rollback <checkpoint>` for everything the checkpoint covers, including what commands changed. Anything outside that stays, such as an installed program.
 
-**Admin rights.** A step that needs them needs a session (`jumpbag session start`) or an elevated terminal. If a session is open, `drift` and `apply` use it. `show` and `export` always run as you, so git never gets admin rights. When they run elevated, `drift` and `apply` refuse a recipe folder that another account could change, before they run any check.
+**Admin rights.** A step that needs them needs a session (`jumpbag session start`) or an elevated terminal. If a session is open, `drift` and `apply` use it. `show` and `export` always run as you. For a git recipe, `drift` and `apply` ask git which commit they read, with the session's rights. JumpBag never looks for git, or any other program it starts, in the current folder. When they run elevated, `drift` and `apply` refuse a recipe folder that another account could change, before they run any check.
 
 **Git.** Only `show` downloads. `drift` and `apply` use the commit that `show` fetched, so what runs is what you read. They refuse a URL that `show` never fetched. To get an update, run `show` again and read it. Private repositories work with the credentials git already has (a credential manager or an SSH key). Git never asks for them.
 
@@ -107,7 +107,7 @@ Three optional fields in an action's manifest tell recipes how to treat it. [Wri
 - Use `[path, name]` for a registry value, `[adapter]` for DNS servers, and `[]` for an action with one setting, such as the time zone.
 - Runs with the same values for these change the same setting, so export keeps only the last one.
 - Without it, every parameter counts, and runs with different parameters are different settings. That's right for two folders on PATH, or two Defender exclusions.
-- An action that replaces a value needs it. Otherwise the old value stays in the recipe, and drift reports it as changed back. The validator warns about a `.set` action that has parameters but no `setting_key`.
+- An action that replaces a value needs it. Otherwise export takes each value for a setting of its own, and writes the old value as a comment, because it isn't in place. The validator warns about a `.set` action that has parameters but no `setting_key`.
 - It's for settings only.
 
 **`state:`** holds checks that say whether the setting is in place. They have the same form as `verify`.

@@ -5,7 +5,7 @@ JumpBag gives your agent the same access to the PC that you have. It doesn't ref
 ## The rules
 
 1. **Every change is recorded.** The journal says what each action changed, why, who asked for it, and how to undo it. `jumpbag journal` lists the changes.
-2. **Undo takes one command.** An action saves what it will change before it changes it. `jumpbag undo <entry>` puts it back. `jumpbag undo --since <entry>` undoes that change and every later one.
+2. **Undo takes one command.** An action saves what it will change before it changes it. `jumpbag undo <entry>` puts it back. `jumpbag undo --since <entry>` undoes that change and every later one. The action also saves the state right after its change. If something else changed that state later, undo stops, shows the difference and changes nothing. `--yes` puts the old state back anyway, and the undo's journal entry keeps what it replaced.
 3. **JumpBag warns about hazards and never refuses them.** A hazard can stop Windows from starting, take away a protection or lock out sign-in. It can also break Windows' own files, wipe a disk, or delete your files or backups. The plan names the hazard, what can go wrong, and the way back. It runs only after your yes (`--yes`). The agent treats the same changes the same way when it uses its own shell.
 4. **Some nets work without the agent.** A change that can cut the network or the display has a dead-man's switch. If the PC stops answering, JumpBag reverts the change by itself, even if the agent is gone.
 5. **Every action checks its result.** If the check fails, JumpBag rolls the change back, and then checks the rollback too. A rollback that fails sets a safety stop. No new change can run until you run `jumpbag safety-stop clear`, though `jumpbag undo` still works.
@@ -23,7 +23,7 @@ JumpBag gives your agent the same access to the PC that you have. It doesn't ref
 | Kind | What | What can go wrong | Way back |
 | --- | --- | --- | --- |
 | `boot` | Direct edits to the boot configuration (bcdedit, the BCD hive), Secure Boot state, programs that run before Windows starts | Windows doesn't start, or BitLocker asks for its recovery key | Undo. If Windows doesn't start, use Startup Repair or Safe Mode from Windows RE. Keep the recovery key at hand |
-| `boot-trial` | A boot action's change to the boot entry (the hypervisor, test signing). JumpBag tries it once, on a copy that boots one time. The old entry stays the default, and BitLocker is suspended for that restart | Windows doesn't start with it | Restart. The old entry starts unchanged, and the change is dropped. Undo before the restart cancels it |
+| `boot-trial` | A boot action's change to the boot entry (the hypervisor, test signing). JumpBag tries it once, on a copy that boots one time. The old entry stays the default, and BitLocker is suspended for that restart. After a kept change, the next boot change needs one more restart | Windows doesn't start with it | Restart. The old entry starts unchanged, and the change is dropped. Undo before the restart cancels it |
 | `security` | Turning off Defender, Tamper Protection, the firewall or UAC. Defender exclusions, VBS and Memory Integrity, security services, software restriction and AppLocker policies. Turning off BitLocker | The PC is less protected until you turn it back on | Undo turns it back on. BitLocker has to encrypt the drive again |
 | `sign-in` | The SAM and SECURITY hives, LSA, security providers, Winlogon's shell, Image File Execution Options, AppInit_DLLs, per-user handlers for programs and Settings, the Windows folder variables | Signing in or starting programs fails | Undo. If you can't sign in, use Safe Mode, or the Windows RE command prompt with `reg load` |
 | `core-service` | Turning down or off a service that Windows needs to boot, sign in, update, stay secure or reach the network. It counts through `services.start-type.set` and through the service's registry key. Turning one back on isn't a hazard | Windows loses what the service does at the next start | Undo, while Windows still starts and signs in. If it doesn't, load the SYSTEM hive in Windows RE with `reg load` and set `Start` back |
@@ -97,6 +97,8 @@ To undo an administrator change, you need an elevated terminal or a session. Wit
 
 An elevated run refuses a program, pack or journal that another account could change. Otherwise that account could get administrator rights, and SYSTEM rights through the dead-man's switch. It counts a specific other account, or a group such as Users when someone else can sign in. It trusts you, Administrators, SYSTEM, TrustedInstaller and app containers that run as you.
 
+`jumpbag boot settle` in an elevated terminal makes the same check as `journal settle`. Elevated driver actions close the folder of driver backups to other accounts. A driver rollback and its undo refuse a backup that another account could change, and say why.
+
 ### Packs and recipes
 
 Pack scripts are ordinary PowerShell: any command, .NET, modules. A pack's `commands` list says what it runs, but doesn't limit it.
@@ -112,7 +114,9 @@ Pack scripts are ordinary PowerShell: any command, .NET, modules. A pack's `comm
 
 After the change, the engine waits for a set time and then runs a built-in check. The check is `internet_reachable`, `gateway_reachable`, `dns_answers`, `display_active` or `display_confirmed`. If it fails, the engine reverts the change.
 
-When an action needs administrator rights, a one-time SYSTEM task stands by as well. If `jumpbag.exe` dies during the wait, the task runs the check and keeps or reverts the change.
+When an action needs administrator rights, a one-time SYSTEM task stands by as well. If `jumpbag.exe` dies during the wait, the task runs the check and keeps or reverts the change. The engine saves a failed check before it reverts. So if `jumpbag.exe` dies during the revert, the task doesn't run the check again. It finishes the revert. The task ends a day after it was due, and Windows then deletes it.
+
+A boot trial has a SYSTEM task of its own, which settles the change after the restart. It has no end date, because the restart can come at any time. It's deleted when no boot change is left to settle. An elevated `jumpbag setup --remove` deletes the boot trial's task and the dead-man's switch tasks. It keeps the boot trial's task while a boot change still needs a restart, and says so.
 
 ### Restore points
 

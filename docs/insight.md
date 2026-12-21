@@ -45,7 +45,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 
 | MCP tool | What it reports |
 | --- | --- |
-| `get_repair_status` | The health of the component store, SFC results, waiting restarts and why, failed updates with each code explained, boot partitions and WinRE |
+| `get_repair_status` | The health of the component store, SFC results, waiting restarts and why. Failed updates that haven't installed since, with each code explained. Boot partitions and WinRE |
 | `get_crash_history` | Blue screens, told apart from power loss and sleep failures. Dumps and live kernel reports, and the driver that a small dump points to |
 | `get_devices` | Devices with a problem, with the code explained. The age of each driver, and older and newer versions on the PC |
 | `get_recovery_options` | For lost files: SSD or HDD, TRIM, free space, shadow copies (admin), File History, OneDrive, and whether winfr is installed |
@@ -148,7 +148,7 @@ From a release, run `jumpbag setup`. From source, run `./skill/install.ps1`, whi
 
 **The tray icon** (`--tray`) and **the watcher service** (`--service`, elevated) are off unless you ask. Once they're on, later setups keep them. See [the watcher](watcher.md).
 
-**To uninstall,** run `jumpbag setup --remove`, elevated if the watcher service is installed. It removes JumpBag from every client and from PATH, and removes the tray icon and the service. Then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag`. The rest of that folder is your journal and checkpoints.
+**To uninstall,** run `jumpbag setup --remove`, elevated if the watcher service is installed. It removes JumpBag from every client and from PATH, and removes the tray icon and the service. Elevated, it also deletes JumpBag's SYSTEM tasks in Task Scheduler: the dead-man's switch tasks and the boot trial's task. It keeps the boot trial's task while a boot change still needs a restart, and tells you. Without admin rights, it names the tasks that are left. Then delete `versions` and `current` in `%LOCALAPPDATA%\JumpBag`. The rest of that folder is your journal and checkpoints.
 
 ## Snapshot from the command line
 

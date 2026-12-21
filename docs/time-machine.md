@@ -72,7 +72,8 @@ Some things need more explanation:
 - **It checks itself.** Afterwards it compares everything again and reports what still differs.
 - **It can finish in part.** The journal then shows it as failed and lists what's left, but there's no safety stop. A stop would block the next rollback, which is the way out.
 - **You can repeat it.** If a rollback was interrupted, run it again, or roll back to its before-rollback checkpoint. Any other interrupted change blocks rollback, as it blocks every change.
-- **It updates the journal.** A full rollback marks JumpBag's actions since the checkpoint as undone, if the checkpoint covers what they saved. Then `jumpbag undo` won't write old state over it. You can still undo the others.
+- **It leaves JumpBag's own tasks alone.** The tasks under `\JumpBag\` in Task Scheduler wait for a boot trial, a dead-man's switch or the end of a Defender pause. Diff leaves them out, and rollback never deletes or changes them. To cancel a boot trial or end a Defender pause, undo that change. Undo deletes its task.
+- **Undo still checks.** Rollback doesn't mark JumpBag's actions as undone. Before `jumpbag undo`, JumpBag compares the PC with the states the action saved before and right after its change. If the PC matches neither, undo stops and shows the difference. After a rollback to a checkpoint from before the change, the PC matches the state before, and undo goes ahead.
 
 `--area` limits a rollback to some areas. If a change needs administrator rights and you don't have them, rollback refuses before it starts. It also refuses:
 
