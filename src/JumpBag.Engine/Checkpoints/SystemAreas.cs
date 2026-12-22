@@ -446,22 +446,7 @@ internal sealed class AppsArea : ICheckpointArea
 
     internal static List<SavedApp> Read()
     {
-        var apps = new List<SavedApp>();
-        foreach (var (hive, path) in new[]
-        {
-            (Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
-        })
-        {
-            using var uninstall = hive.OpenSubKey(path);
-            foreach (var name in uninstall?.GetSubKeyNames() ?? [])
-            {
-                using var app = uninstall!.OpenSubKey(name);
-                if (app?.GetValue("DisplayName") is string display && display.Trim().Length > 0 && app.GetValue("SystemComponent") is not 1)
-                    apps.Add(new SavedApp(display.Trim(), app.GetValue("DisplayVersion") as string, "program", null));
-            }
-        }
+        var apps = AppsCollector.Uninstall().Where(e => !e.SystemComponent).Select(e => new SavedApp(e.Name, e.Version, "program", null)).ToList();
 
         using (var repository = Registry.CurrentUser.OpenSubKey(Repository))
         {

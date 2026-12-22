@@ -5,6 +5,9 @@ namespace JumpBag.Core.Insight;
 
 public sealed record InstalledApp(string Name, string? Version, string? Publisher, DateOnly? InstallDate, long? SizeBytes, string Scope);
 
+/// <summary>One program registered for uninstall, as its registry key has it (only the name is trimmed). IsUpdate: an update or patch of another program.</summary>
+public sealed record UninstallEntry(string Name, string? Version, string? Publisher, string? InstallLocation, string? InstallDate, int? EstimatedSizeKb, bool SystemComponent, bool IsUpdate, string Scope);
+
 public sealed record AppsReport
 {
     public int Count { get; init; }
@@ -19,10 +22,14 @@ public static class AppsCollector
     /// <summary>Desktop apps registered for uninstall, and the Store (MSIX) apps registered for this user that have a Start entry.</summary>
     public static AppsReport Collect(string? filter = null)
     {
-        var apps = new List<InstalledApp>();
-        Read(RegistryHive.LocalMachine, RegistryView.Registry64, "machine", apps);
-        Read(RegistryHive.LocalMachine, RegistryView.Registry32, "machine", apps);
-        Read(RegistryHive.CurrentUser, RegistryView.Registry64, "user", apps);
+        // Components, updates and patches are not apps a person installed.
+        var apps = Uninstall().Where(e => !e.SystemComponent && !e.IsUpdate).Select(e => new InstalledApp(
+            e.Name,
+            e.Version?.Trim(),
+            e.Publisher?.Trim(),
+            DateOnly.TryParseExact(e.InstallDate, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var installed) ? installed : null,
+            e.EstimatedSizeKb is > 0 and var kilobytes ? kilobytes * 1024L : null,
+            e.Scope)).ToList();
 
         var notes = new List<string>();
         // Store apps: the ones with a Start entry; frameworks and Windows' own system components are left out.
@@ -45,40 +52,40 @@ public static class AppsCollector
         };
     }
 
-    private static void Read(RegistryHive hive, RegistryView view, string scope, List<InstalledApp> apps)
+    /// <summary>
+    /// Every program registered for uninstall that has a display name: this PC's 64-bit and 32-bit ones, then this
+    /// user's. Updates and system components are included, so each caller leaves out what it doesn't want.
+    /// </summary>
+    public static List<UninstallEntry> Uninstall()
     {
-        using var uninstall = Reg.Open(hive, UninstallPath, view);
-        if (uninstall is null)
-            return;
-
-        foreach (var subkeyName in uninstall.GetSubKeyNames())
+        var entries = new List<UninstallEntry>();
+        foreach (var (hive, view, scope) in new[]
         {
-            using var key = uninstall.OpenSubKey(subkeyName, writable: false);
-            if (key?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name))
-                continue;
-
-            // Skip components, updates and patches; they are not apps a person installed.
-            if (key.GetValue("SystemComponent") is 1
-                || key.GetValue("ParentKeyName") is not null
-                || key.GetValue("ReleaseType") is "Update" or "Hotfix" or "Security Update")
+            (RegistryHive.LocalMachine, RegistryView.Registry64, "machine"),
+            (RegistryHive.LocalMachine, RegistryView.Registry32, "machine"),
+            (RegistryHive.CurrentUser, RegistryView.Registry64, "user"),
+        })
+        {
+            using var uninstall = Reg.Open(hive, UninstallPath, view);
+            foreach (var subkey in uninstall?.GetSubKeyNames() ?? [])
             {
-                continue;
+                using var key = uninstall!.OpenSubKey(subkey, writable: false);
+                if (key?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                entries.Add(new UninstallEntry(
+                    name.Trim(),
+                    key.GetValue("DisplayVersion") as string,
+                    key.GetValue("Publisher") as string,
+                    key.GetValue("InstallLocation") as string,
+                    key.GetValue("InstallDate") as string,
+                    key.GetValue("EstimatedSize") as int?,
+                    key.GetValue("SystemComponent") is 1,
+                    key.GetValue("ParentKeyName") is not null || key.GetValue("ReleaseType") is "Update" or "Hotfix" or "Security Update",
+                    scope));
             }
-
-            DateOnly? installed = key.GetValue("InstallDate") is string date
-                && DateOnly.TryParseExact(date, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
-                    ? parsed
-                    : null;
-
-            long? size = key.GetValue("EstimatedSize") is int kilobytes && kilobytes > 0 ? kilobytes * 1024L : null;
-
-            apps.Add(new InstalledApp(
-                name.Trim(),
-                (key.GetValue("DisplayVersion") as string)?.Trim(),
-                (key.GetValue("Publisher") as string)?.Trim(),
-                installed,
-                size,
-                scope));
         }
+
+        return entries;
     }
 }

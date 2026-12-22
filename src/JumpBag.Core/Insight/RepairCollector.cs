@@ -204,9 +204,13 @@ public static partial class RepairCollector
             .Select(e => (e.Time, e.Guid, Family: string.IsNullOrWhiteSpace(e.Title) ? null : UpdateFamily(e.Title))).ToList();
         return list
             .Where(e => e.EventId == 20 && !HealthCollector.IsStoreApp(e.Title ?? ""))
-            .Where(f => !successes.Any(s => s.Time > f.Time
-                && (!string.IsNullOrWhiteSpace(f.Guid) && string.Equals(s.Guid, f.Guid, StringComparison.OrdinalIgnoreCase)
-                    || !string.IsNullOrWhiteSpace(f.Title) && string.Equals(s.Family, UpdateFamily(f.Title), StringComparison.OrdinalIgnoreCase))))
+            .Where(f =>
+            {
+                var family = string.IsNullOrWhiteSpace(f.Title) ? null : UpdateFamily(f.Title);
+                return !successes.Any(s => s.Time > f.Time
+                    && (!string.IsNullOrWhiteSpace(f.Guid) && string.Equals(s.Guid, f.Guid, StringComparison.OrdinalIgnoreCase)
+                        || family is not null && string.Equals(s.Family, family, StringComparison.OrdinalIgnoreCase)));
+            })
             .Select(f => new UpdateFailure(f.Time, string.IsNullOrWhiteSpace(f.Title) ? "an update" : f.Title, f.Code, UpdateErrorMeaning(f.Code)))
             .OrderByDescending(f => f.Time)
             .ToList();

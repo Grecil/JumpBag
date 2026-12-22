@@ -32,7 +32,7 @@ public static class InsightTools
     public static string GetStartupItems() => InsightJson.Serialize(StartupCollector.Collect());
 
     [McpServerTool(Name = "get_boot_performance", Title = "Boot performance", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("How long recent boots took and which apps, drivers and services made them slower (needs administrator rights), plus last boot, uptime, Fast Startup state, boots and unexpected shutdowns in the last 30 days, and the number of enabled startup items.")]
+    [Description("How long recent boots took and which apps, drivers and services made them slower (needs administrator rights), plus last boot, uptime, Fast Startup state, boots in the last 30 days, and the number of enabled startup items.")]
     public static string GetBootPerformance() => InsightJson.Serialize(BootCollector.Collect());
 
     [McpServerTool(Name = "get_memory_usage", Title = "Memory and CPU usage", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -62,7 +62,7 @@ public static class InsightTools
     public static string GetRecoveryOptions() => InsightJson.Serialize(RecoveryCollector.Collect());
 
     [McpServerTool(Name = "get_hardware_health", Title = "Hardware health", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Disk health (and temperature, wear and errors with administrator rights), battery wear and cycle count, and reliability over the last N days: Windows' stability index, app crashes and hangs, blue screens, unexpected shutdowns, failed updates and the most-crashing apps.")]
+    [Description("Disk health (and temperature, wear and errors with administrator rights), battery wear and cycle count, and reliability over the last N days: Windows' stability index, app crashes and hangs, failed updates and the most-crashing apps. Blue screens and unexpected shutdowns: get_crash_history.")]
     public static string GetHardwareHealth(
         [Description("How many days of reliability history to include. Default 30.")] int days = 30) =>
         InsightJson.Serialize(HealthCollector.Collect(Math.Clamp(days, 1, 90)));

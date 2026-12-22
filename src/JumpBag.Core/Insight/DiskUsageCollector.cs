@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Security;
-using Microsoft.Win32;
 
 namespace JumpBag.Core.Insight;
 
@@ -246,11 +245,13 @@ public static class DiskUsageCollector
         };
 
         // Docker's data disk wherever its disk image location points (it may have been moved off C:).
-        foreach (var disk in JumpBag.Core.Virtualization.WslCollector.DockerDataDisks(JumpBag.Core.Virtualization.WslCollector.Distros(out _, out _)))
+        var distros = JumpBag.Core.Virtualization.WslCollector.Distros(out _, out _);
+        foreach (var disk in JumpBag.Core.Virtualization.WslCollector.DockerDataDisks(distros))
             list.Add(new("Docker Desktop data disk", "wsl", disk, "Images, containers and volumes. docker system df shows what fills it; move it in Docker Desktop (Settings > Resources > Advanced > Disk image location)."));
 
         list.AddRange(BrowserCaches(local));
-        list.AddRange(WslDisks());
+        list.AddRange(distros.Where(d => d.DiskPath is not null).Select(d => new Known($"WSL disk: {d.Name}", "wsl", d.DiskPath!,
+            "WSL virtual disk. It grows but never shrinks on its own; wsl.distro.move puts it on another drive.")));
         return list;
     }
 
@@ -279,25 +280,6 @@ public static class DiskUsageCollector
 
         foreach (var profileDir in SafeDirectories(Path.Combine(local, @"Mozilla\Firefox\Profiles")))
             yield return new Known($"Firefox cache ({Path.GetFileName(profileDir)})", "browser", Path.Combine(profileDir, "cache2"), hint);
-    }
-
-    private static IEnumerable<Known> WslDisks()
-    {
-        using var lxss = Reg.Open(RegistryHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Lxss");
-        if (lxss is null)
-            yield break;
-
-        foreach (var id in lxss.GetSubKeyNames())
-        {
-            using var distro = lxss.OpenSubKey(id, writable: false);
-            if (distro?.GetValue("BasePath") is not string basePath)
-                continue;
-
-            var name = distro.GetValue("DistributionName") as string ?? id;
-            var folder = basePath.StartsWith(@"\\?\", StringComparison.Ordinal) ? basePath[4..] : basePath;
-            yield return new Known($"WSL disk: {name}", "wsl", Path.Combine(folder, "ext4.vhdx"),
-                "WSL virtual disk. It grows but never shrinks on its own; wsl.distro.move puts it on another drive.");
-        }
     }
 
     private static IEnumerable<string> SafeDirectories(string path)

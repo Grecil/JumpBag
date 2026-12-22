@@ -383,20 +383,13 @@ public sealed class AppIndex
     {
         var names = new List<(string, string)>();
         var inUse = new List<(string, string)>();
-        foreach (var (hive, view) in new[] { (RegistryHive.LocalMachine, RegistryView.Registry64), (RegistryHive.LocalMachine, RegistryView.Registry32), (RegistryHive.CurrentUser, RegistryView.Registry64) })
+        foreach (var app in AppsCollector.Uninstall())
         {
-            using var uninstall = Reg.Open(hive, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", view);
-            foreach (var subkey in uninstall?.GetSubKeyNames() ?? [])
-            {
-                using var key = uninstall!.OpenSubKey(subkey);
-                if (key?.GetValue("DisplayName") is not string display || display.Trim().Length == 0)
-                    continue;
-                names.Add((Key(display), display.Trim()));
-                if (key.GetValue("Publisher") is string publisher && Key(publisher).Length >= 3)
-                    names.Add((Key(publisher), $"{display.Trim()} (by {publisher.Trim()})"));
-                if (key.GetValue("InstallLocation") is string location && Folder(location) is { } folder)
-                    inUse.Add((folder, $"{display.Trim()}'s install folder"));
-            }
+            names.Add((Key(app.Name), app.Name));
+            if (app.Publisher is { } publisher && Key(publisher).Length >= 3)
+                names.Add((Key(publisher), $"{app.Name} (by {publisher.Trim()})"));
+            if (app.InstallLocation is { } location && Folder(location) is { } folder)
+                inUse.Add((folder, $"{app.Name}'s install folder"));
         }
 
         var families = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

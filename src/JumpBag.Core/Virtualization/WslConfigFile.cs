@@ -119,6 +119,10 @@ public static partial class WslConfigFile
     public static string? Get(string text, string section, string key) =>
         Parse(text).Find(e => e.Section.Equals(section, StringComparison.OrdinalIgnoreCase) && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Value;
 
+    /// <summary>Every setting as "section.key" with the value WSL uses: the first one, as in <see cref="Get"/>.</summary>
+    public static Dictionary<string, string> Settings(string text) =>
+        Parse(text).GroupBy(e => $"{e.Section}.{e.Key}", StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Sets (or with a null value, removes) one setting and returns the new text. The first line for the key, in any
     /// section of that name, is replaced and the others are dropped. A missing key is added at the end of its first

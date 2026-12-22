@@ -25,8 +25,6 @@ public sealed record ReliabilitySummary
     public double? StabilityIndex { get; init; }
     public int AppCrashes { get; init; }
     public int AppHangs { get; init; }
-    public int BlueScreens { get; init; }
-    public int UnexpectedShutdowns { get; init; }
     /// <summary>Windows and driver updates that failed to install.</summary>
     public int FailedUpdates { get; init; }
 
@@ -169,9 +167,6 @@ public static partial class HealthCollector
             .Where(r => r.Kind is not null)
             .ToList();
 
-        if (records.Any(r => r.Kind == "blue screen") && records.Any(r => r.Kind == "unexpected shutdown"))
-            notes.Add("Windows records an unexpected shutdown after a blue screen too, so one crash can be in both counts. get_crash_history tells them apart.");
-
         var causes = records.Any(r => r.Kind == "app crash") ? AppCrashCauses.Collect(days, notes) : [];
         if (stability.Index is null && records.Count == 0)
             return null;
@@ -182,8 +177,6 @@ public static partial class HealthCollector
             AppCrashes = records.Count(r => r.Kind == "app crash"),
             CrashCauses = causes,
             AppHangs = records.Count(r => r.Kind == "app hang"),
-            BlueScreens = records.Count(r => r.Kind == "blue screen"),
-            UnexpectedShutdowns = records.Count(r => r.Kind == "unexpected shutdown"),
             FailedUpdates = records.Count(r => r.Kind == "failed update"),
             FailedAppUpdates = records.Count(r => r.Kind == "failed app update"),
             MostCrashingApps = records
@@ -205,8 +198,6 @@ public static partial class HealthCollector
     {
         ("Application Error", 1000) => "app crash",
         ("Application Hang", 1002) => "app hang",
-        ("Microsoft-Windows-WER-SystemErrorReporting", 1001) => "blue screen",
-        ("EventLog", 6008) => "unexpected shutdown",
         ("Microsoft-Windows-WindowsUpdateClient", 20) => IsStoreApp(product) ? "failed app update" : "failed update",
         _ => null,
     };

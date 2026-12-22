@@ -50,6 +50,10 @@ public class WslTests
     }
 
     [Fact]
+    public void TheFirstOfTwoSameKeysCounts() =>
+        Assert.Equal("4GB", WslConfigFile.Settings("[wsl2]\nmemory=4GB\nmemory=8GB\n")["wsl2.memory"]);
+
+    [Fact]
     public void TheFirstOfTwoValuesCountsAlsoInARepeatedSection()
     {
         // WSL keeps the first value it reads for a key, and warns about the others.

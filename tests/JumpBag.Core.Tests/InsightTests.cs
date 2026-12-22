@@ -119,8 +119,8 @@ public class InsightParsingTests
 
     [Theory]
     [InlineData("Application Error", 1000L, "app crash")]
-    [InlineData("Microsoft-Windows-WER-SystemErrorReporting", 1001L, "blue screen")]
-    [InlineData("EventLog", 6008L, "unexpected shutdown")]
+    [InlineData("Microsoft-Windows-WER-SystemErrorReporting", 1001L, null)]
+    [InlineData("EventLog", 6008L, null)]
     [InlineData("MsiInstaller", 11707L, null)]
     public void ClassifiesReliabilityRecords(string source, long eventId, string? kind)
     {

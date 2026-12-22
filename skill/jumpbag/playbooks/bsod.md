@@ -24,7 +24,7 @@ It lists blue screens and unexpected shutdowns from the event log, telling a rea
 - The full or kernel dump: `C:\Windows\MEMORY.DMP` (only the latest).
 - No dumps? The pagefile may be off or too small, or dumps are disabled. Check System Properties, Advanced, Startup and Recovery (Write debugging information: "Automatic memory dump"). Without a dump, use the event logs: System, provider WER-SystemErrorReporting, event 1001, which still records the bugcheck code.
 
-`get_hardware_health` lists recent blue screens; `get_disk_usage` shows whether dump files exist.
+`get_disk_usage` shows whether dump files exist.
 
 ## 2. Analyze
 

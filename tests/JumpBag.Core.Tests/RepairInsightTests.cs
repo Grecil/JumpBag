@@ -350,6 +350,19 @@ public class RepairStatusTests
     }
 
     [Fact]
+    public void FilterUpdateFailuresKeepsAFailureWhenTheSuccessHasTheSameTime()
+    {
+        // Two events with the same time can't be ordered, so the failure stays.
+        var kept = RepairCollector.FilterUpdateFailures(
+        [
+            (20, T0, "{A}", "Update A", "0x80070002"),
+            (19, T0, "{A}", "Update A", ""),
+        ]);
+
+        Assert.Equal("0x80070002", Assert.Single(kept).Code);
+    }
+
+    [Fact]
     public void FilterUpdateFailuresKeepsAnUntitledFailureAfterAnotherUntitledSuccess()
     {
         var kept = RepairCollector.FilterUpdateFailures(

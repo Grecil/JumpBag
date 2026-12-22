@@ -15,7 +15,6 @@ public sealed record BootReport
     public double? UptimeHours { get; init; }
     public bool? FastStartupEnabled { get; init; }
     public int? BootsLast30Days { get; init; }
-    public int? UnexpectedShutdownsLast30Days { get; init; }
     public int EnabledStartupItems { get; init; }
     public double? MedianBootSeconds { get; init; }
     public List<BootRecord> RecentBoots { get; init; } = [];
@@ -49,8 +48,6 @@ public static class BootCollector
 
         var thirtyDays = "TimeCreated[timediff(@SystemTime) <= 2592000000]";
         var bootCount = CountSystemEvents($"*[System[Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12 and {thirtyDays}]]", notes);
-        // One unclean shutdown logs both Kernel-Power 41 and EventLog 6008, so only 41 is counted.
-        var unexpected = CountSystemEvents($"*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41 and {thirtyDays}]]", notes);
 
         if (fastStartup == true)
             notes.Add("Fast Startup is on: Shut down hibernates the kernel instead of fully restarting. Uptime keeps growing across shutdowns; only Restart resets it.");
@@ -62,7 +59,6 @@ public static class BootCollector
             UptimeHours = lastBoot is { } boot ? Math.Round((DateTime.Now - boot).TotalHours, 1) : null,
             FastStartupEnabled = fastStartup,
             BootsLast30Days = bootCount,
-            UnexpectedShutdownsLast30Days = unexpected,
             EnabledStartupItems = StartupCollector.Collect().EnabledCount,
             MedianBootSeconds = sorted.Count > 0 ? sorted[sorted.Count / 2] : null,
             RecentBoots = boots.Take(10).ToList(),

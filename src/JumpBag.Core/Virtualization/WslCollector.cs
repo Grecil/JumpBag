@@ -212,8 +212,7 @@ public static class WslCollector
         }
 
         var line = result.Output.Split('\n').FirstOrDefault(l => l.TrimStart().StartsWith("hypervisorlaunchtype", StringComparison.OrdinalIgnoreCase));
-        // Not listed means the default, which is Auto.
-        return line is null ? "Auto" : line.Trim()["hypervisorlaunchtype".Length..].Trim();
+        return line is null ? "not set" : line.Trim()["hypervisorlaunchtype".Length..].Trim();
     }
 
     // ----- WSL -----
@@ -249,7 +248,7 @@ public static class WslCollector
         var configText = WslConfigFile.Read(configPath);
         var config = new WslConfigInfo(
             configText is not null,
-            configText is null ? [] : WslConfigFile.Parse(configText).GroupBy(e => $"{e.Section}.{e.Key}", StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last().Value),
+            configText is null ? [] : WslConfigFile.Settings(configText),
             configText is null ? [] : WslConfigFile.Problems(configText));
         foreach (var misnamed in new[] { ".wslconfig.txt", "wslconfig", "wslconfig.txt", ".wslconfig.ini" })
         {
@@ -395,26 +394,11 @@ public static class WslCollector
     private static List<VmApp> VmApps()
     {
         var found = new Dictionary<string, VmApp>(StringComparer.OrdinalIgnoreCase);
-        var sources = new[]
+        foreach (var app in AppsCollector.Uninstall())
         {
-            (RegistryHive.LocalMachine, RegistryView.Registry64),
-            (RegistryHive.LocalMachine, RegistryView.Registry32),
-            (RegistryHive.CurrentUser, RegistryView.Registry64),
-        };
-        foreach (var (hive, view) in sources)
-        {
-            using var uninstall = Reg.Open(hive, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", view);
-            if (uninstall is null)
-                continue;
-            foreach (var sub in uninstall.GetSubKeyNames())
-            {
-                using var app = uninstall.OpenSubKey(sub);
-                if (app?.GetValue("DisplayName") is not string display)
-                    continue;
-                var match = VmAppNames.FirstOrDefault(v => display.StartsWith(v.Prefix, StringComparison.OrdinalIgnoreCase));
-                if (match.Name is not null)
-                    found.TryAdd(match.Name, new VmApp(match.Name, app.GetValue("DisplayVersion") as string));
-            }
+            var match = VmAppNames.FirstOrDefault(v => app.Name.StartsWith(v.Prefix, StringComparison.OrdinalIgnoreCase));
+            if (match.Name is not null)
+                found.TryAdd(match.Name, new VmApp(match.Name, app.Version));
         }
 
         return found.Values.OrderBy(a => a.Name, StringComparer.Ordinal).ToList();

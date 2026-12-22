@@ -23,7 +23,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_disk_usage` | Free space, the Recycle Bin, the pagefile and hibernation file, known space users with cleanup hints, the biggest profile and AppData folders, the largest files |
 | `get_folder_usage` | What fills a folder or a drive (also `jumpbag disk [path]`). [More below](#how-the-disk-scan-works) |
 | `get_startup_items` | Run keys, Startup folders and the startup tasks of Store apps. Scheduled tasks at boot or sign-in that aren't Windows' own. Entries whose program is gone |
-| `get_boot_performance` | Boot times and what slowed them (admin), the last boot, Fast Startup, and the boots and unexpected shutdowns of the last 30 days |
+| `get_boot_performance` | Boot times and what slowed them (admin), the last boot, Fast Startup, and the boots of the last 30 days |
 | `get_memory_usage` | RAM and commit charge, and the processes that use the most memory and CPU |
 | `get_kernel_memory` | The nonpaged and paged pools compared with RAM and uptime, the pool tags that use the most, and the driver behind each. For a PC that gets slower until you restart it |
 | `get_activity` | What's busy now: CPU and disk I/O for each process, how active each disk is, GPU use for each process, and Windows' own background work |
@@ -31,7 +31,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_installed_apps` | Desktop and Store apps with version, publisher, date and size |
 | `get_services` | Services with state, start mode and publisher |
 | `get_security_status` | Antivirus, Defender, Windows Firewall and other firewall apps, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop and the last Windows update. It says which of these are off or out of date |
-| `get_hardware_health` | Disk health, battery wear, the stability index, app crashes and their likely causes, blue screens, failed updates |
+| `get_hardware_health` | Disk health, battery wear, the stability index, app crashes and their likely causes, failed updates |
 | `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
 | `query_event_log` | Any event log, filtered by source, ID, level and time, with repeats grouped. The Security log needs admin rights |
 | `query_registry` | The values and subkeys of any registry key, down to 5 levels, for settings that no other tool covers. Values come back as they are, and binary values as hex. Only SYSTEM can open the SAM and SECURITY hives |
