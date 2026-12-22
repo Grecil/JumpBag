@@ -17,24 +17,8 @@ Describe 'registry values' {
         Resolve-RegistryPath -Path 'HKCU/Software/X' | Should -Be 'HKCU:\Software\X'
     }
 
-    It 'sets each type' {
-        SetValue -Path $Key -Name 'S' -Type 'String' -Value 'hello'
-        SetValue -Path $Key -Name 'D' -Type 'DWord' -Value '1'
-        SetValue -Path $Key -Name 'M' -Type 'MultiString' -Value 'a,b'
-        SetValue -Path $Key -Name 'B' -Type 'Binary' -Value '3,0,0,0'
-        (Get-ItemProperty $Key).S | Should -Be 'hello'
-        (Get-ItemProperty $Key).D | Should -Be 1
-        (Get-ItemProperty $Key).M | Should -Be @('a', 'b')
-        (Get-ItemProperty $Key).B | Should -Be @(3, 0, 0, 0)
-    }
-
-    It 'rejects badly formatted numbers before changing anything' {
-        { SetValue -Path $Key -Name 'D' -Type 'DWord' -Value '0x10' } | Should -Throw '*decimal*'
-        Test-Path $Key | Should -BeFalse
-    }
-
-    It 'sets, detects and deletes the (default) value' {
-        SetValue -Path $Key -Name '(default)' -Type 'String' -Value 'initial'
+    It 'detects and deletes the (default) value' {
+        New-Item -Path $Key -Value 'initial' -Force | Out-Null
         ValueExists -Path $Key -Name '(default)' | Should -BeTrue
         DeleteValue -Path $Key -Name '(default)'
         ValueExists -Path $Key -Name '(default)' | Should -BeFalse

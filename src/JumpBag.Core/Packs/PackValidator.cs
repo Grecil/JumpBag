@@ -348,23 +348,35 @@ public static partial class PackValidator
                 continue;
             }
 
+            // A parameter's value is known only when the action is planned.
+            static bool HasParameter(string? text) => text is not null && (text.StartsWith('$') || text.Contains("${", StringComparison.Ordinal));
+            foreach (var text in new[] { write.Path, write.Name, write.Type, write.Value })
+                ValidateParameterReferences(text ?? "", where, file, issues, action.Params.Keys);
+
             if (RegistryPaths.Normalize(write.Path ?? "") is not { } path)
-                issues.Add(Error("action.set-registry", file, $"{where}: '{write.Path}' is not a supported registry path. Use HKCU:\\... or HKLM:\\..."));
+            {
+                if (!HasParameter(write.Path))
+                    issues.Add(Error("action.set-registry", file, $"{where}: '{write.Path}' is not a supported registry path. Use HKCU:\\... or HKLM:\\..."));
+            }
             else if (path.StartsWith("HKLM", StringComparison.Ordinal) && action.Elevation != "required")
                 issues.Add(Error("action.elevation", file, $"{where} writes HKLM, so elevation must be required."));
 
             if (string.IsNullOrEmpty(write.Name))
                 issues.Add(Error("action.set-registry", file, $"{where}: name is required (use (default) for a key's default value)."));
 
+            if (HasParameter(write.Type))
+                continue;
             if (!Vocabulary.RegistryTypes.Contains(write.Type ?? ""))
                 issues.Add(Error("action.set-registry", file, $"{where}: type must be one of: {Join(Vocabulary.RegistryTypes)}."));
-            else if (!RegistryValueMatchesType(write.Type!, write.Value ?? ""))
+            else if (!HasParameter(write.Value) && !RegistryValueMatchesType(write.Type!, write.Value ?? ""))
                 issues.Add(Error("action.set-registry", file, $"{where}: '{write.Value}' is not a valid {write.Type} value."));
         }
     }
 
+    /// <summary>Whether a value has the form its type is written in. A plus sign isn't one: the value reads back without it.</summary>
     internal static bool RegistryValueMatchesType(string type, string value) => type switch
     {
+        "DWord" or "QWord" when value.StartsWith('+') => false,
         "DWord" => int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _),
         "QWord" => long.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _),
         "Binary" => value.Length > 0 && value.Split(',').All(b => byte.TryParse(b, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)),
@@ -468,18 +480,7 @@ public static partial class PackValidator
 
             var (name, value) = step.First();
             foreach (var text in Strings(value))
-            {
-                // "$name" works only as the whole value; inside a longer string the engine replaces only "${name}", so
-                // "...\$exe" would stay as written (found in review: a plan named the hazard on the key "\$exe"). Only
-                // the action's own parameters count: C:\$Recycle.Bin or $Windows.~BT are folders, not references.
-                if (WholeParameter().IsMatch(text))
-                    continue;
-                foreach (Match bare in UnbracedParameter().Matches(text))
-                {
-                    if (parameters.Contains(bare.Value[1..], StringComparer.Ordinal))
-                        issues.Add(Error("action.parameter-reference", file, $"{where}: '{bare.Value}' inside '{text}' isn't replaced; write ${{{bare.Value[1..]}}} there."));
-                }
-            }
+                ValidateParameterReferences(text, where, file, issues, parameters);
 
             if (!known.Contains(name))
             {
@@ -492,6 +493,22 @@ public static partial class PackValidator
                 else
                     issues.Add(Error("action.script-ref", file, $"{where}: script must be a reference such as 'name.ps1#Function'."));
             }
+        }
+    }
+
+    /// <summary>
+    /// "$name" works only as the whole value; inside a longer string the engine replaces only "${name}", so
+    /// "...\$exe" would stay as written (found in review: a plan named the hazard on the key "\$exe"). Only
+    /// the action's own parameters count: C:\$Recycle.Bin or $Windows.~BT are folders, not references.
+    /// </summary>
+    private static void ValidateParameterReferences(string text, string where, string file, List<ValidationIssue> issues, IEnumerable<string> parameters)
+    {
+        if (WholeParameter().IsMatch(text))
+            return;
+        foreach (Match bare in UnbracedParameter().Matches(text))
+        {
+            if (parameters.Contains(bare.Value[1..], StringComparer.Ordinal))
+                issues.Add(Error("action.parameter-reference", file, $"{where}: '{bare.Value}' inside '{text}' isn't replaced; write ${{{bare.Value[1..]}}} there."));
         }
     }
 

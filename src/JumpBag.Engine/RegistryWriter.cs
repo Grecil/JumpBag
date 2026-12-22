@@ -16,10 +16,10 @@ internal static class RegistryWriter
 {
     public static void Write(RegistryWrite write)
     {
+        var (kind, data) = Convert(write.Type, write.Value); // a value that can't be written throws before the key is made
         var (hive, subkey) = StepRunner.ParseRegistryPath(write.Path);
         using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
         using var key = root.CreateSubKey(subkey, writable: true);
-        var (kind, data) = Convert(write.Type, write.Value);
         key.SetValue(ValueName(write.Name), data, kind);
     }
 
@@ -161,16 +161,26 @@ internal static class RegistryWriter
         }
     }
 
-    private static (RegistryValueKind Kind, object Data) Convert(string type, string value) => type switch
+    private static (RegistryValueKind Kind, object Data) Convert(string type, string value)
     {
-        "String" => (RegistryValueKind.String, value),
-        "ExpandString" => (RegistryValueKind.ExpandString, value),
-        "DWord" => (RegistryValueKind.DWord, int.Parse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
-        "QWord" => (RegistryValueKind.QWord, long.Parse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
-        "MultiString" => (RegistryValueKind.MultiString, value.Split(',')),
-        "Binary" => (RegistryValueKind.Binary, value.Split(',').Select(b => byte.Parse(b, CultureInfo.InvariantCulture)).ToArray()),
-        _ => throw new EngineException($"Unsupported registry type '{type}'."),
-    };
+        if (!PackValidator.RegistryValueMatchesType(type, value))
+        {
+            throw new EngineException(type == "Binary"
+                ? $"Binary values are bytes (0 to 255) separated by commas, such as 3,0,0,0 (got '{value}')."
+                : $"{type} values must be decimal numbers that fit in {(type == "DWord" ? 32 : 64)} bits with a sign (got '{value}').");
+        }
+
+        return type switch
+        {
+            "String" => (RegistryValueKind.String, value),
+            "ExpandString" => (RegistryValueKind.ExpandString, value),
+            "DWord" => (RegistryValueKind.DWord, int.Parse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
+            "QWord" => (RegistryValueKind.QWord, long.Parse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
+            "MultiString" => (RegistryValueKind.MultiString, value.Split(',')),
+            "Binary" => (RegistryValueKind.Binary, value.Split(',').Select(b => byte.Parse(b, CultureInfo.InvariantCulture)).ToArray()),
+            _ => throw new EngineException($"Unsupported registry type '{type}'."),
+        };
+    }
 
     private static string Text(JsonNode? node) => node is JsonValue value && value.GetValueKind() == System.Text.Json.JsonValueKind.String
         ? value.GetValue<string>()

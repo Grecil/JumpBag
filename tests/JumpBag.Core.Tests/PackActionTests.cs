@@ -51,7 +51,7 @@ public sealed class PackActionTests : IDisposable
     public static TheoryData<string> DeclarativeActions()
     {
         var data = new TheoryData<string>();
-        foreach (var action in ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs")).Actions.Where(a => a.Manifest.SetRegistry.Count > 0).OrderBy(a => a.Id, StringComparer.Ordinal))
+        foreach (var action in ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs")).Actions.Where(a => a.Manifest.SetRegistry.Count > 0 && a.Manifest.Params.Count == 0).OrderBy(a => a.Id, StringComparer.Ordinal))
             data.Add(action.Id);
         return data;
     }
@@ -223,6 +223,87 @@ public sealed class PackActionTests : IDisposable
             Assert.Null(key);
     }
 
+    // Every form the registry pack takes, written as the person typed it: text that holds a $ or looks like a number too.
+    [Theory]
+    [InlineData("String", "hello", RegistryValueKind.String, "hello")]
+    [InlineData("String", "", RegistryValueKind.String, "")]
+    [InlineData("String", "007", RegistryValueKind.String, "007")]
+    [InlineData("String", "0x10", RegistryValueKind.String, "0x10")]
+    [InlineData("String", "$name", RegistryValueKind.String, "$name")]
+    [InlineData("String", @"C:\${name}\$HOME", RegistryValueKind.String, @"C:\${name}\$HOME")]
+    [InlineData("ExpandString", @"%USERPROFILE%\x", RegistryValueKind.ExpandString, @"%USERPROFILE%\x")]
+    [InlineData("DWord", "1", RegistryValueKind.DWord, 1)]
+    [InlineData("dword", "4096", RegistryValueKind.DWord, 4096)]
+    [InlineData("DWord", "-1", RegistryValueKind.DWord, -1)]
+    [InlineData("QWord", "42", RegistryValueKind.QWord, 42L)]
+    [InlineData("QWord", "1099511627776", RegistryValueKind.QWord, 1L << 40)]
+    [InlineData("QWord", "-5", RegistryValueKind.QWord, -5L)]
+    [InlineData("MultiString", "a,b", RegistryValueKind.MultiString, new[] { "a", "b" })]
+    [InlineData("MultiString", "a", RegistryValueKind.MultiString, new[] { "a" })]
+    [InlineData("MultiString", "a,,$b", RegistryValueKind.MultiString, new[] { "a", "", "$b" })]
+    [InlineData("MultiString", "", RegistryValueKind.MultiString, new[] { "" })]
+    [InlineData("Binary", "3,0,0,0", RegistryValueKind.Binary, new byte[] { 3, 0, 0, 0 })]
+    [InlineData("Binary", "255", RegistryValueKind.Binary, new byte[] { 255 })]
+    public void AUserValueSetWritesEachTypeAndUndoesIt(string type, string value, RegistryValueKind kind, object expected)
+    {
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "$value", ["type"] = type, ["value"] = value }, Approved);
+
+        Assert.True(run.Outcome == Outcomes.Committed, run.Error);
+        using (var key = Registry.CurrentUser.OpenSubKey(KeySubpath)!)
+        {
+            Assert.Equal(kind, key.GetValueKind("$value"));
+            Assert.Equal(expected, key.GetValue("$value", null, RegistryValueOptions.DoNotExpandEnvironmentNames));
+        }
+
+        Assert.Equal(Outcomes.Undone, engine.Undo(run.Id, Approved).Outcome);
+        using var gone = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        Assert.Null(gone);
+    }
+
+    [Theory]
+    [InlineData("DWord", "0x10", "decimal")]
+    [InlineData("DWord", "+5", "decimal")]
+    [InlineData("DWord", " 1", "decimal")]
+    [InlineData("DWord", "", "decimal")]
+    [InlineData("DWord", "4294967295", "")] // more than a signed 32-bit number
+    [InlineData("QWord", "0x10", "decimal")]
+    [InlineData("QWord", "1.5", "decimal")]
+    [InlineData("Binary", "3, 0", "3,0,0,0")]
+    [InlineData("Binary", "+3", "3,0,0,0")]
+    [InlineData("Binary", "3,", "3,0,0,0")]
+    [InlineData("Binary", "", "3,0,0,0")]
+    [InlineData("Binary", "256", "")]
+    public void AUserValueSetRefusesOtherNumberForms(string type, string value, string says)
+    {
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Flag", ["type"] = type, ["value"] = value }, Approved);
+
+        Assert.Equal(Outcomes.RolledBack, run.Outcome);
+        Assert.StartsWith("Apply failed: ", run.Error);
+        Assert.Contains(says, run.Error);
+        using var key = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        Assert.Null(key);
+    }
+
+    [Theory]
+    [InlineData(@"HKCU\{0}")]
+    [InlineData(@"HKEY_CURRENT_USER\{0}\")]
+    [InlineData("hkcu:/{0}")]
+    public void AUserValueSetTakesEachSpellingOfThePath(string form)
+    {
+        var path = string.Format(System.Globalization.CultureInfo.InvariantCulture, form, KeySubpath);
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = path, ["name"] = "(default)", ["type"] = "String", ["value"] = "x" }, Approved);
+
+        Assert.True(run.Outcome == Outcomes.Committed, run.Error);
+        using (var key = Registry.CurrentUser.OpenSubKey(KeySubpath)!)
+            Assert.Equal("x", key.GetValue(""));
+        Assert.Equal(Outcomes.Undone, engine.Undo(run.Id, Approved).Outcome);
+        using var gone = Registry.CurrentUser.OpenSubKey(KeySubpath);
+        Assert.Null(gone);
+    }
+
     [Fact]
     public void RegistrySetRestoresPreviousValueAndType()
     {
@@ -327,6 +408,44 @@ public sealed class PackActionTests : IDisposable
         Assert.Contains(undo.Steps, s => s.Detail.Contains("doesn't capture", StringComparison.Ordinal));
         using var other = Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\Other");
         Assert.Null(other);
+    }
+
+    [Fact]
+    public void UndoWithoutTheParametersASetRegistryNeedsIsRefusedBeforeAnythingChanges()
+    {
+        // No guard and no capture steps: only set_registry itself needs the parameters.
+        using var pack = new TempPack()
+            .Write("pack.yaml", TempPack.PackYaml)
+            .Write("actions/value.set.yaml", """
+                id: demo.value.set
+                version: 1.0.0
+                title: Set a value
+                tier: auto-undo
+                elevation: none
+                reboot: none
+                touches: [registry]
+                params:
+                  list: { type: string, required: true, max_length: 255 }
+                set_registry:
+                  - { path: 'HKCU:\Software\JumpBagPlaceholder\Tests\${list}', name: Flag, type: DWord, value: '1' }
+                """)
+            .Write("tests/value.Tests.ps1", TempPack.TestScript)
+            .Write("tests/roundtrip.yaml", "cases:\n  - action: demo.value.set\n    params: { list: x }\n");
+        var catalog = ActionCatalog.Load(Path.GetDirectoryName(pack.Dir)!);
+        Assert.Empty(catalog.Problems);
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var demo = new TransactionEngine(catalog, journal, TestEngineOptions.Safe());
+        var run = demo.Run("demo.value.set", new Dictionary<string, string> { ["list"] = keyName }, Approved);
+        Assert.True(run.Outcome == Outcomes.Committed, run.Error);
+
+        var entry = journal.Load(run.Id)!;
+        entry.Parameters = [];
+        journal.Save(entry);
+
+        Assert.Equal(Outcomes.Refused, demo.Undo(run.Id, Approved).Outcome);
+        Assert.Null(journal.SafetyStop);
+        using var key = Registry.CurrentUser.OpenSubKey(KeySubpath)!;
+        Assert.Equal(1, key.GetValue("Flag"));
     }
 
     [Fact]

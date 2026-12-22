@@ -110,7 +110,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     {
         var manifest = action.Manifest;
         var found = new List<Hazard>();
-        foreach (var write in manifest.SetRegistry)
+        foreach (var write in RegistryWrites(manifest, parameters))
         {
             if (Hazards.Registry(write.Path, write.Name, write.Value) is { } hazard)
                 found.Add(hazard);
@@ -342,7 +342,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             }
             else if (manifest.SetRegistry.Count > 0)
             {
-                foreach (var write in manifest.SetRegistry)
+                foreach (var write in RegistryWrites(manifest, plan.Parameters))
                     RegistryWriter.Write(write);
                 entry.Record("apply", applyName, true, $"{manifest.SetRegistry.Count} value(s) written");
             }
@@ -533,7 +533,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         // The guards and the engine's own restore of registry values both need the parameters.
-        var unbound = bindError is not null && (guards.Count > 0 || action.Manifest.Capture.Any(step => step.ContainsKey("registry_value")));
+        var unbound = bindError is not null && (guards.Count > 0 || action.Manifest.SetRegistry.Count > 0 || action.Manifest.Capture.Any(step => step.ContainsKey("registry_value")));
         using var runner = new StepRunner(action, parameters);
         var changed = unbound ? [] : CompareStates(original, item => runner.Capture(item.Provider, item.Args));
         if (changed.Count > 0 && !request.Approved)
@@ -835,6 +835,13 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
     }
 
+    /// <summary>The registry values a set_registry writes, with parameters filled in.</summary>
+    private static IEnumerable<RegistryWrite> RegistryWrites(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)
+    {
+        string Text(string value) => Convert.ToString(Parameters.Substitute(value, parameters), CultureInfo.InvariantCulture) ?? "";
+        return manifest.SetRegistry.Select(w => new RegistryWrite { Path = Text(w.Path), Name = Text(w.Name), Type = Text(w.Type), Value = Text(w.Value) });
+    }
+
     /// <summary>The display, refresh rate and HDR state a set_display names, with parameters filled in.</summary>
     private static (string Display, int? Hz, string? Hdr) DisplayTarget(DisplayChange change, IReadOnlyDictionary<string, object> parameters)
     {
@@ -867,7 +874,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (manifest.SetDisplay is { } display)
             return [("display_mode", new JsonObject { ["display"] = DisplayTarget(display, parameters).Display })];
         return manifest.SetRegistry.Count > 0
-            ? manifest.SetRegistry.Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
+            ? RegistryWrites(manifest, parameters).Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
             : Steps(manifest.Capture, parameters);
     }
 
@@ -893,7 +900,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
 
         return manifest.SetRegistry.Count > 0
-            ? manifest.SetRegistry.Select(w => ("registry_value_equals", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name, ["value"] = w.Value }))
+            ? RegistryWrites(manifest, parameters).Select(w => ("registry_value_equals", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name, ["value"] = w.Value }))
             : Steps(manifest.Verify, parameters);
     }
 
@@ -925,7 +932,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
         else if (manifest.SetRegistry.Count > 0)
         {
-            lines.AddRange(manifest.SetRegistry.Select(w => $"Set: {w.Path}\\{w.Name} = {(w.Value.Length == 0 ? "(empty)" : w.Value)} ({w.Type}), saving the current value first"));
+            lines.AddRange(RegistryWrites(manifest, parameters).Select(w => $"Set: {w.Path}\\{w.Name} = {(w.Value.Length == 0 ? "(empty)" : w.Value)} ({w.Type}), saving the current value first"));
             lines.Add("Verify: every value reads back as written");
         }
         else

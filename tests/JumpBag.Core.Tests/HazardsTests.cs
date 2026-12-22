@@ -57,6 +57,62 @@ public class HazardsTests
         Assert.False(string.IsNullOrWhiteSpace(hazard.WayBack));
     }
 
+    [Fact]
+    public void AMachineValueSetOnWinlogonIsStillAHazard()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "JumpBag.slnx")))
+            root = root.Parent;
+
+        Assert.Contains(PlanWinlogonShell(ActionCatalog.Load(Path.Combine(root.FullName, "packs")), "registry.machine-value.set").Hazards, h => h.Kind == "sign-in");
+    }
+
+    // Without a registry_write_allowed guard, only the write itself names the key.
+    [Fact]
+    public void ASetRegistryWithParametersNamesTheHazardAtTheFilledInPath()
+    {
+        using var pack = new TempPack()
+            .Write("pack.yaml", TempPack.PackYaml)
+            .Write("actions/value.set.yaml", """
+                id: demo.value.set
+                version: 1.0.0
+                title: Set a value
+                tier: confirm
+                elevation: required
+                reboot: none
+                touches: [registry]
+                params:
+                  path: { type: string, required: true, max_length: 512 }
+                  name: { type: string, required: true, max_length: 255 }
+                  type: { type: string, required: true, max_length: 20 }
+                  value: { type: string, required: true, max_length: 255 }
+                set_registry:
+                  - { path: $path, name: $name, type: $type, value: $value }
+                """)
+            .Write("tests/value.Tests.ps1", TempPack.TestScript)
+            .Write("tests/roundtrip.yaml", """
+                cases:
+                  - action: demo.value.set
+                    params: { path: 'HKLM:\SOFTWARE\JumpBagPlaceholder', name: Flag, type: DWord, value: '1' }
+                """);
+
+        var plan = PlanWinlogonShell(ActionCatalog.Load(Path.GetDirectoryName(pack.Dir)!), "demo.value.set");
+
+        Assert.Contains(plan.Hazards, h => h.Kind == "sign-in");
+        Assert.Contains(plan.Steps, s => s.StartsWith(@"Set: HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell = $x (String)", StringComparison.Ordinal));
+    }
+
+    // Planned only, never run.
+    private static ActionPlan PlanWinlogonShell(ActionCatalog catalog, string action)
+    {
+        Assert.Empty(catalog.Problems);
+        var journal = new Journal(Path.Combine(Path.GetTempPath(), "agent-tests", Guid.NewGuid().ToString("N")));
+        var plan = new TransactionEngine(catalog, journal, TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true })).Plan(action,
+            new Dictionary<string, string> { ["path"] = @"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", ["name"] = "Shell", ["type"] = "String", ["value"] = "$x" });
+        Assert.True(plan.CanRun, string.Join(" ", plan.Problems));
+        return plan;
+    }
+
     [Theory]
     [InlineData(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideFileExt")]
     [InlineData(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "AutoRestartShell")] // not one of the hazardous values

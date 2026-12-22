@@ -253,6 +253,22 @@ public class PackValidatorTests
         Assert.Equal(error, ErrorCodes(pack).Contains("action.parameter-reference"));
     }
 
+    // What a parameter holds is known only at plan time, so only the literal parts are checked.
+    [Theory]
+    [InlineData("$text", "$text", "$text", null)]
+    [InlineData(@"'HKCU:\Software\${text}'", "DWord", "$text", null)]
+    [InlineData(@"'HKCU:\Software\${text}'", "DWord", "'0x10'", "action.set-registry")]
+    [InlineData(@"'HKLM:\SOFTWARE\${text}'", "DWord", "$text", "action.elevation")]
+    [InlineData(@"'HKCU:\Software\$text'", "DWord", "'1'", "action.parameter-reference")]
+    public void ASetRegistryParameterIsNotTypeChecked(string path, string type, string value, string? error)
+    {
+        using var pack = WithTweak(TweakYaml.Replace(@"'HKCU:\Software\Test'", path).Replace("type: DWord", $"type: {type}").Replace("value: '1'", $"value: {value}")
+            + "\nparams:\n  text:\n    type: string\n    required: true\n    max_length: 50\n");
+        pack.Write("tests/roundtrip.yaml", "cases:\n  - action: demo.flag.set\n    params: { text: x }\n");
+
+        Assert.Equal(error is null ? [] : new[] { error }, ErrorCodes(pack));
+    }
+
     [Fact]
     public void BootMenuAction_NeedsNoTrial() =>
         Assert.DoesNotContain("action.boot-trial", ErrorCodes(WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [boot-menu]"))));

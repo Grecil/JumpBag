@@ -155,6 +155,8 @@ The engine saves every value, writes the new ones and reads each one back. If th
 
 Leave out `commands`, `apply`, `capture`, `verify` and `rollback`. The values have the same form as in the registry pack: decimal numbers, `a,b` lists, `3,0,0` bytes, and `(default)` for a key's default value. Put quotes around numbers, so that YAML keeps them as text.
 
+A `set_registry` value can also come from a parameter: `path: $path`, or `${name}` inside a longer string. Then add a `registry_write_allowed` precondition with `hive`, so that the action stays in the hive it's meant for.
+
 `.wslconfig`, display and audio changes work the same way, with `set_wsl_config` ([WSL](wsl.md#for-pack-authors)), `set_display` and `set_audio_default` ([displays and audio](peripherals.md#changes)).
 
 ## Scripts

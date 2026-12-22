@@ -1,11 +1,6 @@
-# Registry editing. The core names hazard keys in the plan before these functions run
-# (registry_write_allowed, approved with --yes). These functions convert values. The engine puts back the saved state.
-#
-# Value formats, matching what verify compares:
-#   String, ExpandString   text as given (ExpandString keeps %VARIABLES% unexpanded)
-#   DWord, QWord           decimal numbers only, for example 1 or 4096
-#   MultiString            items separated by commas: a,b,c
-#   Binary                 bytes as decimal numbers separated by commas: 3,0,0,0
+# Deleting registry values, and owning protected keys. The core names hazard keys in the plan before these functions
+# run (registry_write_allowed, approved with --yes), and the engine puts back the saved state. The set actions have
+# no script: the engine writes their value (set_registry).
 
 function Resolve-RegistryPath {
     param([string] $Path)
@@ -32,97 +27,6 @@ function Get-RegistryValueName {
     # .NET RegistryKey uses an empty string for a key's (default) value.
     if ($Name -ieq '(default)') { return '' }
     return $Name
-}
-
-function ConvertTo-RegistryInt32 {
-    param($Value)
-
-    $parsed = [long]::Parse("$Value", [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
-    return [BitConverter]::ToInt32([BitConverter]::GetBytes($parsed), 0)
-}
-
-function ConvertTo-RegistryValue {
-    param([string] $Type, [string] $Value)
-
-    switch ($Type) {
-        'String' { return $Value }
-        'ExpandString' { return $Value }
-        'DWord' {
-            if ($Value -notmatch '^-?[0-9]+$') { throw "DWord values must be decimal numbers (got '$Value')." }
-            return [int]::Parse($Value, [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
-        }
-        'QWord' {
-            if ($Value -notmatch '^-?[0-9]+$') { throw "QWord values must be decimal numbers (got '$Value')." }
-            return [long]::Parse($Value, [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
-        }
-        'MultiString' { return [string[]]($Value -split ',') }
-        'Binary' {
-            if ($Value -notmatch '^[0-9]{1,3}(,[0-9]{1,3})*$') { throw "Binary values are bytes separated by commas, such as 3,0,0,0 (got '$Value')." }
-            return [byte[]]@($Value -split ',' | ForEach-Object { [byte]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) })
-        }
-        default { throw "Unsupported registry type '$Type'." }
-    }
-}
-
-function Set-TypedRegistryValue {
-    param([Microsoft.Win32.RegistryKey] $Key, [string] $ValueName, [Microsoft.Win32.RegistryValueKind] $Kind, $Value)
-
-    # Bind to strongly typed locals so PowerShell never unwraps byte[] or string[] to object[] or a scalar.
-    switch ($Kind) {
-        ([Microsoft.Win32.RegistryValueKind]::Binary) {
-            [byte[]]$bytes = New-Object byte[] 0
-            if ($null -ne $Value -and @($Value).Count -gt 0) { $bytes = @($Value) }
-            $Key.SetValue($ValueName, $bytes, $Kind)
-        }
-        ([Microsoft.Win32.RegistryValueKind]::None) {
-            [byte[]]$bytes = New-Object byte[] 0
-            if ($null -ne $Value -and @($Value).Count -gt 0) { $bytes = @($Value) }
-            $Key.SetValue($ValueName, $bytes, $Kind)
-        }
-        ([Microsoft.Win32.RegistryValueKind]::MultiString) {
-            [string[]]$lines = New-Object string[] 0
-            if ($null -ne $Value -and @($Value).Count -gt 0) { $lines = @($Value) }
-            $Key.SetValue($ValueName, $lines, $Kind)
-        }
-        ([Microsoft.Win32.RegistryValueKind]::DWord) {
-            $Key.SetValue($ValueName, (ConvertTo-RegistryInt32 $Value), $Kind)
-        }
-        ([Microsoft.Win32.RegistryValueKind]::QWord) {
-            [long]$number = [long]::Parse("$Value", [Globalization.NumberStyles]::AllowLeadingSign, [Globalization.CultureInfo]::InvariantCulture)
-            $Key.SetValue($ValueName, $number, $Kind)
-        }
-        ([Microsoft.Win32.RegistryValueKind]::String) {
-            $Key.SetValue($ValueName, [string]$Value, $Kind)
-        }
-        ([Microsoft.Win32.RegistryValueKind]::ExpandString) {
-            $Key.SetValue($ValueName, [string]$Value, $Kind)
-        }
-        default {
-            throw "Can't write registry value type '$Kind'."
-        }
-    }
-}
-
-function SetValue {
-    param([string] $Path, [string] $Name, [string] $Type, [string] $Value)
-
-    $target = Split-RegistryPath -Path $Path
-    $valueName = Get-RegistryValueName -Name $Name
-    $data = ConvertTo-RegistryValue -Type $Type -Value $Value
-    $kind = [Enum]::Parse([Microsoft.Win32.RegistryValueKind], $Type)
-    $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($target.Hive, [Microsoft.Win32.RegistryView]::Registry64)
-    try {
-        $key = $root.CreateSubKey($target.SubKey, $true)
-        try {
-            Set-TypedRegistryValue -Key $key -ValueName $valueName -Kind $kind -Value $data
-        }
-        finally {
-            $key.Dispose()
-        }
-    }
-    finally {
-        $root.Dispose()
-    }
 }
 
 function DeleteValue {

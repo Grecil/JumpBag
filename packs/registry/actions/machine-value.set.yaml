@@ -8,7 +8,6 @@ tier: confirm
 elevation: required
 reboot: none
 touches: [registry]
-commands: [Test-Path, New-Item, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Remove-Item, Out-Null, Where-Object, Split-Path]
 params:
   path:
     type: string
@@ -33,13 +32,8 @@ preconditions:
       name: $name
       hive: HKLM
       value: $value
-capture:
-  - registry_value:
-      path: $path
-      name: $name
-apply: registry.ps1#SetValue
-verify:
-  - registry_value_equals:
-      path: $path
-      name: $name
-      value: $value
+set_registry:
+  - path: $path
+    name: $name
+    type: $type
+    value: $value
