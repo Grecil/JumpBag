@@ -103,7 +103,7 @@ The tools work as a normal user. These details need an elevated process:
 - the state of the TPM
 - some system folders in the disk scan
 
-To get them, the agent opens a session: `jumpbag session start` and the `start_session` tool both show one UAC prompt. JumpBag's own commands, such as `jumpbag snapshot`, then use the session by themselves. Don't wrap them in `jumpbag exec`: `exec` records each command as a change. You can also use "Run as administrator" for the terminal where you start Claude Code or run `jumpbag snapshot`. The tools still only read when they run elevated.
+To get them, the agent opens a session: `jumpbag session start` and the `start_session` tool both show one UAC prompt. Most of JumpBag's own commands, such as `jumpbag snapshot`, then use the session by themselves. Don't wrap those in `jumpbag exec`: `exec` records each command as a change. You can also use "Run as administrator" for the terminal where you start Claude Code or run `jumpbag snapshot`. The tools still only read when they run elevated.
 
 ## Privacy
 

@@ -103,7 +103,7 @@ public static partial class SecurityCollector
         r.FirewallProducts.Any(p => p.Enabled == true && !p.Name.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase) && !p.Name.StartsWith("Microsoft Defender", StringComparison.OrdinalIgnoreCase));
 
     private static string? FirewallServiceOff(SecurityReport r) => r.FirewallService is "stopped" or "disabled"
-        ? $"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (a hazard: the plan asks first), then restart."
+        ? $"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (it asks for a yes first), then restart."
         : null;
 
     /// <summary>What else Windows turns on and is off or old now. What's a choice, such as no BitLocker, is only in the report.</summary>

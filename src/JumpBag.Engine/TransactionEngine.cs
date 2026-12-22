@@ -511,7 +511,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var action = catalog.Find(original.ActionId)
             ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");
         if (Major(action.Manifest.Version) != Major(original.ActionVersion))
-            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}, and undo needs the same major version. A checkpoint from before the change can put it back: 'jumpbag rollback <checkpoint>'. Nothing was changed.");
+            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}, and undo needs the same major version. A checkpoint that holds the old values can put them back: 'jumpbag rollback <checkpoint>'. Nothing was changed.");
 
         // Refused before anything runs: a rollback without the rights it needs fails partway and sets the safety stop.
         if (action.Manifest.Elevation == "required" && !options.IsElevated())

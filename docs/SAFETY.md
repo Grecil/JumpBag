@@ -65,7 +65,7 @@ There are two ways to give the agent admin rights. Neither one asks you again fo
 
 **Open a session.** `jumpbag session start` shows one UAC prompt. It starts an elevated process, the broker, for 2 hours by default and 12 at most.
 
-- `jumpbag exec` runs commands through the broker. From a normal terminal, JumpBag's own commands use it by themselves. The read-only ones work even during a safety stop, so you can still look around.
+- `jumpbag exec` runs commands through the broker. From a normal terminal, most of JumpBag's own commands use it by themselves. `jumpbag network`, `drivers fix`, `watcher scan` and `setup` don't. Run `jumpbag network capture` through `jumpbag exec`. The fixers and setup need an elevated terminal for admin changes. The read-only commands that use the session work even during a safety stop, so you can still look around.
 - The broker borrows no other account's rights. Commands get the rights of the broker itself.
 - Only your account can reach the broker, and never over the network. It runs commands only for the agent that started it, and for that agent's children. Your other programs can only see its status and end it, as the tray does.
 - Claude Desktop, VS Code and Cursor are made of several processes with the same name. There, the agent is the app's main process, so its MCP server and its terminals share the session. In a terminal you opened yourself, the agent is that window's shell. A session needs an agent or a shell as its owner. If you start one straight from the Run box or a shortcut, it has neither, so it doesn't start.
@@ -99,6 +99,7 @@ An elevated run refuses a program, pack or journal that another account could ch
 These commands make the check when they run elevated: `run`, `undo`, `rollback --yes`, `checkpoint`, `capture`, `exec`, `recipe export`, `recipe drift`, `recipe apply`, `session start`, `journal settle` and `boot settle`.
 
 - They check the program, the packs and the journal. `rollback --yes`, `checkpoint`, `capture`, `recipe apply` and `session start` also check the checkpoints folder. `recipe drift` and `recipe apply` also check the recipe.
+- `network fix` and `drivers fix` make the check through `run` and `undo`. `setup --service` checks the folder that it installs from.
 - They make a missing journal or checkpoints folder first, and check the permissions that it got.
 - They check a link together with what it leads to, and refuse a link that they can't follow.
 

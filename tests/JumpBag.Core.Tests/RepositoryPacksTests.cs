@@ -42,7 +42,7 @@ public partial class RepositoryPacksTests
             {
                 var text = File.ReadAllText(file);
                 return OldSkillName().Matches(text).Select(m => m.Value)
-                    .Concat(PlaybookName().Matches(text).Select(m => m.Groups[1].Value).Where(name => !File.Exists(Path.Combine(playbooks, $"{name}.md"))))
+                    .Concat(PlaybookName().Matches(text).SelectMany(m => m.Groups.Values.Skip(1)).Where(g => g.Success).Select(g => g.Value).Where(name => !File.Exists(Path.Combine(playbooks, $"{name}.md"))))
                     .Select(name => $"{Path.GetRelativePath(Repo.Root, file)}: {name}");
             })
             .ToList();
@@ -53,6 +53,6 @@ public partial class RepositoryPacksTests
     [GeneratedRegex(@"\bwindows-[a-z-]+\b")]
     private static partial Regex OldSkillName();
 
-    [GeneratedRegex(@"\b([a-z-]+)\s+playbooks?\b")]
+    [GeneratedRegex(@"\b(?:([a-z-]+)\s+and\s+)?([a-z-]+)\s+playbooks?\b")]
     private static partial Regex PlaybookName();
 }

@@ -585,8 +585,8 @@ internal static class Cli
         writer.WriteLine("                                    Saves the current state first, so a rollback can be rolled back.");
         writer.WriteLine("      Common: --checkpoints <folder>, --journal <folder>");
         writer.WriteLine("  jumpbag session start [--for 2h]    One UAC prompt, then an administrator session for this agent (up to 12h).");
-        writer.WriteLine("                                    Takes a checkpoint first. JumpBag's own commands go through it");
-        writer.WriteLine("                                    from an unelevated terminal.");
+        writer.WriteLine("                                    Takes a checkpoint first. Most JumpBag commands go through it from an");
+        writer.WriteLine("                                    unelevated terminal. network, drivers fix, watcher scan and setup don't.");
         writer.WriteLine("  jumpbag session status | end        Show or end the session.");
         writer.WriteLine("  jumpbag exec [--yes] [--cwd D] [--timeout S] -- <program> [arguments]   or   jumpbag exec --ps \"<script>\"");
         writer.WriteLine("                                    Run one command with administrator rights (a session, or an elevated");

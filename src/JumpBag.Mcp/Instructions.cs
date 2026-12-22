@@ -33,7 +33,9 @@ internal static class Instructions
         "the PC and clears it (jumpbag safety-stop clear, jumpbag journal resolve). Never run those two yourself, and --yes doesn't lift it.\n" +
         "4. Administrator rights come from a session. `jumpbag session start` (or the start_session tool) shows the user one UAC prompt: " +
         "tell them it's coming, and never try to answer it. Then `jumpbag exec -- <program> <arguments>` (or the exec tool) runs commands " +
-        "with those rights, and JumpBag's own commands use the session by themselves. exec refuses the hazards " +
+        "with those rights. Most of JumpBag's own commands use the session by themselves. `jumpbag network`, `drivers fix`, `watcher scan` " +
+        "and `setup` don't. Run `jumpbag network capture` through `jumpbag exec`. The fixers and setup need an elevated terminal for admin " +
+        "changes. exec refuses the hazards " +
         "it recognizes until the user agrees (--yes, or approved = true). It can't recognize them all, so name any other hazard to the user " +
         "yourself before you run it. It runs nothing during a safety stop. JumpBag's own read-only commands " +
         "still run then, to look. The session takes a checkpoint first: " +
