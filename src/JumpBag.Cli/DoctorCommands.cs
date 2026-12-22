@@ -11,13 +11,15 @@ internal static class DoctorCommands
     public static int Run(string area, string[] options, TextWriter stdout, TextWriter stderr)
     {
         var passThrough = new List<string>();
-        string? packs = null;
+        string? packs = null, journalDir = null;
         for (var i = 0; i < options.Length; i++)
         {
             if (options[i] is "--packs" or "--journal" && i + 1 < options.Length)
             {
                 if (options[i] == "--packs")
                     packs = options[i + 1];
+                else
+                    journalDir = options[i + 1];
                 passThrough.AddRange([options[i], options[++i]]);
             }
             else
@@ -31,16 +33,24 @@ internal static class DoctorCommands
         foreach (var problem in catalog.Problems)
             stderr.WriteLine(problem);
 
-        var planner = new TransactionEngine(catalog, new Journal(Journal.DefaultDirectory));
+        var journal = new Journal(journalDir ?? Journal.DefaultDirectory);
+        var planner = new TransactionEngine(catalog, journal);
 
         ActionPlan Plan(SuggestedFix fix) => planner.Plan(fix.Action, fix.Parameters);
         FixOutcome Fix(SuggestedFix fix) => RunFix(fix, $"offline {area} fix", passThrough);
         FixOutcome PutBackRun(IReadOnlyList<string> ids) => PutBack(ids, $"offline {area} fix didn't help", passThrough);
+        string? Differences(IReadOnlyList<string> ids)
+        {
+            // Ids are oldest first; the comparison goes newest first, as the undo does.
+            var newestFirst = ids.Select(id => journal.Load(id) ?? throw new EngineException($"No change {id} in the journal.")).Reverse().ToList();
+            var found = planner.GroupDifferences(newestFirst);
+            return found.Count == 0 ? null : string.Join(Environment.NewLine, found.Select(d => GroupUndo.DifferenceLine(d.Entry, d.Differences)));
+        }
 
         var doctor = area switch
         {
-            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout, PutBackRun).Run,
-            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout) { PutBack = PutBackRun }.Run,
+            "network" => (Func<int>)new NetworkDoctor(() => NetworkDiagnoser.Run(), Plan, Fix, Console.In, stdout, PutBackRun, Differences).Run,
+            "drivers" => new Doctor(Doctors.DriversIntro, Doctors.DriversWorking, () => Doctors.Drivers(JumpBag.Core.Devices.DevicesCollector.Collect()), Plan, Fix, Console.In, stdout) { PutBack = PutBackRun, Differences = Differences }.Run,
             _ => throw new ArgumentOutOfRangeException(nameof(area)),
         };
 
@@ -76,7 +86,7 @@ internal static class DoctorCommands
 
     /// <summary>
     /// jumpbag undo --since the first --only these: exactly this run's changes, not any other made meanwhile. The typed
-    /// "y" stands for the approval.
+    /// "y" stands for the approval, and a typed "yes" for overwriting what else changed them.
     /// </summary>
     private static FixOutcome PutBack(IReadOnlyList<string> ids, string reason, List<string> passThrough)
     {

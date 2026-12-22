@@ -42,6 +42,9 @@ public sealed class Doctor(
     /// </summary>
     public Func<IReadOnlyList<string>, FixOutcome>? PutBack { get; init; }
 
+    /// <summary>What else changed what these changes touched since they ran, as undo --since shows it, or null when nothing did.</summary>
+    public Func<IReadOnlyList<string>, string?>? Differences { get; init; }
+
     private readonly List<string> fixesKept = [];
 
     /// <summary>0 when nothing is broken at the end, 1 otherwise.</summary>
@@ -73,7 +76,30 @@ public sealed class Doctor(
             return;
         }
 
+        if (WhatElseChanged() is { } differences)
+        {
+            output.WriteLine(differences);
+            if (Ask("Putting them back overwrites those changes (the journal keeps what it replaces). Type yes to go ahead: ") != "yes")
+            {
+                output.WriteLine($"Nothing was changed. To put them back anyway: jumpbag undo --since {fixesKept[0]} --only {string.Join(',', fixesKept)} --yes");
+                return;
+            }
+        }
+
         output.WriteLine(PutBack(fixesKept).Message);
+    }
+
+    /// <summary>The differences to show before putting back. A check that fails is shown too: it doesn't mean nothing changed.</summary>
+    private string? WhatElseChanged()
+    {
+        try
+        {
+            return Differences?.Invoke(fixesKept);
+        }
+        catch (Exception ex)
+        {
+            return $"JumpBag couldn't check whether something else changed what these changes touched: {EngineException.Describe(ex)}";
+        }
     }
 
     /// <summary>One round: check, and if something is broken, offer and run a fix. Null to go round again.</summary>
@@ -187,18 +213,4 @@ public sealed class Doctor(
         output.WriteLine();
         output.WriteLine(report.Summary);
     }
-
-    /// <summary>A journal entry as the person should hear it.</summary>
-    public static FixOutcome FromEntry(JournalEntry entry) => new FixOutcome(
-        entry.Outcome == Outcomes.Committed,
-        entry.Outcome switch
-        {
-            Outcomes.Committed when !entry.Irreversible => $"Done. To undo it: jumpbag undo {entry.Id}",
-            Outcomes.Committed => "Done.",
-            Outcomes.RolledBack => $"That didn't help, so it was put back as it was. {entry.Error}",
-            _ => $"The fix did not finish ({entry.Outcome}). {entry.Error}",
-        })
-    {
-        EntryId = entry.Outcome == Outcomes.Committed && !entry.Irreversible ? entry.Id : null,
-    };
 }

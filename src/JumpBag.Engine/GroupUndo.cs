@@ -80,6 +80,10 @@ public static class GroupUndo
         return new GroupUndoResult(undone, null, null, []);
     }
 
+    /// <summary>What else changed what a change touched, as undo --since and the fixers show it.</summary>
+    public static string DifferenceLine(JournalEntry entry, string details) =>
+        $"Something else changed what {entry.Id} ({entry.ActionId}) touched after it ran: {details}.";
+
     /// <summary>One line per change, as the plan and the summary show them.</summary>
     public static string Line(GroupUndoItem item)
     {

@@ -13,12 +13,7 @@ public sealed class NetworkDoctor
 
     private readonly Doctor doctor;
 
-    public NetworkDoctor(Func<NetworkDiagnosis> diagnose, Func<SuggestedFix, ActionPlan> plan, Func<SuggestedFix, JournalEntry> run, TextReader input, TextWriter output)
-        : this(diagnose, plan, fix => Doctor.FromEntry(run(fix)), input, output)
-    {
-    }
-
-    public NetworkDoctor(Func<NetworkDiagnosis> diagnose, Func<SuggestedFix, ActionPlan> plan, Func<SuggestedFix, FixOutcome> run, TextReader input, TextWriter output, Func<IReadOnlyList<string>, FixOutcome>? putBack = null) =>
+    public NetworkDoctor(Func<NetworkDiagnosis> diagnose, Func<SuggestedFix, ActionPlan> plan, Func<SuggestedFix, FixOutcome> run, TextReader input, TextWriter output, Func<IReadOnlyList<string>, FixOutcome>? putBack = null, Func<IReadOnlyList<string>, string?>? differences = null) =>
         doctor = new Doctor(
             "Checking the network. This works offline; nothing changes without your OK.",
             "Working. Changes that could cut the connection wait a few seconds and check the network before they're kept.",
@@ -29,6 +24,7 @@ public sealed class NetworkDoctor
             output)
         {
             PutBack = putBack,
+            Differences = differences,
         };
 
     /// <summary>0 when the network works at the end, 1 otherwise.</summary>

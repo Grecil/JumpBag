@@ -138,15 +138,71 @@ public sealed class DoctorsTests
     [Fact]
     public void AHazardRunsAfterATypedYes()
     {
+        var ran = 0;
         var output = new StringWriter();
         var reports = new Queue<DoctorReport>([Broken(), Healthy()]);
         var doctor = new Doctor("intro", "working",
             () => reports.Count > 1 ? reports.Dequeue() : reports.Peek(),
             HazardPlan,
-            _ => new FixOutcome(true, "done"),
+            _ =>
+            {
+                ran++;
+                return new FixOutcome(true, "done");
+            },
             new StringReader("yes\n"),
             output);
 
         Assert.Equal(0, doctor.Run());
+        Assert.Equal(1, ran);
+        Assert.Contains("HAZARD: Removing a driver from the driver store", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("y\n", 0)]
+    [InlineData("", 0)] // input closed: no one to ask
+    [InlineData("yes\n", 1)]
+    public void PutBackShowsWhatElseChangedAndNeedsATypedYes(string answer, int expected)
+    {
+        var output = new StringWriter();
+        var putBacks = 0;
+        var doctor = new Doctor("intro", "working",
+            () => Broken(),
+            fix => HazardPlan(fix) with { Hazards = [] },
+            _ => new FixOutcome(true, "done") { EntryId = "e1" },
+            new StringReader("y\nn\ny\n" + answer), // run the fix, not a second time, put it back, then the answer
+            output)
+        {
+            Differences = _ => "Something else changed what e1 (drivers.rollback) touched after it ran: x.",
+            PutBack = _ =>
+            {
+                putBacks++;
+                return new FixOutcome(true, "put back");
+            },
+        };
+
+        Assert.Equal(1, doctor.Run());
+        Assert.Equal(expected, putBacks);
+        Assert.Contains("Something else changed what e1", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(expected == 0, output.ToString().Contains("Nothing was changed. To put them back anyway: jumpbag undo --since e1 --only e1 --yes", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACheckForOtherChangesThatFailsIsShownAndNeedsATypedYes()
+    {
+        var output = new StringWriter();
+        var doctor = new Doctor("intro", "working",
+            () => Broken(),
+            fix => HazardPlan(fix) with { Hazards = [] },
+            _ => new FixOutcome(true, "done") { EntryId = "e1" },
+            new StringReader("y\nn\ny\ny\n"),
+            output)
+        {
+            Differences = _ => throw new EngineException("Another change is in progress."),
+            PutBack = _ => throw new InvalidOperationException("nothing should be put back"),
+        };
+
+        Assert.Equal(1, doctor.Run());
+        Assert.Contains("couldn't check whether something else changed", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Another change is in progress.", output.ToString(), StringComparison.Ordinal);
     }
 }

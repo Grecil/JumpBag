@@ -212,7 +212,7 @@ internal static class ActionCommands
         if (!options.Yes && engine.GroupDifferences(plan.ToUndo.Select(i => i.Entry).ToList()) is { Count: > 0 } differences)
         {
             foreach (var (entry, details) in differences)
-                stdout.WriteLine($"Something else changed what {entry.Id} ({entry.ActionId}) touched after it ran: {details}.");
+                stdout.WriteLine(GroupUndo.DifferenceLine(entry, details));
             var onlyArg = options.OnlyText is { } typed ? $" --only {(typed.Any(char.IsWhiteSpace) ? $"\"{typed}\"" : typed)}" : "";
             return Fail(stdout, $"Run 'jumpbag undo --since {since}{onlyArg} --yes' to put back the saved states anyway (each undo's journal entry saves what it replaces). Nothing was changed.");
         }

@@ -35,7 +35,9 @@ public class NetworkDoctorTests
             fix =>
             {
                 Ran.Add(fix);
-                return new JournalEntry { Id = "20261122-000000-abcdef", ActionId = fix.Action, Outcome = Outcome, Error = Outcome == Outcomes.Committed ? null : "Dead-man's switch reverted it." };
+                return Outcome == Outcomes.Committed
+                    ? new FixOutcome(true, "Done. To undo it: jumpbag undo 20261122-000000-abcdef") { EntryId = "20261122-000000-abcdef" }
+                    : new FixOutcome(false, "That didn't help, so it was put back as it was. Dead-man's switch reverted it.");
             },
             new StringReader(answers),
             Output).Run();
