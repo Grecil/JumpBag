@@ -148,7 +148,7 @@ public sealed class RecipeRunner(ActionCatalog catalog, Journal journal, Transac
             Directory = folder,
             Approved = true, // apply --yes: the person read the recipe (show) and agreed
             RequestedBy = "recipe",
-            TimeoutSeconds = 3600,
+            TimeoutSeconds = ExecRunner.MaxTimeoutSeconds,
         };
         var reply = new ExecRunner(journal).Run(request, line => progress("     " + line.Text));
         if (reply.Type == "refused")

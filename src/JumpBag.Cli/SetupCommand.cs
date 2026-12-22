@@ -722,7 +722,7 @@ internal static class SetupCommand
             var (deleted, error) = ScheduledTasks.Delete(task);
             if (!deleted)
             {
-                stderr.WriteLine($"The scheduled task {task} couldn't be deleted: {error}. Delete it in Task Scheduler.");
+                stderr.WriteLine($"The scheduled task {task} couldn't be deleted: {error.TrimEnd('.')}. Delete it in Task Scheduler.");
                 ok = false;
             }
         }

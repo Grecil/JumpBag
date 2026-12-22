@@ -43,7 +43,7 @@ public static class RoundTrip
 
         var why = release.Value
             ? "Round trips and scenarios change Windows for real (network, services, registry, power settings), so a release build runs them only in Windows Sandbox: use tests/sandbox/Invoke-RoundTrips.ps1 -Release <zip>."
-            : "Round trips change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, or in a virtual machine an administrator marked disposable (HKLM\\SOFTWARE\\JumpBag\\Testing, DisposableMachine = 1; CI's workflow sets it on its hosted runner). Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
+            : "Round trips and scenarios change Windows for real (network, services, registry, power settings), so they run only in Windows Sandbox, or in a virtual machine an administrator marked disposable (HKLM\\SOFTWARE\\JumpBag\\Testing, DisposableMachine = 1; CI's workflow sets it on its hosted runner). Use tests/sandbox/Invoke-RoundTrips.ps1 to run them in Windows Sandbox.";
         if (!isVirtual())
             return why + " This PC isn't a virtual machine.";
         if (userName.Equals("WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase) && hasSandboxService())

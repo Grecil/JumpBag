@@ -177,6 +177,20 @@ public sealed class JournalDurabilityTests : IDisposable
         Assert.False(File.Exists(Path.Combine(JournalDir, "open", "bad-cli")));
     }
 
+    [Fact]
+    public void AReadOnlyCommandRefusesAnOptionItDoesNotKnow()
+    {
+        var dll = FindCliDll();
+
+        var refused = ProcessRunner.Run("dotnet", [dll, "findings", "--nope"], TimeSpan.FromSeconds(30))!;
+        Assert.Equal(2, refused.ExitCode);
+        Assert.Contains("Unknown command", refused.Error, StringComparison.Ordinal);
+
+        // --help after a command isn't an unknown option: the command still runs.
+        var help = ProcessRunner.Run("dotnet", [dll, "findings", "--help"], TimeSpan.FromSeconds(30))!;
+        Assert.Equal(0, help.ExitCode);
+    }
+
     internal static string FindCliDll()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

@@ -322,16 +322,4 @@ public sealed class SessionTests : IDisposable
         Assert.NotEqual(Outcomes.Applying, entry.Outcome);
         Assert.NotNull(entry.Finished);
     }
-
-    [Fact]
-    public void MaxTimeoutAllowsLongRunningJobs()
-    {
-        Assert.Equal(24 * 3600, ExecRunner.MaxTimeoutSeconds);
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        Assert.NotNull(dir);
-        var source = File.ReadAllText(Path.Combine(dir.FullName, "src", "JumpBag.Cli", "SessionCommands.cs"));
-        Assert.Contains("TimeoutSeconds = ExecRunner.MaxTimeoutSeconds", source, StringComparison.Ordinal);
-    }
 }

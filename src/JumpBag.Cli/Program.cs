@@ -21,6 +21,12 @@ internal static class Cli
         if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
             return SessionCommands.Forward(args, stdout, stderr);
 
+        // These read-only commands ignore --help and -h, and refuse any other option they don't know.
+        if (args is ["checkup" or "displays" or "printers" or "audio" or "accounts" or "sharing" or "findings" or "activity" or "power"
+                or "policies" or "kernel-memory" or "folders" or "bluetooth" or "camera" or "settings" or "dev" or "repair-status", "--help" or "-h"]
+            or ["permissions", _, "--help" or "-h"] or ["watcher", "scan", "--help" or "-h"])
+            args = args[..^1];
+
         switch (args)
         {
             case []:
@@ -162,7 +168,7 @@ internal static class Cli
                 return cim.Error is null ? 0 : 1;
             }
 
-            case ["checkup", .. var rest]:
+            case ["checkup"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Checkup.Checkup.Run()));
                 return 0;
 
@@ -196,15 +202,15 @@ internal static class Cli
                 return 0;
             }
 
-            case ["displays", .. var rest]:
+            case ["displays"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.DisplayCollector.Collect()));
                 return 0;
 
-            case ["printers", .. var rest]:
+            case ["printers"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.PrinterCollector.Collect()));
                 return 0;
 
-            case ["audio", .. var rest]:
+            case ["audio"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.AudioCollector.Collect()));
                 return 0;
 
@@ -271,49 +277,46 @@ internal static class Cli
                 }
             }
 
-            case ["permissions", var permissionsPath, .. var rest]:
+            case ["permissions", var permissionsPath]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.PermissionsCollector.Collect(permissionsPath)));
                 return 0;
 
-            case ["accounts", .. var rest]:
+            case ["accounts"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.AccountsCollector.Collect()));
                 return 0;
 
-            case ["sharing", .. var rest]:
+            case ["sharing"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Sharing.SharingCollector.Collect()));
                 return 0;
 
-            case ["watcher", "scan", .. var rest]:
+            case ["watcher", "scan", .. var rest] when rest is [] or ["--days", _]:
             {
-                var days = rest.SkipWhile(a => a != "--days").Skip(1).FirstOrDefault() is { } d && int.TryParse(d, out var n) ? Math.Clamp(n, 1, 90) : JumpBag.Core.Watcher.Watcher.HistoryDays;
+                var days = rest is [_, var d] && int.TryParse(d, out var n) ? Math.Clamp(n, 1, 90) : JumpBag.Core.Watcher.Watcher.HistoryDays;
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Scan(ActionCommands.DefaultPacksRoot(), days)));
                 return 0;
             }
 
-            case ["findings", .. var rest]:
+            case ["findings"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Read()));
                 return 0;
 
-            case ["activity", .. var rest]:
+            case ["activity"]:
                 stdout.WriteLine(InsightJson.Serialize(ActivityCollector.Collect()));
                 return 0;
 
-            case ["power", .. var rest]:
+            case ["power"]:
                 stdout.WriteLine(InsightJson.Serialize(PowerCollector.Collect()));
                 return 0;
 
-            case ["policies", .. var rest]:
-            {
-                var find = rest.SkipWhile(a => a != "--find").Skip(1).FirstOrDefault();
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.PolicyCollector.Collect(find)));
-                return 0;
-            }
-
-            case ["kernel-memory", .. var rest]:
-                stdout.WriteLine(InsightJson.Serialize(KernelMemoryCollector.Collect(rest.Contains("--remember"))));
+            case ["policies", .. var rest] when rest is [] or ["--find", _]:
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.PolicyCollector.Collect(rest.ElementAtOrDefault(1))));
                 return 0;
 
-            case ["folders", .. var rest]:
+            case ["kernel-memory", .. var rest] when rest is [] or ["--remember"]:
+                stdout.WriteLine(InsightJson.Serialize(KernelMemoryCollector.Collect(rest is not [])));
+                return 0;
+
+            case ["folders"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.UserFoldersCollector.Collect()));
                 return 0;
 
@@ -340,26 +343,23 @@ internal static class Cli
                 return 0;
             }
 
-            case ["bluetooth", .. var rest]:
+            case ["bluetooth"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.BluetoothCollector.Collect()));
                 return 0;
 
-            case ["camera", .. var rest]:
+            case ["camera"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Peripherals.CameraCollector.Collect()));
                 return 0;
 
-            case ["settings", .. var rest]:
-            {
-                var find = rest.SkipWhile(a => a != "--find-layout").Skip(1).FirstOrDefault();
-                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.EverydaySettingsCollector.Collect(find)));
+            case ["settings", .. var rest] when rest is [] or ["--find-layout", _]:
+                stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Settings.EverydaySettingsCollector.Collect(rest.ElementAtOrDefault(1))));
                 return 0;
-            }
 
-            case ["dev", .. var rest]:
+            case ["dev"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Developer.DevEnvironmentCollector.Collect()));
                 return 0;
 
-            case ["repair-status", .. var rest]:
+            case ["repair-status"]:
                 stdout.WriteLine(InsightJson.Serialize(RepairCollector.Collect()));
                 return 0;
 

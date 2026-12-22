@@ -69,7 +69,7 @@ internal static class ScenarioCommand
 
         if (JumpBag.Engine.RoundTrip.WhyNotDisposable() is { } why)
         {
-            stderr.WriteLine(why.Replace("Round trips", "Scenarios", StringComparison.Ordinal));
+            stderr.WriteLine(why);
             return 1;
         }
 
