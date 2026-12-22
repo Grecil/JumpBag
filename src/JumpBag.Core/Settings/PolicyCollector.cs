@@ -33,6 +33,8 @@ public sealed record PolicyReport
     /// <summary>The policies themselves (all, or those matching --find), up to 200.</summary>
     public List<PolicyEntry> Policies { get; init; } = [];
 
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -79,7 +81,7 @@ public static class PolicyCollector
         };
         if (listed.Count > MaxListed)
             notes.Add($"{listed.Count - MaxListed} more policies aren't listed; narrow them with find.");
-        return report with { Findings = Findings(report, entries) };
+        return report with { Problems = Problems(report, entries), Findings = Findings(report, entries) };
     }
 
     // ----- reading -----
@@ -333,6 +335,14 @@ public static class PolicyCollector
 
     // ----- findings -----
 
+    internal static List<string> Problems(PolicyReport r, List<PolicyEntry> entries)
+    {
+        var problems = new List<string>();
+        if (entries.Any(e => e.Area.StartsWith("CurrentVersion", StringComparison.Ordinal) && (e.Name is "DisableTaskMgr" or "DisableRegistryTools") && e.Value != "0") && !r.Management.ByOrganisation)
+            problems.Add("Task Manager or Registry Editor is blocked on a PC no organisation manages. That is a classic malware sign: run a full Microsoft Defender scan (or the offline scan) before removing the block.");
+        return problems;
+    }
+
     internal static List<string> Findings(PolicyReport r, List<PolicyEntry> entries)
     {
         var findings = new List<string>();
@@ -360,9 +370,6 @@ public static class PolicyCollector
             var forced = entries.Count(e => BrowserArea(e.Area) == browser && e.Area.EndsWith("ExtensionInstallForcelist", StringComparison.OrdinalIgnoreCase));
             findings.Add($"{browser} has {count} policies, so it says \"Managed by your organization\"{(forced > 0 ? $", and force-installs {forced} extension(s) that can't be removed: on a home PC, check each one, as adware uses this" : "")}. {browser}'s policy page (edge://policy, chrome://policy) lists them.");
         }
-
-        if (entries.Any(e => e.Area.StartsWith("CurrentVersion", StringComparison.Ordinal) && (e.Name is "DisableTaskMgr" or "DisableRegistryTools") && e.Value != "0") && !m.ByOrganisation)
-            findings.Add("Task Manager or Registry Editor is blocked on a PC no organisation manages. That is a classic malware sign: run a full Microsoft Defender scan (or the offline scan) before removing the block.");
 
         return findings;
     }

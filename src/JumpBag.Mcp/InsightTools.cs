@@ -54,7 +54,7 @@ public static class InsightTools
         InsightJson.Serialize(ServicesCollector.Collect(include_microsoft));
 
     [McpServerTool(Name = "get_security_status", Title = "Security status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Security posture, read only: antivirus products, Microsoft Defender status, firewall per profile, Secure Boot, BitLocker on the system drive, TPM, UAC, Remote Desktop, the last Windows update installed, and whether the user is an administrator. Findings say which protections are off or out of date, and how to turn them on.")]
+    [Description("Security posture, read only: antivirus products, Microsoft Defender status, firewall per profile, Secure Boot, BitLocker on the system drive, TPM, UAC, Remote Desktop, the last Windows update installed, and whether the user is an administrator. Problems and findings say which protections are off or out of date, and how to turn them on.")]
     public static string GetSecurityStatus() => InsightJson.Serialize(SecurityCollector.Collect());
 
     [McpServerTool(Name = "get_recovery_options", Title = "File recovery options", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

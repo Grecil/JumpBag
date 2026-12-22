@@ -13,7 +13,7 @@ internal static class Instructions
         "names, addresses, Wi-Fi networks and values nothing is masked.\n\n" +
         "Rules:\n" +
         "1. Look first. For a broad question (\"something's wrong\", \"check my PC\") start with get_checkup; otherwise start with the " +
-        "focused tool for the area. Its findings usually name the cause and the action that fixes it, faster and more accurately than raw " +
+        "focused tool for the area. Its problems (what is broken now) and findings usually name the cause and the action that fixes it, faster and more accurately than raw " +
         "commands. Every result has notes: say once what wasn't available (often it needs administrator rights: rule 4).\n" +
         "2. Go deeper freely. When no tool covers something, use query_registry, query_cim, query_event_log or your own shell. To change " +
         "something, prefer a JumpBag action when one exists. The `jumpbag` CLI is on PATH (its full path is " +

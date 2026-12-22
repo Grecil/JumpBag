@@ -14,7 +14,8 @@ It reads the registry, WMI, file attributes and the DISM API. It never runs `wsl
 | `wsl` | Store WSL or the old built-in one, with its version and service. Each distro's WSL version, state, location and disk size, which one is the default, and a disk that's missing, sparse, compressed or encrypted. Whether the WSL VM runs, and its memory. Docker Desktop's data disk. `.wslconfig` settings, and mistakes that WSL ignores without telling you: unknown keys, the wrong section, bad values, duplicates, a `.wslconfig.txt` |
 | `vmApps` | VirtualBox, VMware Workstation and Player, Docker Desktop, BlueStacks, LDPlayer, MEmu, NoxPlayer |
 | `error` | With `error="<code or message>"`: what the error means, its causes and fixes. `onThisPc` has the facts on this PC that confirm or rule out each cause |
-| `findings` | The problems in plain words, with the action that fixes each one |
+| `problems` | What is broken now, in plain words, with the fix |
+| `findings` | What else can cause trouble, in plain words, with the fix |
 
 ```powershell
 jumpbag wsl

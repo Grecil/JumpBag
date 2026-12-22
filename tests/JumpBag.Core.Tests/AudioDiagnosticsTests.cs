@@ -55,21 +55,21 @@ public sealed class AudioDiagnosticsTests
 
         Assert.Contains(active, d => d.SampleRate > 0 && d.Format is not null && d.Connection is not null);
     }
-    // A disabled audio service means no sound at all, so it comes first and names the fix.
+    // A disabled audio service means no sound at all, so it is a problem and names the fix.
     [Theory]
     [InlineData("Audiosrv", "Windows Audio service")]
     [InlineData("AudioEndpointBuilder", "Windows Audio Endpoint Builder service")]
-    public void ADisabledAudioServiceComesFirst(string service, string named)
+    public void ADisabledAudioServiceIsAProblem(string service, string named)
     {
         var report = new AudioReport { Services = new() { [service] = "Stopped, start Disabled" } };
 
-        var first = AudioCollector.Findings(report)[0];
+        var problem = Assert.Single(AudioCollector.Problems(report));
 
-        Assert.Contains(named, first, StringComparison.Ordinal);
-        Assert.Contains($"services.start-type.set name={service} start_type=Automatic", first, StringComparison.Ordinal);
+        Assert.Contains(named, problem, StringComparison.Ordinal);
+        Assert.Contains($"services.start-type.set name={service} start_type=Automatic", problem, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void RunningAudioServicesAreNotAFinding() =>
-        Assert.DoesNotContain(AudioCollector.Findings(new AudioReport { Services = new() { ["Audiosrv"] = "Running, start Auto" } }), f => f.Contains("service", StringComparison.Ordinal));
+    public void RunningAudioServicesAreNotAProblem() =>
+        Assert.Empty(AudioCollector.Problems(new AudioReport { Services = new() { ["Audiosrv"] = "Running, start Auto" } }));
 }

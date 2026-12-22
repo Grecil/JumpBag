@@ -12,7 +12,7 @@ The scenarios are in `tests/scenarios/scenarios.yaml`. Each one has these fields
 | `plant` | PowerShell that creates the fault. It runs as an administrator |
 | `cleanup` | PowerShell that removes the fault, so the next scenario starts clean |
 | `check` | The `jumpbag` command whose JSON should explain the fault. The MCP tool returns the same data |
-| `expect.finding` | A regular expression that one finding must match |
+| `expect.finding` | A regular expression that one of the `problems` or `findings` must match |
 | `expect.action` | The action id, or the start of one, that the finding or a network fix must name. Leave it out when no action applies and the explanation is the answer |
 
 ## Running them

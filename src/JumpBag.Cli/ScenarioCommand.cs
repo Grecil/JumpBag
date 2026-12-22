@@ -168,7 +168,7 @@ internal static class ScenarioCommand
         return (Passed, Short(matching[0]));
     }
 
-    /// <summary>Every string under a "findings" or "explained" array, and every entry of a "fixes" array as JSON.</summary>
+    /// <summary>Every string under a "findings", "problems" or "explained" array, and every entry of a "fixes" array as JSON.</summary>
     internal static (List<string> Findings, List<string> Fixes) Findings(string json)
     {
         var findings = new List<string>();
@@ -183,7 +183,7 @@ internal static class ScenarioCommand
                 case JsonObject obj:
                     foreach (var (key, value) in obj)
                     {
-                        if (key is "findings" or "explained" && value is JsonArray list)
+                        if (key is "findings" or "problems" or "explained" && value is JsonArray list)
                             findings.AddRange(list.SelectMany(Strings));
                         else if (key == "fixes" && value is JsonArray fixList)
                             fixes.AddRange(fixList.Select(f => f?.ToJsonString() ?? ""));

@@ -25,6 +25,9 @@ public sealed record RepairReport
 
     /// <summary>Windows RE and the EFI, System Reserved and recovery partitions, with their free space.</summary>
     public RecoveryEnvironment? Recovery { get; init; }
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -72,7 +75,8 @@ public static partial class RepairCollector
             UpdateFailures = failures,
             UpdateCacheGb = cache,
             Recovery = recovery,
-            Findings = [.. Findings(store, files, reasons, services, failures, cache), .. BootPartitions.Findings(recovery), .. ManagedUpdateFindings(JumpBag.Core.Settings.UpdateManagement.Read())],
+            Problems = Problems(store, services),
+            Findings = [.. Findings(files, reasons, failures, cache), .. BootPartitions.Findings(recovery), .. ManagedUpdateFindings(JumpBag.Core.Settings.UpdateManagement.Read())],
             Notes = notes,
         };
     }
@@ -362,13 +366,22 @@ public static partial class RepairCollector
         return findings;
     }
 
-    internal static List<string> Findings(string? store, SystemFileScan? files, List<string> restart, Dictionary<string, string> services, List<UpdateFailure> failures, double? cacheGb)
+    internal static List<string> Problems(string? store, Dictionary<string, string> services)
+    {
+        var problems = new List<string>();
+        if (store is "repairable")
+            problems.Add("The component store (the source Windows repairs itself from) is damaged but repairable: run repair.dism-restorehealth, then repair.sfc.");
+        else if (store is "not repairable")
+            problems.Add("The component store is damaged beyond DISM's repair: an in-place upgrade (reinstall keeping files and apps) is the fix.");
+
+        foreach (var (name, state) in services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
+            problems.Add($"The {name} service is disabled, so Windows Update can't work. \"Debloat\" or \"privacy\" tools often do this. Turn it back on with services.start-type.set name={name} start_type={UpdateServiceDefaults.GetValueOrDefault(name, "Manual")} (Windows' own setting; undo puts back the current one).");
+        return problems;
+    }
+
+    internal static List<string> Findings(SystemFileScan? files, List<string> restart, List<UpdateFailure> failures, double? cacheGb)
     {
         var findings = new List<string>();
-        if (store is "repairable")
-            findings.Add("The component store (the source Windows repairs itself from) is damaged but repairable: run repair.dism-restorehealth, then repair.sfc.");
-        else if (store is "not repairable")
-            findings.Add("The component store is damaged beyond DISM's repair: an in-place upgrade (reinstall keeping files and apps) is the fix.");
 
         if (files is { UnrepairableFiles: > 0 })
             findings.Add($"SFC found {files.UnrepairableFiles} system file(s) it couldn't repair (last on {files.LastProblem:yyyy-MM-dd}): run DISM RestoreHealth first, then SFC again.");
@@ -377,9 +390,6 @@ public static partial class RepairCollector
 
         if (restart.Count > 0)
             findings.Add($"A restart is pending: {string.Join("; ", restart)}. Restart before repairing or updating anything else.");
-
-        foreach (var (name, state) in services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
-            findings.Add($"The {name} service is disabled, so Windows Update can't work. \"Debloat\" or \"privacy\" tools often do this. Turn it back on with services.start-type.set name={name} start_type={UpdateServiceDefaults.GetValueOrDefault(name, "Manual")} (Windows' own setting; undo puts back the current one).");
 
         foreach (var group in failures.GroupBy(f => f.Code).OrderByDescending(g => g.Count()))
         {

@@ -51,6 +51,6 @@ public sealed class CameraTests
     [InlineData("problem", "device error 10")]
     public void ExplainsADeviceThatIsOffOrBroken(string state, string expected)
     {
-        Assert.Contains(expected, Assert.Single(CameraCollector.Findings(Report(state: state))), StringComparison.Ordinal);
+        Assert.Contains(expected, Assert.Single(CameraCollector.Problems(Report(state: state))), StringComparison.Ordinal);
     }
 }

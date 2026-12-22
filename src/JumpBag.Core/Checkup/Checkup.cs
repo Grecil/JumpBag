@@ -316,6 +316,10 @@ public static partial class Checkup
             yield break;
         }
 
+        // What the tool sees broken now.
+        foreach (var text in Strings(json["problems"]))
+            yield return new(source.Area, Problem, Clip(text), source.Tool, Actions(text));
+
         // Plain sentences without a severity of their own: a warning is right for most, and guessing from the words isn't.
         foreach (var text in Strings(json["findings"]))
             yield return new(source.Area, Warning, Clip(text), source.Tool, Actions(text));

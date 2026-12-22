@@ -102,7 +102,7 @@ public sealed class PolicyTests
     {
         var report = Build(Home, null, P(@"CurrentVersion\Policies\System", "DisableTaskMgr", "1", scope: "user"));
 
-        Assert.Contains(report.Findings, f => f.Contains("malware sign", StringComparison.Ordinal));
+        Assert.Contains(report.Problems, f => f.Contains("malware sign", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class PolicyTests
     {
         var report = Build(Home, null, P(@"CurrentVersion\Policies\System", "DisableRegistryTools", "2", scope: "user"));
 
-        Assert.Contains(report.Findings, f => f.Contains("malware sign", StringComparison.Ordinal));
+        Assert.Contains(report.Problems, f => f.Contains("malware sign", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class PolicyTests
     {
         var report = Build(Home, null, P(@"CurrentVersion\Policies\System", "DisableTaskMgr", "0", scope: "user"));
 
-        Assert.DoesNotContain(report.Findings, f => f.Contains("malware sign", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Problems, f => f.Contains("malware sign", StringComparison.Ordinal));
     }
 
     [Fact]

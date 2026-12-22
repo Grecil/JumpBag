@@ -17,6 +17,9 @@ public sealed record PrintersReport
 
     public List<PrinterInfo> Printers { get; init; } = [];
     public List<PrintJobInfo> Jobs { get; init; } = [];
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -61,6 +64,7 @@ public static class PrinterCollector
             WindowsManagesDefault = legacy is null ? true : legacy == 0,
             Printers = printers,
             Jobs = [.. jobs.Select(j => new PrintJobInfo(j.Printer, j.Document, j.Owner, j.Status.Trim(), IsStuck(j.Status)))],
+            Problems = Problems(spooler),
             Findings = Findings(spooler, printers),
             Notes = notes,
         };
@@ -84,13 +88,21 @@ public static class PrinterCollector
         _ => $"status {status}",
     };
 
+    private static bool Disabled(string spooler) => spooler.Contains("Disabled", StringComparison.OrdinalIgnoreCase);
+
+    internal static List<string> Problems(string? spooler)
+    {
+        var problems = new List<string>();
+        if (spooler is not null && !spooler.StartsWith("Running", StringComparison.OrdinalIgnoreCase) && Disabled(spooler))
+            problems.Add($"The print spooler is disabled ({spooler}), so nothing can print and printers vanish from Settings. \"Debloat\" tools often do this: services.start-type.set name=Spooler start_type=Automatic.");
+        return problems;
+    }
+
     internal static List<string> Findings(string? spooler, List<PrinterInfo> printers)
     {
         var findings = new List<string>();
-        if (spooler is not null && !spooler.StartsWith("Running", StringComparison.OrdinalIgnoreCase))
-            findings.Add(spooler.Contains("Disabled", StringComparison.OrdinalIgnoreCase)
-                ? $"The print spooler is disabled ({spooler}), so nothing can print and printers vanish from Settings. \"Debloat\" tools often do this: services.start-type.set name=Spooler start_type=Automatic."
-                : $"The print spooler isn't running ({spooler}), so nothing can print. A restart usually starts it again; if it keeps stopping, a printer driver is crashing it (get_devices).");
+        if (spooler is not null && !spooler.StartsWith("Running", StringComparison.OrdinalIgnoreCase) && !Disabled(spooler))
+            findings.Add($"The print spooler isn't running ({spooler}), so nothing can print. A restart usually starts it again; if it keeps stopping, a printer driver is crashing it (get_devices).");
         foreach (var p in printers.Where(p => p.StuckJobs > 0))
             findings.Add($"{p.Name} has {p.StuckJobs} stuck job(s), which block everything behind them: printers.queue.clear printer=\"{p.Name}\".");
         foreach (var p in printers.Where(p => p.Offline && !p.Name.StartsWith("Microsoft", StringComparison.Ordinal)))

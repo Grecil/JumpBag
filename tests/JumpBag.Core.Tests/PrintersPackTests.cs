@@ -69,8 +69,10 @@ public sealed class PrintersPackTests : IDisposable
 
         var findings = PrinterCollector.Findings("Stopped, start Disabled", printers);
 
-        Assert.Contains(findings, f => f.StartsWith("The print spooler is disabled", StringComparison.Ordinal)
-            && f.Contains("services.start-type.set name=Spooler start_type=Automatic", StringComparison.Ordinal));
+        var problem = Assert.Single(PrinterCollector.Problems("Stopped, start Disabled"));
+        Assert.StartsWith("The print spooler is disabled", problem, StringComparison.Ordinal);
+        Assert.Contains("services.start-type.set name=Spooler start_type=Automatic", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain(findings, f => f.Contains("spooler", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("1 stuck job(s)", StringComparison.Ordinal) && f.Contains("printers.queue.clear", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("work offline", StringComparison.Ordinal));
     }

@@ -24,6 +24,9 @@ public sealed record BluetoothReport
     public string? SupportService { get; init; }
 
     public List<BluetoothDevice> Devices { get; init; } = [];
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -70,7 +73,7 @@ public static partial class BluetoothCollector
             Devices = devices.OrderByDescending(d => d.Connected == true).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList(),
             Notes = notes,
         };
-        return report with { Findings = Findings(report) };
+        return report with { Problems = Problems(report), Findings = Findings(report) };
     }
 
     /// <summary>A paired device's own node: BTHENUM\DEV_... (classic) or BTHLE\DEV_... (low energy); its service nodes are left out.</summary>
@@ -133,6 +136,19 @@ public static partial class BluetoothCollector
         return service is null ? null : $"{Wmi.Str(service, "State")}, start {Wmi.Str(service, "StartMode")}";
     }
 
+    internal static List<string> Problems(BluetoothReport r)
+    {
+        var problems = new List<string>();
+        foreach (var a in r.Adapters.Where(a => a.State == "disabled"))
+            problems.Add($"{a.Name} is disabled in Device Manager, so Bluetooth is gone from Settings. Enable it there (right-click, Enable device).");
+        foreach (var a in r.Adapters.Where(a => a.State == "problem"))
+            problems.Add($"{a.Name} has a driver problem ({a.Problem}). get_devices explains the code and the drivers available; a restart, then the PC maker's Bluetooth driver, are the usual fixes.");
+
+        if (r.Adapters.Count > 0 && r.SupportService is { } service && service.Contains("Disabled", StringComparison.OrdinalIgnoreCase))
+            problems.Add("The Bluetooth Support Service is disabled, so devices can't pair or reconnect. \"Debloat\" tools often do this; set it back to Manual (services.start-type.set).");
+        return problems;
+    }
+
     internal static List<string> Findings(BluetoothReport r)
     {
         var findings = new List<string>();
@@ -142,14 +158,7 @@ public static partial class BluetoothCollector
             return findings;
         }
 
-        foreach (var a in r.Adapters.Where(a => a.State == "disabled"))
-            findings.Add($"{a.Name} is disabled in Device Manager, so Bluetooth is gone from Settings. Enable it there (right-click, Enable device).");
-        foreach (var a in r.Adapters.Where(a => a.State == "problem"))
-            findings.Add($"{a.Name} has a driver problem ({a.Problem}). get_devices explains the code and the drivers available; a restart, then the PC maker's Bluetooth driver, are the usual fixes.");
-
-        if (r.SupportService is { } service && service.Contains("Disabled", StringComparison.OrdinalIgnoreCase))
-            findings.Add("The Bluetooth Support Service is disabled, so devices can't pair or reconnect. \"Debloat\" tools often do this; set it back to Manual (services.start-type.set).");
-        else if (r.SupportService is { } stopped && stopped.StartsWith("Stopped", StringComparison.OrdinalIgnoreCase) && r.Devices.Any(d => d.Connected == true) is false && r.Devices.Count > 0)
+        if (r.SupportService is { } service && service.StartsWith("Stopped", StringComparison.OrdinalIgnoreCase) && !service.Contains("Disabled", StringComparison.OrdinalIgnoreCase) && r.Devices.Any(d => d.Connected == true) is false && r.Devices.Count > 0)
             findings.Add("The Bluetooth Support Service isn't running, so paired devices can't reconnect. It normally starts on demand; a restart usually brings it back.");
 
         if (r.AirplaneMode)

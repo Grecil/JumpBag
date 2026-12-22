@@ -39,6 +39,8 @@ public sealed record AudioReport
     /// <summary>The Windows Audio services' state and start type, such as "Stopped, start Disabled".</summary>
     public Dictionary<string, string> Services { get; init; } = [];
 
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -87,16 +89,22 @@ public static class AudioCollector
                 .ToDictionary(s => Wmi.Str(s, "Name") ?? "", s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}"),
             Notes = notes,
         };
-        return report with { Findings = Findings(report) };
+        return report with { Problems = Problems(report), Findings = Findings(report) };
+    }
+
+    /// <summary>With either audio service disabled there is no sound at all.</summary>
+    internal static List<string> Problems(AudioReport r)
+    {
+        var problems = new List<string>();
+        foreach (var (name, state) in r.Services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
+            problems.Add($"The {(name == "Audiosrv" ? "Windows Audio" : "Windows Audio Endpoint Builder")} service is disabled ({state}), so there is no sound and no devices show in Sound settings. \"Debloat\" tools often do this: services.start-type.set name={name} start_type=Automatic.");
+        return problems;
     }
 
     /// <summary>The device-list findings, then format, Bluetooth, microphone and accessibility ones.</summary>
     internal static List<string> Findings(AudioReport r)
     {
-        // With either audio service disabled there is no sound at all; that comes before anything about devices.
         var findings = new List<string>();
-        foreach (var (name, state) in r.Services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
-            findings.Add($"The {(name == "Audiosrv" ? "Windows Audio" : "Windows Audio Endpoint Builder")} service is disabled ({state}), so there is no sound and no devices show in Sound settings. \"Debloat\" tools often do this: services.start-type.set name={name} start_type=Automatic.");
         findings.AddRange(Findings(r.Playback, r.Recording));
         var playback = r.Playback.Where(d => d.State == "active").ToList();
 

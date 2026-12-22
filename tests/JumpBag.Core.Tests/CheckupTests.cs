@@ -59,6 +59,14 @@ public sealed class CheckupTests
     }
 
     [Fact]
+    public void AProblemAToolSeesIsAProblem()
+    {
+        var report = Checkup.Checkup.Build([Report("repair", """{ "problems": ["The Windows Update service is disabled."], "findings": [] }""")], [], [], DateTimeOffset.Now, 1);
+
+        Assert.Equal("problem", Assert.Single(report.Findings).Severity);
+    }
+
+    [Fact]
     public void OneBlueScreenIsOneFinding()
     {
         var shutdown = DateTime.UtcNow.AddDays(-1);

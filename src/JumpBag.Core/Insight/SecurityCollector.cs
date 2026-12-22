@@ -31,6 +31,9 @@ public sealed record SecurityReport
     public bool? UacEnabled { get; init; }
     public bool? RemoteDesktopEnabled { get; init; }
     public LastUpdate? LastWindowsUpdate { get; init; }
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -64,30 +67,36 @@ public static partial class SecurityCollector
             LastWindowsUpdate = LastUpdateInstalled(notes),
             Notes = notes.Distinct().ToList(),
         };
-        return report with { Findings = Findings(report, DateTime.Now) };
+        return report with { Problems = Problems(report), Findings = Findings(report, DateTime.Now) };
     }
 
-    /// <summary>Protections that Windows turns on and that are off now. What's a choice, such as no BitLocker, is only in the report.</summary>
-    internal static List<string> Findings(SecurityReport r, DateTime now)
+    /// <summary>Protections against malware and the network that are off now.</summary>
+    internal static List<string> Problems(SecurityReport r)
     {
-        var findings = new List<string>();
-
+        var problems = new List<string>();
         // Windows Server has no Security Center to list the products, so there Defender's own state counts.
         var off = r.Antivirus.Count > 0 ? r.Antivirus.All(a => a.Enabled == false) : r.Defender?.RealTimeProtection == false;
         if (off)
-            findings.Add($"No antivirus is on{(r.Antivirus.Count > 0 ? $" ({string.Join(", ", r.Antivirus.Select(a => a.Name))}: off)" : "")}. Turn real-time protection on in Windows Security > Virus & threat protection. If it turns off again, a policy or another program does that: get_policies.");
+            problems.Add($"No antivirus is on{(r.Antivirus.Count > 0 ? $" ({string.Join(", ", r.Antivirus.Select(a => a.Name))}: off)" : "")}. Turn real-time protection on in Windows Security > Virus & threat protection. If it turns off again, a policy or another program does that: get_policies.");
+
+        var profiles = r.FirewallEnabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
+        if (r.FirewallService is "stopped" or "disabled")
+            problems.Add($"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (a hazard: the plan asks first), then restart.");
+        else if (profiles.Count > 0)
+            problems.Add($"Windows Firewall is off for {string.Join(" and ", profiles)} networks, so nothing there blocks connections to this PC. Windows Security > Firewall & network protection turns it on. Another firewall app can have turned it off to do the same job.");
+        return problems;
+    }
+
+    /// <summary>What else Windows turns on and is off or old now. What's a choice, such as no BitLocker, is only in the report.</summary>
+    internal static List<string> Findings(SecurityReport r, DateTime now)
+    {
+        var findings = new List<string>();
 
         int? old = r.Defender is { RealTimeProtection: true, SignatureAgeDays: > 7 and var days } ? days : null;
         foreach (var product in r.Antivirus.Where(a => a.Enabled == true && (a.UpToDate == false || (old is not null && IsDefender(a)))))
             findings.Add($"{product.Name}'s virus definitions are out of date{(old is not null && IsDefender(product) ? $" ({old} days old)" : "")}, so it misses newer malware. Update them in the app itself{(IsDefender(product) ? " (Windows Security > Virus & threat protection > Protection updates)" : "")}.");
         if (r.Defender is { RealTimeProtection: true, TamperProtected: false })
             findings.Add("Tamper protection is off, so a program with administrator rights can turn Defender off. Windows Security > Virus & threat protection > Manage settings turns it on.");
-
-        var profiles = r.FirewallEnabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
-        if (r.FirewallService is "stopped" or "disabled")
-            findings.Add($"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (a hazard: the plan asks first), then restart.");
-        else if (profiles.Count > 0)
-            findings.Add($"Windows Firewall is off for {string.Join(" and ", profiles)} networks, so nothing there blocks connections to this PC. Windows Security > Firewall & network protection turns it on. Another firewall app can have turned it off to do the same job.");
 
         if (r.UacEnabled == false)
             findings.Add(AccountsCollector.UacOff);

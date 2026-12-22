@@ -20,7 +20,11 @@ public sealed class SecurityFindingsTests
     };
 
     [Fact]
-    public void AProtectedPcHasNoFindings() => Assert.Empty(SecurityCollector.Findings(Protected(), DateTime.Now));
+    public void AProtectedPcHasNoFindings()
+    {
+        Assert.Empty(SecurityCollector.Problems(Protected()));
+        Assert.Empty(SecurityCollector.Findings(Protected(), DateTime.Now));
+    }
 
     [Fact]
     public void WithoutItsServiceTheFirewallIsOffWhateverTheSettingsSay()
@@ -33,7 +37,7 @@ public sealed class SecurityFindingsTests
         Assert.True(FirewallRules.On(null, policy: null, local: 1)); // the service couldn't be read
 
         var off = Protected() with { FirewallService = "disabled", FirewallEnabled = new() { ["domain"] = false, ["private"] = false, ["public"] = false } };
-        var finding = Assert.Single(SecurityCollector.Findings(off, DateTime.Now));
+        var finding = Assert.Single(SecurityCollector.Problems(off));
         Assert.StartsWith("Windows Firewall's service (mpssvc) is disabled", finding, StringComparison.Ordinal);
         Assert.Contains("registry.machine-value.set", finding, StringComparison.Ordinal);
     }
@@ -43,7 +47,7 @@ public sealed class SecurityFindingsTests
     {
         var report = Protected() with { FirewallEnabled = new() { ["domain"] = true, ["private"] = false, ["public"] = false } };
 
-        var finding = Assert.Single(SecurityCollector.Findings(report, DateTime.Now));
+        var finding = Assert.Single(SecurityCollector.Problems(report));
 
         Assert.StartsWith("Windows Firewall is off for private and public networks", finding, StringComparison.Ordinal);
     }
@@ -52,16 +56,16 @@ public sealed class SecurityFindingsTests
     public void AnotherAntivirusCountsAndNoneIsAProblem()
     {
         var other = Protected() with { Antivirus = [new("Windows Defender", false, true), new("Other AV", true, true)], Defender = new DefenderStatus(false, false, false, 40, null) };
-        Assert.Empty(SecurityCollector.Findings(other, DateTime.Now)); // Defender steps aside for it
+        Assert.Empty(SecurityCollector.Problems(other)); // Defender steps aside for it
 
         var none = Protected() with { Antivirus = [new("Windows Defender", false, true)], Defender = new DefenderStatus(true, false, true, 0, 2) };
-        var finding = Assert.Single(SecurityCollector.Findings(none, DateTime.Now));
+        var finding = Assert.Single(SecurityCollector.Problems(none));
         Assert.StartsWith("No antivirus is on", finding, StringComparison.Ordinal);
 
         // Windows Server has no Security Center, so only Defender's own state is known.
         var server = Protected() with { Antivirus = [], Defender = new DefenderStatus(true, false, true, 0, 2) };
-        Assert.StartsWith("No antivirus is on", Assert.Single(SecurityCollector.Findings(server, DateTime.Now)), StringComparison.Ordinal);
-        Assert.Empty(SecurityCollector.Findings(Protected() with { Antivirus = [], Defender = null }, DateTime.Now)); // nothing was read
+        Assert.StartsWith("No antivirus is on", Assert.Single(SecurityCollector.Problems(server)), StringComparison.Ordinal);
+        Assert.Empty(SecurityCollector.Problems(Protected() with { Antivirus = [], Defender = null })); // nothing was read
     }
 
     [Fact]
@@ -92,13 +96,13 @@ public sealed class SecurityFindingsTests
     public void TheCheckupShowsThem()
     {
         var off = Protected() with { FirewallEnabled = new() { ["public"] = false } };
-        var json = System.Text.Json.Nodes.JsonNode.Parse(InsightJson.Serialize(off with { Findings = SecurityCollector.Findings(off, DateTime.Now) }))!;
+        var json = System.Text.Json.Nodes.JsonNode.Parse(InsightJson.Serialize(off with { Problems = SecurityCollector.Problems(off), Findings = SecurityCollector.Findings(off, DateTime.Now) }))!;
         var source = new Checkup.Checkup.Source("security", "get_security_status", TimeSpan.FromSeconds(5), () => new object());
 
         var report = Checkup.Checkup.Build([(source, json)], [], [], DateTimeOffset.Now, 1);
 
         var finding = Assert.Single(report.Findings, f => !f.Cause);
-        Assert.Equal(("security", "warning"), (finding.Area, finding.Severity));
+        Assert.Equal(("security", "problem"), (finding.Area, finding.Severity));
     }
 
     [Fact]

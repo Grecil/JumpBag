@@ -46,6 +46,18 @@ public sealed class ScenarioFileTests
     }
 
     [Fact]
+    public void ScenarioOutputKeepsProblems()
+    {
+        // The test project only builds jumpbag.dll and doesn't reference it, so the method is reached by name.
+        var cli = Path.Combine(RepoRoot(), "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
+        var read = System.Reflection.Assembly.LoadFrom(cli).GetType("ScenarioCommand")!.GetMethod("Findings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        var (findings, _) = ((List<string>, List<string>))read.Invoke(null, ["""{ "problems": ["The print spooler is disabled."], "findings": ["No default printer is set."] }"""])!;
+
+        Assert.Equal(["The print spooler is disabled.", "No default printer is set."], findings);
+    }
+
+    [Fact]
     public void ExpectedActionsExist()
     {
         var actions = ActionCatalog.Load(Path.Combine(RepoRoot(), "packs")).Actions.Select(a => a.Id).ToList();

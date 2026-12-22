@@ -32,7 +32,15 @@ public sealed class SharingTests : IDisposable
     }
 
     [Fact]
-    public void AHealthySetupHasNoFindings() => Assert.Empty(SharingCollector.Findings(Healthy()));
+    public void AHealthySetupHasNoFindings() => Assert.Empty(SharingCollector.Problems(Healthy()).Concat(SharingCollector.Findings(Healthy())));
+
+    [Fact]
+    public void ADisabledServerServiceIsAProblem()
+    {
+        var problem = Assert.Single(SharingCollector.Problems(Healthy(r => r with { Services = ["LanmanServer: stopped, start disabled"] })));
+
+        Assert.Contains("services.start-type.set name=LanmanServer start_type=Automatic", problem, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void AFreshPcThatSharesNothingHasNoSharingFindings()

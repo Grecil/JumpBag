@@ -6,7 +6,7 @@
 #   plant     PowerShell that creates the fault (runs as an administrator, full language: test code only)
 #   cleanup   PowerShell that removes it again, so later scenarios start clean
 #   check     the jumpbag command whose JSON should explain it
-#   expect    finding: a regular expression one finding must match (case-insensitive)
+#   expect    finding: a regular expression one problem or finding must match (case-insensitive)
 #             action: the action id that finding (or one of the network diagnosis's fixes) must name;
 #                     leave it out when no action can fix it and the finding is the answer
 

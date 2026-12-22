@@ -89,6 +89,8 @@ public sealed record WslReport
     /// <summary>Known errors matching the error text passed in, with what this PC shows about each.</summary>
     public List<WslError> Error { get; init; } = [];
 
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -126,6 +128,7 @@ public static class WslCollector
 
         return report with
         {
+            Problems = Problems(report),
             Findings = Findings(report),
             Error = WslErrors.Match(error).Select(e => e with { OnThisPc = Relate(e, report) }).ToList(),
         };
@@ -450,26 +453,53 @@ public static class WslCollector
         return Version.TryParse(digits, out var v) ? v : null;
     }
 
+    private static bool UsesWsl2(WslReport r) => r.Wsl.Distros.Any(d => d.WslVersion == 2) || r.VmApps.Any(a => a.Name == "Docker Desktop");
+
+    private static bool NeedsVirtualization(WslReport r) =>
+        UsesWsl2(r) || On(r.Virtualization, "VirtualMachinePlatform") || On(r.Virtualization, "Microsoft-Hyper-V-All") || On(r.Virtualization, "Containers-DisposableClientVM");
+
+    private static bool FirmwareOff(VirtualizationInfo v) => v.FirmwareEnabled == false && !v.HypervisorRunning;
+
+    private static bool HypervisorMissing(VirtualizationInfo v) =>
+        !v.HypervisorRunning && v.FirmwareEnabled != false && (On(v, "VirtualMachinePlatform") || On(v, "Microsoft-Hyper-V-All"));
+
+    private static bool TurnedOff(VirtualizationInfo v) => string.Equals(v.HypervisorLaunchType, "Off", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A problem only on a PC that uses virtualization. Many PCs ship with it off and never need it.</summary>
+    private const string FirmwareOffText = "Virtualization is turned off in the firmware (UEFI/BIOS), so WSL 2, Docker Desktop, Windows Sandbox and Hyper-V can't start (error 0x80370102). Turn on Intel Virtualization Technology (VT-x) or AMD SVM in the firmware setup; the agent can't change firmware settings.";
+
+    internal static List<string> Problems(WslReport r)
+    {
+        var problems = new List<string>();
+        var v = r.Virtualization;
+        if (FirmwareOff(v) && NeedsVirtualization(r))
+            problems.Add(FirmwareOffText);
+        if (HypervisorMissing(v) && !v.RestartPending && TurnedOff(v))
+            problems.Add("The boot configuration turns the hypervisor off (hypervisorlaunchtype Off), so WSL 2 and Docker can't start. To turn it back on, run bcdedit /set hypervisorlaunchtype auto from an elevated terminal (a boot change: the agent says so and asks first) and restart.");
+        if (r.Wsl.Service is { } service && service.Contains("start disabled", StringComparison.OrdinalIgnoreCase))
+            problems.Add($"The WSL service is disabled ({service}), so WSL fails with 0x80070422: services.start-type.set name={service.Split(':')[0]} start_type=Automatic.");
+        foreach (var d in r.Wsl.Distros.Where(d => d.DiskMissing))
+            problems.Add($"{d.Name}'s virtual disk is missing ({d.DiskPath}), so starting it fails with ERROR_FILE_NOT_FOUND (MountVhd, or MountDisk on newer WSL). If the file was moved, put it back or run wsl --import-in-place; if it's gone, wsl.distro.forget name={d.Name} removes the broken entry (that can't be undone, but nothing is left to lose).");
+        return problems;
+    }
+
     internal static List<string> Findings(WslReport r)
     {
         var findings = new List<string>();
         var v = r.Virtualization;
         var w = r.Wsl;
-        var usesWsl2 = w.Distros.Any(d => d.WslVersion == 2) || r.VmApps.Any(a => a.Name == "Docker Desktop");
 
-        if (v.FirmwareEnabled == false && !v.HypervisorRunning)
-            findings.Add("Virtualization is turned off in the firmware (UEFI/BIOS), so WSL 2, Docker Desktop, Windows Sandbox and Hyper-V can't start (error 0x80370102). Turn on Intel Virtualization Technology (VT-x) or AMD SVM in the firmware setup; the agent can't change firmware settings.");
+        if (FirmwareOff(v) && !NeedsVirtualization(r))
+            findings.Add(FirmwareOffText);
 
-        if (Available(v, "VirtualMachinePlatform") && !On(v, "VirtualMachinePlatform") && (usesWsl2 || w.Kind != "not installed"))
+        if (Available(v, "VirtualMachinePlatform") && !On(v, "VirtualMachinePlatform") && (UsesWsl2(r) || w.Kind != "not installed"))
             findings.Add("Virtual Machine Platform is off, and WSL 2 and Docker Desktop need it: wsl.feature.set feature=VirtualMachinePlatform state=on, then restart.");
 
-        if (!v.HypervisorRunning && v.FirmwareEnabled != false && (On(v, "VirtualMachinePlatform") || On(v, "Microsoft-Hyper-V-All")))
+        if (HypervisorMissing(v))
         {
             if (v.RestartPending)
                 findings.Add("Virtualization features are on but the hypervisor isn't running yet: a restart is pending, and they start after it.");
-            else if (v.HypervisorLaunchType is { } launch && launch.Equals("Off", StringComparison.OrdinalIgnoreCase))
-                findings.Add("The boot configuration turns the hypervisor off (hypervisorlaunchtype Off), so WSL 2 and Docker can't start. To turn it back on, run bcdedit /set hypervisorlaunchtype auto from an elevated terminal (a boot change: the agent says so and asks first) and restart.");
-            else
+            else if (!TurnedOff(v))
                 findings.Add("Virtualization features are on but no hypervisor is running. The usual cause is the boot configuration (bcdedit /enum shows hypervisorlaunchtype; run this tool as administrator to check it).");
         }
 
@@ -481,13 +511,8 @@ public static class WslCollector
         else if (w.Kind == "inbox")
             findings.Add("This is the old WSL built into Windows, which no longer gets fixes: wsl.update installs the current one (wsl --update).");
 
-        if (w.Service is { } service && service.Contains("start disabled", StringComparison.OrdinalIgnoreCase))
-            findings.Add($"The WSL service is disabled ({service}), so WSL fails with 0x80070422: services.start-type.set name={service.Split(':')[0]} start_type=Automatic.");
-
         foreach (var d in w.Distros)
         {
-            if (d.DiskMissing)
-                findings.Add($"{d.Name}'s virtual disk is missing ({d.DiskPath}), so starting it fails with ERROR_FILE_NOT_FOUND (MountVhd, or MountDisk on newer WSL). If the file was moved, put it back or run wsl --import-in-place; if it's gone, wsl.distro.forget name={d.Name} removes the broken entry (that can't be undone, but nothing is left to lose).");
             if (d.State is not ("installed" or "unknown"))
                 findings.Add($"{d.Name} is stuck {d.State}; a restart usually clears it, otherwise reinstall it.");
             if (d.CompressedOrEncrypted == true)

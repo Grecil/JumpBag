@@ -140,15 +140,35 @@ public class WslTests
     };
 
     [Fact]
-    public void AHealthySetupHasNoFindings() => Assert.Empty(WslCollector.Findings(Report()));
+    public void AHealthySetupHasNoFindings() => Assert.Empty(WslCollector.Problems(Report()).Concat(WslCollector.Findings(Report())));
 
     [Fact]
     public void ExplainsFirmwareVirtualizationOff()
     {
         var report = Report(virtualization: new VirtualizationInfo { FirmwareEnabled = false, HypervisorRunning = false, Features = [new("VirtualMachinePlatform", "", "on")] });
 
-        Assert.Contains(WslCollector.Findings(report), f => f.StartsWith("Virtualization is turned off in the firmware", StringComparison.Ordinal));
+        Assert.StartsWith("Virtualization is turned off in the firmware", Assert.Single(WslCollector.Problems(report)), StringComparison.Ordinal);
         Assert.Contains(WslCollector.Relate(Assert.Single(WslErrors.Match("0x80370102")), report), f => f == "Firmware virtualization: OFF.");
+    }
+
+    [Fact]
+    public void FirmwareVirtualizationOffIsNoProblemWhenNothingUsesIt()
+    {
+        var report = Report(virtualization: new VirtualizationInfo { FirmwareEnabled = false, HypervisorRunning = false }, wsl: new WslInfo { Kind = "not installed" });
+
+        Assert.Empty(WslCollector.Problems(report));
+        Assert.StartsWith("Virtualization is turned off in the firmware", Assert.Single(WslCollector.Findings(report)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHypervisorTurnedOffAtBootOrADisabledServiceIsAProblem()
+    {
+        var off = Report(virtualization: new VirtualizationInfo { FirmwareEnabled = true, HypervisorRunning = false, HypervisorLaunchType = "Off", Features = [new("VirtualMachinePlatform", "", "on")] });
+        Assert.StartsWith("The boot configuration turns the hypervisor off", Assert.Single(WslCollector.Problems(off)), StringComparison.Ordinal);
+        Assert.Empty(WslCollector.Findings(off)); // not also "no hypervisor is running"
+
+        var disabled = Report(wsl: new WslInfo { Kind = "store", Service = "WSLService: stopped, start disabled" });
+        Assert.Contains("services.start-type.set name=WSLService", Assert.Single(WslCollector.Problems(disabled)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -165,7 +185,7 @@ public class WslTests
         var gone = new WslDistro("Ubuntu-22.04", 2, false, "installed", @"D:\wsl\Ubuntu", null, true) { DiskPath = @"D:\wsl\Ubuntu\ext4.vhdx" };
         var report = Report(wsl: new WslInfo { Kind = "store", Distros = [gone] });
 
-        var finding = Assert.Single(WslCollector.Findings(report));
+        var finding = Assert.Single(WslCollector.Problems(report));
         Assert.Contains("ERROR_FILE_NOT_FOUND", finding, StringComparison.Ordinal);
         Assert.DoesNotContain("undo puts it back", finding, StringComparison.Ordinal);
         Assert.Contains("wsl.distro.forget name=Ubuntu-22.04", finding, StringComparison.Ordinal);

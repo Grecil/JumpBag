@@ -40,6 +40,9 @@ public sealed record AccountsReport
     public SignInInfo SignIn { get; init; } = new();
     public UacInfo? Uac { get; init; }
     public List<ProfileInfo> Profiles { get; init; } = [];
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -92,7 +95,7 @@ public static class AccountsCollector
             Profiles = profiles,
             Notes = notes,
         };
-        return report with { Findings = Findings(report) };
+        return report with { Problems = Problems(report), Findings = Findings(report) };
     }
 
     internal sealed record RawAccount(string Sid, LocalAccount Account);
@@ -276,6 +279,14 @@ public static class AccountsCollector
     /// <summary>The security report says this too, in the same words, so that the checkup shows it once.</summary>
     internal const string UacOff = "User Account Control is off: every program runs with full admin rights, and Store apps may not start. Turn it back on in Control Panel > User Accounts > Change User Account Control settings, or set EnableLUA to 1 under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System with registry.machine-value.set (a hazard: the plan asks first), then restart.";
 
+    internal static List<string> Problems(AccountsReport r)
+    {
+        var problems = new List<string>();
+        foreach (var profile in r.Profiles.Where(p => p.Problem == "temporary"))
+            problems.Add($"{profile.Account} is signed in with a temporary profile ({profile.Path}): files saved there disappear at sign-out. Usually a damaged profile in the registry (ProfileList) or a disk error; sign out and in once, then follow the temporary profile steps in the jumpbag skill's accounts playbook.");
+        return problems;
+    }
+
     internal static List<string> Findings(AccountsReport r)
     {
         var findings = new List<string>();
@@ -294,9 +305,6 @@ public static class AccountsCollector
 
         if (r.Uac is { On: false })
             findings.Add(UacOff);
-
-        foreach (var profile in r.Profiles.Where(p => p.Problem == "temporary"))
-            findings.Add($"{profile.Account} is signed in with a temporary profile ({profile.Path}): files saved there disappear at sign-out. Usually a damaged profile in the registry (ProfileList) or a disk error; sign out and in once, then follow the temporary profile steps in the jumpbag skill's accounts playbook.");
 
         var orphans = r.Profiles.Where(p => p.Account == "(no account)" && !p.Loaded).ToList();
         if (orphans.Count > 0)

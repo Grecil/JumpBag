@@ -16,6 +16,9 @@ public sealed record CameraReport
     public bool DesktopAppsAllowed { get; init; }
 
     public List<string> InUseBy { get; init; } = [];
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -49,7 +52,7 @@ public static class CameraCollector
             InUseBy = CapabilityConsent.InUseBy("webcam"),
             Notes = notes,
         };
-        return report with { Findings = Findings(report) };
+        return report with { Problems = Problems(report), Findings = Findings(report) };
     }
 
     private static string State(int code) => code switch
@@ -75,6 +78,17 @@ public static class CameraCollector
         return key?.GetValue("AllowCamera") is int allow && allow == 0;
     }
 
+    internal static List<string> Problems(CameraReport r)
+    {
+        var problems = new List<string>();
+        var video = r.Cameras.Where(c => !c.Infrared).ToList();
+        foreach (var c in video.Where(c => c.State == "disabled"))
+            problems.Add($"{c.Name} is disabled in Device Manager, so no app can use it. Enable it there (right-click, Enable device).");
+        foreach (var c in video.Where(c => c.State == "problem"))
+            problems.Add($"{c.Name} has a driver problem ({c.Problem}). get_devices explains the code and the drivers available.");
+        return problems;
+    }
+
     internal static List<string> Findings(CameraReport r)
     {
         var findings = new List<string>();
@@ -83,11 +97,6 @@ public static class CameraCollector
         {
             findings.Add("Windows sees no camera. On a laptop, check for a privacy shutter or a camera key (often F8 or F10, a camera icon), and the camera switch in the BIOS; an external camera may need another USB port.");
         }
-
-        foreach (var c in video.Where(c => c.State == "disabled"))
-            findings.Add($"{c.Name} is disabled in Device Manager, so no app can use it. Enable it there (right-click, Enable device).");
-        foreach (var c in video.Where(c => c.State == "problem"))
-            findings.Add($"{c.Name} has a driver problem ({c.Problem}). get_devices explains the code and the drivers available.");
 
         if (r.Access == "turned off by a policy")
             findings.Add("A policy turns cameras off on this PC (\"Allow Use of Camera\"), set by an organisation or a privacy tool. Settings can't turn it back on while the policy is set.");

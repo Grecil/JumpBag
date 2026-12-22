@@ -53,6 +53,9 @@ public sealed record SharingReport
     public List<string> MappedDrives { get; init; } = [];
     public SmbSettings Smb { get; init; } = new();
     public RemoteDesktopInfo RemoteDesktop { get; init; } = new();
+
+    /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
+    public List<string> Problems { get; init; } = [];
     public List<string> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
@@ -139,7 +142,7 @@ public static class SharingCollector
             RemoteDesktop = rdp,
             Notes = notes,
         };
-        return report with { Findings = Findings(report) };
+        return report with { Problems = Problems(report), Findings = Findings(report) };
     }
 
     private const string RdpPolicy = @"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services";
@@ -195,6 +198,14 @@ public static class SharingCollector
         return names;
     }
 
+    internal static List<string> Problems(SharingReport r)
+    {
+        var problems = new List<string>();
+        if (r.Services.Any(s => s.StartsWith("LanmanServer", StringComparison.OrdinalIgnoreCase) && s.Contains("disabled", StringComparison.Ordinal)))
+            problems.Add("The Server service (LanmanServer) is disabled, so nothing on this PC can be shared, often after a tuning tool: services.start-type.set name=LanmanServer start_type=Automatic.");
+        return problems;
+    }
+
     internal static List<string> Findings(SharingReport r)
     {
         var findings = new List<string>();
@@ -219,8 +230,6 @@ public static class SharingCollector
         // Stopped is Windows' default; it only matters where this PC should be listed: a Private network with discovery on.
         if (onPrivate && OnFor(Find("Network Discovery"), "Private") && r.Services.Any(s => s.StartsWith("FDResPub", StringComparison.OrdinalIgnoreCase) && !s.Contains("running", StringComparison.Ordinal)))
             findings.Add("Function Discovery Resource Publication isn't running, so other PCs don't list this one in Network even though sharing works by \\\\name: sharing.discovery.enable starts it.");
-        if (r.Services.Any(s => s.StartsWith("LanmanServer", StringComparison.OrdinalIgnoreCase) && s.Contains("disabled", StringComparison.Ordinal)))
-            findings.Add("The Server service (LanmanServer) is disabled, so nothing on this PC can be shared, often after a tuning tool: services.start-type.set name=LanmanServer start_type=Automatic.");
 
         if (r.Smb.Smb1 == "on")
             findings.Add("SMB1 is on. It's the protocol WannaCry spread through, and Windows turns it off by default. Very old NAS boxes and printers need it; update or replace them and turn SMB1 off.");

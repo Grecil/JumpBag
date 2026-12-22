@@ -39,14 +39,16 @@ public sealed class BluetoothTests
     [InlineData("problem", "device error 43")]
     public void ExplainsAnAdapterThatIsOffOrBroken(string state, string expected)
     {
-        Assert.Contains(BluetoothCollector.Findings(Report(adapter: state)), f => f.Contains(expected, StringComparison.Ordinal));
+        Assert.Contains(BluetoothCollector.Problems(Report(adapter: state)), f => f.Contains(expected, StringComparison.Ordinal));
     }
 
     [Fact]
     public void ExplainsADisabledSupportService()
     {
-        var finding = Assert.Single(BluetoothCollector.Findings(Report(service: "Stopped, start Disabled")));
-        Assert.Contains("services.start-type.set", finding, StringComparison.Ordinal);
+        var report = Report(service: "Stopped, start Disabled");
+
+        Assert.Contains("services.start-type.set", Assert.Single(BluetoothCollector.Problems(report)), StringComparison.Ordinal);
+        Assert.Empty(BluetoothCollector.Findings(report)); // not also "isn't running"
     }
 
     [Fact]

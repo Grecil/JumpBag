@@ -223,7 +223,7 @@ public class RepairStatusTests
         // DISM repaired the store and the file, so the next scan finds nothing and says nothing about it.
         var clean = RepairCollector.ParseCbs([.. Run("2026-11-20 10", [failure, failure]), .. Run("2026-11-20 11", [])]);
         Assert.Equal((0, 0), (clean.RepairedFiles, clean.UnrepairableFiles));
-        Assert.Empty(RepairCollector.Findings(null, clean, [], [], [], null));
+        Assert.Empty(RepairCollector.Findings(clean, [], [], null));
 
         // The other way round it's a problem, and one file in two lines of a scan is one file.
         var broken = RepairCollector.ParseCbs([.. Run("2026-11-20 10", []), .. Run("2026-11-20 11", [failure, failure])]);
@@ -267,14 +267,14 @@ public class RepairStatusTests
     [Fact]
     public void FindsWhatNeedsRepair()
     {
-        var findings = RepairCollector.Findings("repairable", new SystemFileScan(0, 2, DateTimeOffset.Now, []), ["files are waiting to be replaced at the next restart"],
-            new Dictionary<string, string> { ["wuauserv"] = "Stopped, start Disabled" },
+        var problems = RepairCollector.Problems("repairable", new Dictionary<string, string> { ["wuauserv"] = "Stopped, start Disabled" });
+        var findings = RepairCollector.Findings(new SystemFileScan(0, 2, DateTimeOffset.Now, []), ["files are waiting to be replaced at the next restart"],
             [new UpdateFailure(DateTimeOffset.Now, "2026-11 Cumulative Update", "0x80073712", RepairCollector.UpdateErrorMeaning("0x80073712"))], 7.5);
 
-        Assert.Contains(findings, f => f.Contains("repairable", StringComparison.Ordinal));
+        Assert.Contains(problems, f => f.Contains("repairable", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("couldn't repair", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.StartsWith("A restart is pending", StringComparison.Ordinal));
-        Assert.Contains(findings, f => f.Contains("wuauserv service is disabled", StringComparison.Ordinal));
+        Assert.Contains(problems, f => f.Contains("wuauserv service is disabled", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("0x80073712", StringComparison.Ordinal) && f.Contains("component store", StringComparison.Ordinal)
             && f.Contains("haven't installed since", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("7.5 GB", StringComparison.Ordinal));

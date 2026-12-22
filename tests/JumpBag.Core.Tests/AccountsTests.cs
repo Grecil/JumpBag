@@ -59,7 +59,7 @@ public sealed class AccountsTests : IDisposable
         };
 
         var findings = AccountsCollector.Findings(report);
-        Assert.Contains(findings, f => f.Contains("temporary profile", StringComparison.Ordinal));
+        Assert.Contains(AccountsCollector.Problems(report), f => f.Contains("temporary profile", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains(@"C:\Users\defaultuser100000", StringComparison.Ordinal) && f.Contains("User Profiles", StringComparison.Ordinal));
     }
 
