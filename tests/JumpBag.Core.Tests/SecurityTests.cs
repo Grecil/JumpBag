@@ -222,7 +222,11 @@ public sealed class OtherWritersTests : IDisposable
         {
             var path = Path.Combine(link, below);
             Assert.Contains("is a link that can't be followed", JumpBag.Core.Safety.OtherWriters.Check(path), StringComparison.Ordinal);
-            // Making the folder fails here, which must not let the command run.
+            // Making the folder fails here, which must not let the command run. No other account is involved, so none is blamed.
+            var refusal = JumpBag.Core.Safety.OtherWriters.Refusal([("The journal", path)]);
+            Assert.StartsWith("The journal can't be checked", refusal, StringComparison.Ordinal);
+            Assert.Contains(link, refusal, StringComparison.Ordinal);
+            Assert.DoesNotContain("account", refusal, StringComparison.Ordinal);
             Assert.NotNull(JumpBag.Core.Safety.OtherWriters.Refusal(packs: folder, journal: path));
         }
 

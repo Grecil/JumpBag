@@ -63,6 +63,16 @@ internal static class CheckpointCommands
         var journal = new Journal(journalDir ?? Journal.DefaultDirectory);
         var machine = new TimeMachine(store, journal);
         var reference = positional.Count > 0 ? string.Join(' ', positional) : name; // a name can have spaces
+
+        // Saving one deletes the oldest, and delete deletes what a record names: elevated, only in a store no other
+        // account can change. Rollback checks once it's going to change something.
+        if ((command == "capture" || (command == "checkpoint" && positional is not ["list"])) && ActionCommands.Elevated
+            && JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal.Directory, store.Directory) is { } why)
+        {
+            stderr.WriteLine(why);
+            return 1;
+        }
+
         try
         {
             return command switch
@@ -268,7 +278,7 @@ internal static class CheckpointCommands
             return 0;
         }
 
-        if (ActionCommands.Elevated && JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal.Directory, more: ("The checkpoint", machine.Store.FolderOf(checkpoint.Id))) is { } refused)
+        if (ActionCommands.Elevated && JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal.Directory, machine.Store.Directory) is { } refused)
         {
             stderr.WriteLine(refused);
             return 1;

@@ -306,7 +306,11 @@ internal static class SessionCommands
                 return 1;
             }
 
-            result = new ExecRunner(new Journal(Journal.DefaultDirectory)).Run(request, Print);
+            // A session checked this when it opened.
+            var journal = new Journal(Journal.DefaultDirectory);
+            result = JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal.Directory) is { } why
+                ? new SessionReply { Type = "refused", Text = why }
+                : new ExecRunner(journal).Run(request, Print);
         }
 
         switch (result.Type)

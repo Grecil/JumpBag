@@ -283,9 +283,9 @@ internal static class RecipeCommands
     /// Elevated (a session, or an elevated terminal), the recipe's checks and steps and the packs run with administrator
     /// rights: none may be changeable by another account. Null when that's fine, or when not elevated.
     /// </summary>
-    private static string? WhyNotElevated(RecipeOrigin origin, string packs, Journal journal) =>
+    private static string? WhyNotElevated(RecipeOrigin origin, string packs, Journal journal, CheckpointStore? store = null) =>
         ActionCommands.Elevated
-            ? JumpBag.Core.Safety.OtherWriters.Refusal(packs, journal.Directory, more: ("The recipe", origin.Folder))
+            ? JumpBag.Core.Safety.OtherWriters.Refusal(packs, journal.Directory, store?.Directory, ("The recipe", origin.Folder))
             : null;
 
     private static string Kind(RecipeStep step) =>
@@ -341,7 +341,7 @@ internal static class RecipeCommands
     private static int Apply(RecipeOrigin origin, string packs, Journal journal, CheckpointStore store, bool yes, bool keepGoing, bool checkpoint, TextWriter stdout, TextWriter stderr)
     {
         // Even without --yes, the recipe's checks run (to tell what's in place): vet its files first.
-        if (WhyNotElevated(origin, packs, journal) is { } why)
+        if (WhyNotElevated(origin, packs, journal, store) is { } why)
         {
             stderr.WriteLine(why);
             return 1;

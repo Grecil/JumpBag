@@ -149,13 +149,16 @@ public sealed class CheckpointStore(string directory)
         AtomicFile.Write(path, JsonSerializer.Serialize(info, Json));
     }
 
-    /// <summary>Newest first. A folder without checkpoint.json (one still being written, or broken) is skipped.</summary>
+    /// <summary>
+    /// Newest first. A folder without checkpoint.json (one still being written, or broken) is skipped, and so is a
+    /// record that names another folder: a checkpoint is always saved under its own id.
+    /// </summary>
     public List<CheckpointInfo> List()
     {
         if (!System.IO.Directory.Exists(Directory))
             return [];
         return System.IO.Directory.GetDirectories(Directory)
-            .Select(folder => Read(Path.Combine(folder, "checkpoint.json")))
+            .Select(Read)
             .OfType<CheckpointInfo>()
             .OrderByDescending(c => c.Created)
             .ToList();
@@ -178,10 +181,11 @@ public sealed class CheckpointStore(string directory)
         return prefixed.Count == 1 ? prefixed[0] : null;
     }
 
+    /// <summary>False when the store has no such folder. An id that Windows reads as another folder ("..", "", "... ") isn't one.</summary>
     public bool Delete(string id)
     {
         var folder = FolderOf(id);
-        if (id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !System.IO.Directory.Exists(folder))
+        if (id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Path.GetFileName(Path.GetFullPath(folder)) != id || !System.IO.Directory.Exists(folder))
             return false;
         System.IO.Directory.Delete(folder, recursive: true);
         return true;
@@ -221,11 +225,13 @@ public sealed class CheckpointStore(string directory)
         return System.IO.Directory.Exists(folder) && System.IO.Directory.EnumerateFileSystemEntries(folder).Any();
     }
 
-    private static CheckpointInfo? Read(string path)
+    private static CheckpointInfo? Read(string folder)
     {
+        var path = Path.Combine(folder, "checkpoint.json");
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<CheckpointInfo>(AtomicFile.Read(path), Json) : null;
+            return File.Exists(path) && JsonSerializer.Deserialize<CheckpointInfo>(AtomicFile.Read(path), Json) is { } info
+                && Path.GetFileName(folder).Equals(info.Id, StringComparison.OrdinalIgnoreCase) ? info : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {

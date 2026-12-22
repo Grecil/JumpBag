@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using JumpBag.Engine;
 using JumpBag.Engine.Checkpoints;
@@ -390,6 +391,62 @@ public sealed class CheckpointTests : IDisposable
         Assert.Single(deleted); // one of the three captures; the full checkpoint is counted on its own
         Assert.Equal(3, machine.Store.List().Count);
         Assert.NotNull(machine.Store.Find("baseline"));
+    }
+
+    /// <summary>A record as another account could write it: a folder of its own, but any id and date it likes.</summary>
+    private static void Plant(CheckpointStore store, string folder, string id, DateTimeOffset created)
+    {
+        var path = Directory.CreateDirectory(Path.Combine(store.Directory, folder)).FullName;
+        File.WriteAllText(Path.Combine(path, "checkpoint.json"), JsonSerializer.Serialize(new CheckpointInfo { Id = id, Name = "planted", Created = created }, CheckpointStore.Json));
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData(@"..\neighbour")]
+    public void ARecordThatNamesAnotherFolderIsNotACheckpointAndPruningLeavesThatFolderAlone(string id)
+    {
+        var store = new CheckpointStore(Path.Combine(scratch, "outer", "checkpoints"));
+        var neighbour = Directory.CreateDirectory(Path.Combine(scratch, "outer", "neighbour")).FullName;
+        for (var i = 0; i < 3; i++)
+            Plant(store, $"old{i}", id, DateTimeOffset.UnixEpoch.AddDays(i));
+
+        Assert.Empty(store.List());
+        Assert.Null(store.Find("planted"));
+        Assert.Empty(store.Prune(keep: 1));
+        Assert.True(Directory.Exists(store.Directory));
+        Assert.True(Directory.Exists(neighbour));
+    }
+
+    [Fact]
+    public void ARecordThatCarriesAnotherCheckpointsIdIsNotFound()
+    {
+        var real = Capture();
+        Plant(machine.Store, "planted", real.Id, DateTimeOffset.Now.AddDays(1));
+
+        Assert.Equal("test", machine.Store.Find(real.Id)!.Name);
+        Assert.Single(machine.Store.List());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData(".. ")]
+    [InlineData("...")]
+    [InlineData(@"..\neighbour")]
+    [InlineData("../neighbour")]
+    [InlineData(@"inside\deeper")]
+    [InlineData("C:")]
+    public void DeleteRefusesAnIdThatIsntAFolderNameInTheStore(string id)
+    {
+        var store = new CheckpointStore(Path.Combine(scratch, "outer", "checkpoints"));
+        var neighbour = Directory.CreateDirectory(Path.Combine(scratch, "outer", "neighbour")).FullName;
+        var deeper = Directory.CreateDirectory(Path.Combine(store.Directory, "inside", "deeper")).FullName;
+
+        Assert.False(store.Delete(id));
+        Assert.True(Directory.Exists(neighbour));
+        Assert.True(Directory.Exists(deeper));
+        Assert.True(store.Delete("inside"));
     }
 }
 

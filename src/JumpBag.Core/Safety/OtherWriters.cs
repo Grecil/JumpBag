@@ -60,13 +60,16 @@ public static class OtherWriters
         return Refusal([("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs), .. made, .. more]);
     }
 
-    /// <summary>The first of these that another account could change, as a refusal; null when none.</summary>
+    /// <summary>The first of these that another account could change, or that is behind a link that can't be followed, as a refusal; null when none.</summary>
     public static string? Refusal((string What, string Path)[] items)
     {
         foreach (var (what, path) in items)
         {
-            if (Check(path) is { } why)
-                return $"{what} can be changed by another account, so it doesn't run with administrator rights: {why} Move it to a folder only you and administrators can change, or remove that account's access (icacls). Nothing was changed.";
+            if (Check(path, null, out var deadLink) is not { } why)
+                continue;
+            return deadLink
+                ? $"{what} can't be checked, so nothing runs with administrator rights: {why} Remove the link, or point it to a folder that exists. Nothing was changed."
+                : $"{what} can be changed by another account, so it doesn't run with administrator rights: {why} Move it to a folder only you and administrators can change, or remove that account's access (icacls). Nothing was changed.";
         }
 
         return null;
@@ -79,9 +82,16 @@ public static class OtherWriters
     /// problem. A path that doesn't exist yet is fine: callers make the folders they will write before they check them.
     /// </summary>
     public static string? Check(string path, SecurityIdentifier? you = null) =>
-        Check(path, you ?? WindowsIdentity.GetCurrent().User, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        Check(path, you, out _);
 
-    private static string? Check(string path, SecurityIdentifier? you, HashSet<string> seen)
+    private static string? Check(string path, SecurityIdentifier? you, out bool deadLink)
+    {
+        deadLink = false;
+        return Check(path, you ?? WindowsIdentity.GetCurrent().User, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ref deadLink);
+    }
+
+    /// <param name="deadLink">Set when the problem is a link that can't be followed, not an account.</param>
+    private static string? Check(string path, SecurityIdentifier? you, HashSet<string> seen, ref bool deadLink)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         try
@@ -93,12 +103,20 @@ public static class OtherWriters
             {
                 first ??= link;
                 if (followed == MaxLinks)
+                {
+                    deadLink = true;
                     return $"{first} is a link that can't be followed: it leads back to itself, or through too many links.";
+                }
+
                 if ((Problem(link, ChangeRights, you) ?? ProblemAbove(link, you)) is { } problem)
                     return problem;
                 var target = Target(link);
                 if (!Directory.Exists(target) && !File.Exists(target))
+                {
+                    deadLink = true;
                     return $"{link} is a link that can't be followed: {target} doesn't exist or can't be reached.";
+                }
+
                 full = Path.TrimEndingDirectorySeparator(Path.Combine(target, full[link.Length..].TrimStart('\\')));
             }
 
@@ -116,7 +134,7 @@ public static class OtherWriters
                 };
                 foreach (var item in items)
                 {
-                    if ((IsLink(item) ? Check(item, you, seen) : Problem(item, ChangeRights, you)) is { } problem)
+                    if ((IsLink(item) ? Check(item, you, seen, ref deadLink) : Problem(item, ChangeRights, you)) is { } problem)
                         return problem;
                 }
             }
