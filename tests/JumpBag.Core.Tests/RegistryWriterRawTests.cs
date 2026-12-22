@@ -9,7 +9,7 @@ namespace JumpBag.Core.Tests;
 /// <summary>Raw registry values (REG_NONE, odd-sized DWORD and QWORD) survive capture and restore.</summary>
 public sealed class RegistryWriterRawTests : IDisposable
 {
-    private readonly string subkey = $@"Software\JumpBagTest-{Guid.NewGuid():N}";
+    private readonly string subkey = $@"Software\JumpBagPlaceholder\{Guid.NewGuid():N}";
 
     public void Dispose() => Registry.CurrentUser.DeleteSubKeyTree(subkey, throwOnMissingSubKey: false);
 
@@ -62,6 +62,44 @@ public sealed class RegistryWriterRawTests : IDisposable
         var (actualType, actualData) = ReadRaw(name);
         Assert.Equal(type, actualType);
         Assert.Equal(expected, actualData);
+    }
+
+    [Theory]
+    [InlineData(8u, new byte[] { 1, 2, 3, 4, 5 })] // REG_RESOURCE_LIST: .NET reads no data
+    [InlineData(8u, new byte[0])]
+    [InlineData(5u, new byte[] { 0, 0, 0, 1 })] // REG_DWORD_BIG_ENDIAN: .NET reads the bytes
+    [InlineData(5u, new byte[0])]
+    [InlineData(3u, new byte[0])] // ordinary types with no data
+    [InlineData(4u, new byte[0])]
+    [InlineData(11u, new byte[0])]
+    public void RestoresAnExoticOrEmptyValueWithItsOwnTypeAndBytes(uint savedType, byte[] savedData)
+    {
+        WriteRaw("Resources", savedType, savedData);
+        var saved = JsonNode.Parse(StepRunner.RegistryValueState(KeyPath, "Resources").ToJsonString())!; // as the journal keeps it
+
+        using (var key = Registry.CurrentUser.OpenSubKey(subkey, writable: true)!)
+            key.SetValue("Resources", "changed", RegistryValueKind.String);
+
+        RegistryWriter.Restore(new JsonObject { ["path"] = KeyPath, ["name"] = "Resources" }, saved);
+
+        using var restored = Registry.CurrentUser.OpenSubKey(subkey)!;
+        var (type, data) = RegistryWriter.QueryRaw(restored, "Resources")!.Value;
+        Assert.Equal(savedType, type);
+        Assert.Equal(savedData, data);
+    }
+
+    [Fact]
+    public void AValueOfAnExoticTypeSavedWithoutItsTypeIsNotPutBack()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(subkey, writable: true))
+            key.SetValue("Resources", "current", RegistryValueKind.String);
+        var saved = JsonNode.Parse("""{ "keyExists": true, "valueExists": true, "kind": "Unknown", "value": [1, 2, 3] }""")!;
+
+        Assert.Throws<EngineException>(() => RegistryWriter.Restore(new JsonObject { ["path"] = KeyPath, ["name"] = "Resources" }, saved));
+
+        using var left = Registry.CurrentUser.OpenSubKey(subkey)!;
+        Assert.Equal(RegistryValueKind.String, left.GetValueKind("Resources"));
+        Assert.Equal("current", left.GetValue("Resources"));
     }
 
     [Fact]

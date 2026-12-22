@@ -47,11 +47,20 @@ internal static class RegistryWriter
         }
 
         var kind = Enum.Parse<RegistryValueKind>(state["kind"]!.ToString());
+        // A value of another Win32 type is written with its own type, or not at all: nothing changes before this throw.
+        if (kind == RegistryValueKind.Unknown && state["rawType"] is null)
+            throw new EngineException($"{path}\\{rawName} was saved without its registry type, so it can't be put back.");
+
         using var target = root.CreateSubKey(subkey, writable: true);
-        if (kind == RegistryValueKind.None || (kind is RegistryValueKind.DWord or RegistryValueKind.QWord && state["value"] is JsonArray))
+        if (kind is RegistryValueKind.None or RegistryValueKind.Unknown || (kind is RegistryValueKind.DWord or RegistryValueKind.QWord && state["value"] is JsonArray))
         {
             // .NET uses -1 for RegistryValueKind.None, whereas Win32 REG_NONE is 0.
-            var rawType = kind == RegistryValueKind.None ? 0u : (uint)kind;
+            var rawType = kind switch
+            {
+                RegistryValueKind.None => 0u,
+                RegistryValueKind.Unknown => uint.Parse(Text(state["rawType"]), CultureInfo.InvariantCulture),
+                _ => (uint)kind,
+            };
             SetRawValue(target, name, rawType, ReadBytes(state["value"]));
             return;
         }

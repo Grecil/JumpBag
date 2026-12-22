@@ -222,9 +222,22 @@ internal sealed class StepRunner(CatalogAction action, IReadOnlyDictionary<strin
         if (key is null)
             return new JsonObject { ["keyExists"] = false, ["valueExists"] = false, ["existingParent"] = DeepestExisting(root, subkey) };
 
+        // .NET calls the other Win32 types Unknown, and reads no data at all for some (REG_LINK, the resource lists).
+        // Those keep their own type and bytes, so restore can write them back exactly.
         var value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-        if (value is null)
-            return new JsonObject { ["keyExists"] = true, ["valueExists"] = false };
+        if (value is null || key.GetValueKind(name) == RegistryValueKind.Unknown)
+        {
+            if (RegistryWriter.QueryRaw(key, name) is not (var rawType, var raw))
+                return new JsonObject { ["keyExists"] = true, ["valueExists"] = false };
+            return new JsonObject
+            {
+                ["keyExists"] = true,
+                ["valueExists"] = true,
+                ["kind"] = nameof(RegistryValueKind.Unknown),
+                ["rawType"] = rawType,
+                ["value"] = new JsonArray(raw.Select(b => (JsonNode)JsonValue.Create((int)b)).ToArray()),
+            };
+        }
 
         return new JsonObject
         {
