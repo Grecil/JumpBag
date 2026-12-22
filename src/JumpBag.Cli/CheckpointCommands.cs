@@ -81,7 +81,7 @@ internal static class CheckpointCommands
                 "checkpoint" when positional is ["delete", var id] => Delete(store, id, stdout, stderr),
                 "checkpoint" => Checkpoint(machine, reference, areas, registry, files, restorePoint, stdout),
                 "capture" => Capture(machine, positional, name, stdout, stderr),
-                "diff" => Diff(machine, reference, areas, json, stdout, stderr),
+                "diff" => Diff(machine, reference, areas, json, stdout),
                 "rollback" => Rollback(machine, journal, reference, areas, yes, stdout, stderr),
                 _ => 2,
             };
@@ -192,7 +192,7 @@ internal static class CheckpointCommands
                 : "No checkpoint yet. 'jumpbag checkpoint [name]' takes one."
             : $"No checkpoint '{reference}'. 'jumpbag checkpoint list' lists them.");
 
-    private static int Diff(TimeMachine machine, string? reference, List<string> areas, bool json, TextWriter stdout, TextWriter stderr)
+    private static int Diff(TimeMachine machine, string? reference, List<string> areas, bool json, TextWriter stdout)
     {
         var checkpoint = Find(machine, reference);
         var diff = machine.Diff(checkpoint, areas.Count > 0 ? areas : null);

@@ -454,13 +454,6 @@ public sealed class RecipeTests : IDisposable
         Assert.Equal(Path.Combine(folder, "scripts", "tweak.ps1"), copied.To);
     }
 
-    [Theory]
-    [InlineData("whoami.exe /groups", new[] { "whoami.exe", "/groups" })]
-    [InlineData("powershell.exe -Command \"Get-Item 'C:\\x y'\"", new[] { "powershell.exe", "-Command", "Get-Item 'C:\\x y'" })]
-    [InlineData("cmd /c \"say \\\"hi\\\"\" \"\"", new[] { "cmd", "/c", "say \"hi\"", "" })]
-    public void SplitsOldExecCommandLines(string commandLine, string[] expected) =>
-        Assert.Equal(expected, RecipeExport.SplitCommandLine(commandLine));
-
     // ----- drift and apply -----
 
     private (ActionCatalog Catalog, TransactionEngine Engine, Journal Journal, string Folder) Setup()

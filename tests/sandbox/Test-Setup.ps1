@@ -5,11 +5,11 @@
 
 .DESCRIPTION
     The Sandbox has no MCP clients, so the script creates the settings folders VS Code, Cursor and Codex use (setup
-    registers every client whose folder exists when none is named), and plants an install in the layout setup used
-    before versions\ and current (cli, packs, mcp, tray, and the tray's Run value). Then, from the unzipped release:
+    registers every client whose folder exists when none is named), and adds the tray's Run value, as if the tray was
+    turned on before. Then, from the unzipped release:
       jumpbag setup --service
-    and checks: the release is in versions\ with current pointing to it, current is on PATH, the old folders are
-    gone, the tray (on in the old install) is kept and starts from current, each settings file names
+    and checks: the release is in versions\ with current pointing to it, current is on PATH, the
+    tray stays on and starts from current, each settings file names
     current\jumpbag-mcp.exe, the service runs, the MCP server lists its tools, and a plan from a non-elevated process
     asks for an elevated terminal. Before setup, the release's own jumpbag.exe says setup hasn't run. Then:
       jumpbag setup --remove --tray --service   only those two go; the clients and PATH stay
@@ -72,13 +72,8 @@ foreach ($f in $files.Values) { New-Item -ItemType Directory -Force -Path (Split
 # An existing Cursor file with another server, which setup must keep.
 '{ "mcpServers": { "other": { "command": "other.exe" } } }' | Out-File $files.cursor -Encoding ascii
 
-# An install in the layout before versions\ and current, which setup replaces.
-foreach ($old in 'cli', 'packs\network', 'mcp\20261126-181810', 'tray') { New-Item -ItemType Directory -Force -Path (Join-Path $root $old) | Out-Null }
-'old' | Out-File (Join-Path $root 'cli\jumpbag.exe')
-'old' | Out-File (Join-Path $root 'mcp\20261126-181810\jumpbag-mcp.exe')
-'old' | Out-File (Join-Path $root 'tray\jumpbag-tray.exe')
-& cmd.exe /c mklink /J (Join-Path $root 'mcp\current') (Join-Path $root 'mcp\20261126-181810') | Out-Null
-Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name JumpBagTray -Value ('"' + (Join-Path $root 'tray\jumpbag-tray.exe') + '"')
+# The tray was turned on before, so setup keeps it on.
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name JumpBagTray -Value ('"' + (Join-Path $current 'jumpbag-tray.exe') + '"')
 
 Log '== jumpbag version, before setup'
 $note = & $exe version 2>&1 | Out-String
@@ -97,7 +92,6 @@ Check "one version installed ($($versions.Name -join ', '))" ($versions.Count -e
 Check "current points to it ($target)" ($versions.Count -eq 1 -and "$target".TrimEnd('\') -eq $versions[0].FullName)
 Check 'CLI, packs and skill in current' ((Test-Path "$current\jumpbag.exe") -and (Test-Path "$current\packs\network\pack.yaml") -and (Test-Path "$current\skill\jumpbag\SKILL.md"))
 Check 'current is on the user PATH' ((UserPath) -split ';' -contains $current)
-foreach ($old in 'cli', 'packs', 'mcp', 'tray') { Check "old folder $old removed" (-not (Test-Path (Join-Path $root $old))) }
 Check "the tray, on before, starts at sign-in from current ($(RunValue))" ((RunValue) -eq ('"' + "$current\jumpbag-tray.exe" + '"'))
 Start-Sleep -Seconds 5
 Check 'the tray is running' ([bool] (Get-Process jumpbag-tray -ErrorAction SilentlyContinue))

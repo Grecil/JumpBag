@@ -220,8 +220,7 @@ internal static class SetupCommand
 
     /// <summary>
     /// Copies the release to its own folder under versions (unless setup runs from an installed version already),
-    /// points current to it, and removes what nothing runs from any more: earlier versions, and the folders the
-    /// install used before versions existed.
+    /// points current to it, and removes what nothing runs from any more: earlier versions.
     /// </summary>
     private static void InstallFiles(string source, string version, TextWriter stdout)
     {
@@ -244,15 +243,7 @@ internal static class SetupCommand
         InstallLayout.PointJunction(InstallLayout.Current, folder);
         StopTray(); // it starts again from the new version, and stops holding the old one
 
-        var earlier = Directory.GetDirectories(InstallLayout.Versions).Where(d => !SamePath(d, folder)).ToList();
-        foreach (var name in InstallLayout.OldFolders)
-        {
-            // A boot change waiting for its restart has a SYSTEM task that runs the old cli\jumpbag.exe.
-            if (name == "cli" && File.Exists(BootTrial.StatePath(Journal.DefaultDirectory)))
-                continue;
-            earlier.Add(Path.Combine(UserRoot, name));
-        }
-
+        var earlier = Directory.GetDirectories(InstallLayout.Versions).Where(d => !SamePath(d, folder));
         foreach (var kept in InstallLayout.RemoveUnused(earlier))
             stdout.WriteLine($"Kept {kept}: a program still runs from it, and a later setup removes it.");
     }

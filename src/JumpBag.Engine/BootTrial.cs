@@ -97,8 +97,6 @@ public static partial class BootTrial
         ["testsigning"] = ("16000049", v => Integer(v) != 0 ? "Yes" : "No"),
     };
 
-    public const string BootManager = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}";
-
     /// <summary>An entry's setting as bcdedit /set takes it (Off, Auto, Yes, No, text), or null when it isn't set.</summary>
     internal static Func<string, string, string?> ReadSetting { get; set; } = (entry, name) =>
     {

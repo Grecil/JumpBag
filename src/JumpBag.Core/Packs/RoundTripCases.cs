@@ -7,8 +7,6 @@ namespace JumpBag.Core.Packs;
 /// </summary>
 public sealed class RoundTripFile
 {
-    public const string RelativePath = "tests/roundtrip.yaml";
-
     public List<RoundTripCase> Cases { get; set; } = [];
     public List<RoundTripSkip> Skip { get; set; } = [];
 

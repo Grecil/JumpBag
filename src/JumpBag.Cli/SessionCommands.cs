@@ -13,7 +13,7 @@ internal static class SessionCommands
         ["start", .. var rest] => Start(rest, stdout, stderr),
         ["status"] => Status(stdout),
         ["end"] => End(stdout),
-        ["serve", .. var rest] => Serve(rest, stderr),
+        ["serve", .. var rest] => Serve(rest),
         _ => Usage(stderr),
     };
 
@@ -143,7 +143,7 @@ internal static class SessionCommands
     }
 
     /// <summary>The broker itself, started by session start with administrator rights.</summary>
-    private static int Serve(string[] args, TextWriter stderr)
+    private static int Serve(string[] args)
     {
         int? pid = null;
         long? ticks = null;

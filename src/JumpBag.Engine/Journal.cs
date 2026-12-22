@@ -281,14 +281,7 @@ public sealed class Journal(string directory)
     /// </summary>
     public List<JournalEntry> MarkInterrupted()
     {
-        // Journals from before the markers existed are scanned once, which writes the markers.
-        if (!System.IO.Directory.Exists(OpenDirectory))
-        {
-            System.IO.Directory.CreateDirectory(OpenDirectory);
-            foreach (var old in List(int.MaxValue).Where(IsOpen))
-                Save(old);
-        }
-
+        System.IO.Directory.CreateDirectory(OpenDirectory);
         var entries = System.IO.Directory.GetFiles(OpenDirectory)
             .Select(marker => LoadMarked(Path.GetFileName(marker)))
             .ToList();

@@ -25,9 +25,6 @@ public static class InstallLayout
 
     public static string Versions => Path.Combine(UserRoot, "versions");
 
-    /// <summary>The folders the install used before versions\ and current, removed by the next setup.</summary>
-    public static readonly string[] OldFolders = ["cli", "packs", "mcp", "tray", "bin"];
-
     /// <summary>A file or folder of this program's own copy, or of the installed copy when this one has none (a development build).</summary>
     public static string BesideOrInstalled(string name)
     {

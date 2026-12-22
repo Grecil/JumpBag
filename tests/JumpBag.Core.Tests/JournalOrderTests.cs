@@ -98,15 +98,4 @@ public sealed class JournalOrderTests : IDisposable
         journal.Save(resolved);
         Assert.Empty(journal.MarkInterrupted());
     }
-
-    [Fact]
-    public void AJournalFromBeforeMarkersIsScannedOnce()
-    {
-        var journal = new Journal(folder);
-        journal.Save(Entry("crashed", 10, Outcomes.Applying));
-        Directory.Delete(Path.Combine(folder, "open"), recursive: true); // as an older version left it
-
-        Assert.Equal("crashed", Assert.Single(journal.MarkInterrupted()).Id);
-        Assert.True(File.Exists(Path.Combine(folder, "open", "crashed")));
-    }
 }

@@ -82,7 +82,6 @@ public static class ProxySettings
         return result;
     }
 
-    internal const int DirectFlag = 0x01;
     internal const int ProxyFlag = 0x02;
     internal const int ScriptFlag = 0x04;
     internal const int AutoDetectFlag = 0x08;

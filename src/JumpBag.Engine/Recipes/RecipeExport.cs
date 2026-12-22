@@ -19,14 +19,15 @@ public sealed record ExportResult(Recipe Recipe, List<LeftOut> LeftOut, List<Cop
 /// Commands as steps. Without it they're written commented out: an exec may only have looked (whoami, a query), and
 /// export can't tell, so a person (or the agent) uncomments the ones that changed something.
 /// </param>
-/// <param name="InPlace">Whether an action step is in place on this PC now (null: can't tell), to drop superseded ones.</param>
+/// <param name="InPlace">Whether an action step is in place on this PC now (null: can't tell). A superseded step that isn't is dropped; any other step that isn't is written commented out, with a note.</param>
 public sealed record ExportOptions(string Title, string? Folder = null, bool IncludeCommands = false, Func<RecipeStep, bool?>? InPlace = null);
 
 /// <summary>
 /// Turns the journal into a recipe: each setting a JumpBag action made and that's still in place (not undone), and
 /// each command exec ran that finished without an error, oldest first. One-off actions (cleanups, repairs) and
 /// temporary ones (pauses) are left out, as are changes that were undone, and an earlier value of a setting a later
-/// run of the same action changed again (same setting key) that's no longer in place.
+/// run of the same action changed again (same setting key) that's no longer in place. A setting that isn't in place
+/// now for another reason (a boot change before its restart, a rollback) is written commented out with a note.
 /// </summary>
 public static class RecipeExport
 {
@@ -82,8 +83,8 @@ public static class RecipeExport
             });
         }
 
-        // An earlier value of a setting a later run of the same action changed again: not in place now, so it's
-        // gone, and keeping it would make apply set it and set it back every time.
+        // An earlier value of a setting a later run changed again, and that isn't in place now, goes: keeping it would
+        // make apply set it and set it back every time. Any other setting that isn't in place is kept, commented out.
         if (options.InPlace is { } inPlace)
         {
             var kept = new List<RecipeStep>();
@@ -223,10 +224,7 @@ public static class RecipeExport
         return candidate;
     }
 
-    /// <summary>
-    /// The program and arguments an exec ran: saved exactly (argv) since recipes came, and split back out of the
-    /// command line it showed for entries from before.
-    /// </summary>
+    /// <summary>The program and arguments an exec ran, as its entry saved them (argv). Empty when it has none.</summary>
     internal static List<string> Argv(JournalEntry entry)
     {
         if (entry.Parameters.GetValueOrDefault("argv") is { } json)
@@ -241,45 +239,6 @@ public static class RecipeExport
             }
         }
 
-        return entry.Parameters.GetValueOrDefault("command") is { } command ? SplitCommandLine(command) : [];
-    }
-
-    /// <summary>Splits a command line as exec wrote it: words, or double-quoted text with \" for a quote.</summary>
-    internal static List<string> SplitCommandLine(string commandLine)
-    {
-        var words = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var quoted = false;
-        var inWord = false;
-        for (var i = 0; i < commandLine.Length; i++)
-        {
-            var c = commandLine[i];
-            if (quoted && c == '\\' && i + 1 < commandLine.Length && commandLine[i + 1] == '"')
-            {
-                current.Append('"');
-                i++;
-            }
-            else if (c == '"')
-            {
-                quoted = !quoted;
-                inWord = true;
-            }
-            else if (!quoted && char.IsWhiteSpace(c))
-            {
-                if (inWord)
-                    words.Add(current.ToString());
-                current.Clear();
-                inWord = false;
-            }
-            else
-            {
-                current.Append(c);
-                inWord = true;
-            }
-        }
-
-        if (inWord)
-            words.Add(current.ToString());
-        return words;
+        return [];
     }
 }
