@@ -63,10 +63,11 @@ public sealed class CheckpointCaptureTests : IDisposable
     {
         var key = $@"HKCU\Software\JumpBagTest-{Guid.NewGuid():N}\Missing";
         var service = $@"HKLM\SYSTEM\CurrentControlSet\Services\JumpBagNoSuchService-{Guid.NewGuid():N}";
-        var file = Path.Combine(scratch, "missing.txt");
+        var folder = Directory.CreateDirectory(Path.Combine(scratch, "captured")).FullName; // not scratch: the store writes there meanwhile
+        var file = Path.Combine(folder, "missing.txt");
 
         var info = machine.Create(new CheckpointRequest("missing", CheckpointKinds.Capture, ["registry", "files"],
-            [key, service, @"HKCU\Software\Classes\Local Settings\Test", @"HKCU\Environment"], [file, scratch]));
+            [key, service, @"HKCU\Software\Classes\Local Settings\Test", @"HKCU\Environment"], [file, folder]));
 
         Assert.Equal(4, info.Notes.Count);
         Assert.Contains(info.Notes, n => n.Contains(key, StringComparison.Ordinal) && n.Contains("rollback removes it", StringComparison.Ordinal));
