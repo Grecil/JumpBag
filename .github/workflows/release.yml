@@ -61,11 +61,43 @@ jobs:
       - name: Validate packs against the safety checklist
         run: dotnet run --project src/JumpBag.Cli --configuration Release -- pack validate packs
 
+      # As in ci.yml: a tag can be pushed while CI on main is red.
+      - name: Pack tests (Pester)
+        shell: pwsh
+        env:
+          JUMPBAG_RUN_DEBLOAT_TEST: '1'
+        run: |
+          Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -MinimumVersion 5.5.0
+          Invoke-Pester -Path packs -CI
+
       - name: Build (x64 and ARM64, self-contained single files)
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: ./build/Publish-Release.ps1 -Build -Version $env:VERSION -Out artifacts/release
+
+      # The zip holds the single-file programs just built, not what the tests ran: start one once. It runs from
+      # Program Files, as installed programs do, so the elevated runner's check of who can change it passes as on a PC.
+      - name: Start the built program (x64)
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $app = Join-Path $env:ProgramFiles 'JumpBagReleaseCheck'
+          Copy-Item -LiteralPath "artifacts/release/jumpbag-$env:VERSION-win-x64" -Destination $app -Recurse
+          $jumpbag = Join-Path $app 'jumpbag.exe'
+          $folder = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'release-check-path')).FullName
+          & $jumpbag actions | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "jumpbag actions failed (exit code $LASTEXITCODE)." }
+          $out = & $jumpbag run dev.path.add "entry=$folder" 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { throw "jumpbag run failed (exit code $LASTEXITCODE)." }
+          if ($out -notmatch 'jumpbag undo (\S+)') { throw 'jumpbag run printed no undo command.' }
+          & $jumpbag undo $Matches[1]
+          if ($LASTEXITCODE -ne 0) { throw "jumpbag undo failed (exit code $LASTEXITCODE)." }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $folder) { throw 'undo left the folder in the user PATH.' }
+          if (Test-Path (Join-Path $env:TEMP '.net\jumpbag')) { throw 'jumpbag.exe unpacked files to TEMP.' }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
