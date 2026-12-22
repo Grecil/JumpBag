@@ -101,6 +101,18 @@ public class InsightParsingTests
         Assert.Equal(expected, ServicesCollector.ExecutablePath(commandLine));
     }
 
+    [Fact]
+    public void AServiceThatIsntInstalledHasNoStatus()
+    {
+        var notes = new List<string>();
+
+        var status = ServicesCollector.Status(["EventLog", "NoSuchService123"], notes, "Services");
+
+        Assert.True(Assert.Single(status).Value.Running);
+        Assert.Null(status.GetValueOrDefault("NoSuchService123"));
+        Assert.Empty(notes);
+    }
+
     [Theory]
     [InlineData(new byte[] { 2, 0, 0, 0 }, true)]
     [InlineData(new byte[] { 6, 0, 0, 0 }, true)]

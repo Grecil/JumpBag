@@ -267,7 +267,7 @@ public class RepairStatusTests
     [Fact]
     public void FindsWhatNeedsRepair()
     {
-        var problems = RepairCollector.Problems("repairable", new Dictionary<string, string> { ["wuauserv"] = "Stopped, start Disabled" });
+        var problems = RepairCollector.Problems("repairable", new Dictionary<string, ServiceStatus> { ["wuauserv"] = new ServiceStatus("Stopped", "Disabled") });
         var findings = RepairCollector.Findings(new SystemFileScan(0, 2, DateTimeOffset.Now, []), ["files are waiting to be replaced at the next restart"],
             [new UpdateFailure(DateTimeOffset.Now, "2026-11 Cumulative Update", "0x80073712", RepairCollector.UpdateErrorMeaning("0x80073712"))], 7.5);
 

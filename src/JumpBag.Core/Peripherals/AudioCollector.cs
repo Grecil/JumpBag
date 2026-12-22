@@ -36,8 +36,8 @@ public sealed record AudioReport
     /// <summary>What Windows does to other sounds during a call: "mute", "reduce by 80%" (Windows' default), "reduce by 50%" or "do nothing".</summary>
     public string? CallDucking { get; init; }
 
-    /// <summary>The Windows Audio services' state and start type, such as "Stopped, start Disabled".</summary>
-    public Dictionary<string, string> Services { get; init; } = [];
+    /// <summary>The Windows Audio services' state and start mode.</summary>
+    public Dictionary<string, ServiceStatus> Services { get; init; } = [];
 
     /// <summary>What is broken now. Findings has the rest: advice and possible causes.</summary>
     public List<string> Problems { get; init; } = [];
@@ -85,8 +85,7 @@ public static class AudioCollector
                 3 => "do nothing",
                 _ => "reduce by 80%",
             },
-            Services = Wmi.Query(Wmi.Cimv2, "SELECT Name, State, StartMode FROM Win32_Service WHERE Name = 'Audiosrv' OR Name = 'AudioEndpointBuilder'", notes, "Audio services")
-                .ToDictionary(s => Wmi.Str(s, "Name") ?? "", s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}"),
+            Services = ServicesCollector.Status(["Audiosrv", "AudioEndpointBuilder"], notes, "Audio services"),
             Notes = notes,
         };
         return report with { Problems = Problems(report), Findings = Findings(report) };
@@ -96,7 +95,7 @@ public static class AudioCollector
     internal static List<string> Problems(AudioReport r)
     {
         var problems = new List<string>();
-        foreach (var (name, state) in r.Services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
+        foreach (var (name, state) in r.Services.Where(s => s.Value.Disabled))
             problems.Add($"The {(name == "Audiosrv" ? "Windows Audio" : "Windows Audio Endpoint Builder")} service is disabled ({state}), so there is no sound and no devices show in Sound settings. \"Debloat\" tools often do this: services.start-type.set name={name} start_type=Automatic.");
         return problems;
     }

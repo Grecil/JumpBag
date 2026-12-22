@@ -33,7 +33,7 @@ public sealed record RemoteDesktopInfo
 
     public bool NetworkLevelAuthentication { get; init; }
     public int Port { get; init; } = 3389;
-    public string? Service { get; init; }
+    public ServiceStatus? Service { get; init; }
     public FirewallGroup? Firewall { get; init; }
 
     /// <summary>Credential Guard blocks saved passwords for Remote Desktop connections from this PC.</summary>
@@ -48,7 +48,7 @@ public sealed record SharingReport
     public Dictionary<string, bool?> FirewallOn { get; init; } = [];
 
     public List<FirewallGroup> Firewall { get; init; } = [];
-    public List<string> Services { get; init; } = [];
+    public Dictionary<string, ServiceStatus> Services { get; init; } = [];
     public List<ShareInfo> Shares { get; init; } = [];
     public List<string> MappedDrives { get; init; } = [];
     public SmbSettings Smb { get; init; } = new();
@@ -86,10 +86,7 @@ public static class SharingCollector
             .Select(g => Group(g.Item1, g.Item2, notes))
             .ToList();
 
-        var services = Wmi.Query(Wmi.Cimv2, "SELECT Name, State, StartMode FROM Win32_Service WHERE Name = 'LanmanServer' OR Name = 'LanmanWorkstation' OR Name = 'FDResPub' OR Name = 'fdPHost' OR Name = 'SSDPSRV' OR Name = 'TermService'", notes, "Sharing services")
-            .Select(s => $"{Wmi.Str(s, "Name")}: {Wmi.Str(s, "State")?.ToLowerInvariant()}, start {Wmi.Str(s, "StartMode")?.ToLowerInvariant()}")
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var services = ServicesCollector.Status(["LanmanServer", "LanmanWorkstation", "FDResPub", "fdPHost", "SSDPSRV", "TermService"], notes, "Sharing services");
 
         // Type 0 = a folder shared by someone; the administrative shares (C$, ADMIN$, IPC$) are left out.
         var shares = Wmi.Query(Wmi.Cimv2, "SELECT Name, Path, Description, Type FROM Win32_Share WHERE Type = 0", notes, "Shares")
@@ -125,7 +122,7 @@ public static class SharingCollector
             NetworkLevelAuthentication = (Reg.Int(RegistryHive.LocalMachine, RdpPolicy, "UserAuthentication")
                 ?? Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "UserAuthentication")) != 0,
             Port = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "PortNumber") ?? 3389,
-            Service = services.FirstOrDefault(s => s.StartsWith("TermService", StringComparison.OrdinalIgnoreCase)),
+            Service = services.GetValueOrDefault("TermService"),
             Firewall = groups.FirstOrDefault(g => g.Name == "Remote Desktop"),
             CredentialGuard = guard is null ? null : Wmi.Value(guard, "SecurityServicesRunning") is Array a && a.Cast<object>().Select(Convert.ToInt32).Contains(1),
         };
@@ -201,7 +198,7 @@ public static class SharingCollector
     internal static List<string> Problems(SharingReport r)
     {
         var problems = new List<string>();
-        if (r.Services.Any(s => s.StartsWith("LanmanServer", StringComparison.OrdinalIgnoreCase) && s.Contains("disabled", StringComparison.Ordinal)))
+        if (r.Services.GetValueOrDefault("LanmanServer") is { Disabled: true })
             problems.Add("The Server service (LanmanServer) is disabled, so nothing on this PC can be shared, often after a tuning tool: services.start-type.set name=LanmanServer start_type=Automatic.");
         return problems;
     }
@@ -228,7 +225,7 @@ public static class SharingCollector
         if (onPrivate && r.Shares.Count > 0 && !OnFor(Find("File and Printer Sharing"), "Private"))
             findings.Add($"This PC shares {string.Join(", ", r.Shares.Select(s => s.Name))}, but File and Printer Sharing is blocked by the firewall on Private networks, so other PCs can't open them: sharing.file-sharing.enable.");
         // Stopped is Windows' default; it only matters where this PC should be listed: a Private network with discovery on.
-        if (onPrivate && OnFor(Find("Network Discovery"), "Private") && r.Services.Any(s => s.StartsWith("FDResPub", StringComparison.OrdinalIgnoreCase) && !s.Contains("running", StringComparison.Ordinal)))
+        if (onPrivate && OnFor(Find("Network Discovery"), "Private") && r.Services.GetValueOrDefault("FDResPub") is { Running: false })
             findings.Add("Function Discovery Resource Publication isn't running, so other PCs don't list this one in Network even though sharing works by \\\\name: sharing.discovery.enable starts it.");
 
         if (r.Smb.Smb1 == "on")

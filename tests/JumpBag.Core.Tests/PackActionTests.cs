@@ -116,7 +116,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void TheDisabledUpdateServiceFindingNamesTheFix()
     {
-        var problems = JumpBag.Core.Insight.RepairCollector.Problems(null, new() { ["UsoSvc"] = "Stopped, start Disabled" });
+        var problems = JumpBag.Core.Insight.RepairCollector.Problems(null, new() { ["UsoSvc"] = new JumpBag.Core.Insight.ServiceStatus("Stopped", "Disabled") });
 
         Assert.Contains(problems, f => f.Contains("services.start-type.set name=UsoSvc start_type=AutomaticDelayed", StringComparison.Ordinal));
     }

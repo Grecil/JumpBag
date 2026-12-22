@@ -67,6 +67,17 @@ public sealed class CheckupTests
     }
 
     [Fact]
+    public void CheckupReadsAReportWithServiceObjects()
+    {
+        var audio = JsonNode.Parse(InsightJson.Serialize(new Peripherals.AudioReport { Services = new() { ["Audiosrv"] = new ServiceStatus("Stopped", "Disabled") }, Problems = ["The Windows Audio service is disabled."] }))!;
+        Assert.Equal("""{"Audiosrv":{"state":"Stopped","startMode":"Disabled"}}""", audio["services"]!.ToJsonString());
+
+        var report = Checkup.Checkup.Build([(Source("sound"), audio)], [], [], DateTimeOffset.Now, 1);
+
+        Assert.Equal("problem", Assert.Single(report.Findings).Severity);
+    }
+
+    [Fact]
     public void OneBlueScreenIsOneFinding()
     {
         var shutdown = DateTime.UtcNow.AddDays(-1);

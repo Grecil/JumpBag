@@ -54,7 +54,13 @@ public sealed record WslInfo
 
     public string? Version { get; init; }
 
-    public string? Service { get; init; }
+    /// <summary>WSLService, or LxssManager on older WSL.</summary>
+    public string? ServiceName { get; init; }
+
+    public ServiceStatus? Service { get; init; }
+
+    /// <summary>The service as findings name it, such as "WSLService: stopped, start disabled".</summary>
+    internal string? ServiceText => Service is null ? null : $"{ServiceName}: {Service.ToString().ToLowerInvariant()}";
 
     public int? DefaultVersion { get; init; }
 
@@ -223,9 +229,7 @@ public static class WslCollector
         var version = File.Exists(storeExe) ? FileVersionInfo.GetVersionInfo(storeExe).ProductVersion : null;
         var inboxExe = Path.Combine(Environment.SystemDirectory, "wsl.exe");
 
-        var service = Wmi.Query(Wmi.Cimv2, "SELECT Name, State, StartMode FROM Win32_Service WHERE Name = 'WSLService' OR Name = 'LxssManager'", notes, "WSL service")
-            .Select(s => $"{Wmi.Str(s, "Name")}: {Wmi.Str(s, "State")?.ToLowerInvariant()}, start {Wmi.Str(s, "StartMode")?.ToLowerInvariant()}")
-            .FirstOrDefault();
+        var (serviceName, service) = ServicesCollector.Status(["WSLService", "LxssManager"], notes, "WSL service").FirstOrDefault();
 
         var distros = Distros(out var defaultName, out var defaultVersion);
         var vm = Process.GetProcessesByName("vmmemWSL");
@@ -262,6 +266,7 @@ public static class WslCollector
         {
             Kind = version is not null ? "store" : File.Exists(inboxExe) && distros.Count + (service is null ? 0 : 1) > 0 ? "inbox" : "not installed",
             Version = version,
+            ServiceName = serviceName,
             Service = service,
             DefaultVersion = defaultVersion,
             DefaultDistro = defaultName,
@@ -461,8 +466,8 @@ public static class WslCollector
             problems.Add(FirmwareOffText);
         if (HypervisorMissing(v) && !v.RestartPending && TurnedOff(v))
             problems.Add("The boot configuration turns the hypervisor off (hypervisorlaunchtype Off), so WSL 2 and Docker can't start. To turn it back on, run bcdedit /set hypervisorlaunchtype auto from an elevated terminal (a boot change: the agent says so and asks first) and restart.");
-        if (r.Wsl.Service is { } service && service.Contains("start disabled", StringComparison.OrdinalIgnoreCase))
-            problems.Add($"The WSL service is disabled ({service}), so WSL fails with 0x80070422: services.start-type.set name={service.Split(':')[0]} start_type=Automatic.");
+        if (r.Wsl.Service is { Disabled: true })
+            problems.Add($"The WSL service is disabled ({r.Wsl.ServiceText}), so WSL fails with 0x80070422: services.start-type.set name={r.Wsl.ServiceName} start_type=Automatic.");
         foreach (var d in r.Wsl.Distros.Where(d => d.DiskMissing))
             problems.Add($"{d.Name}'s virtual disk is missing ({d.DiskPath}), so starting it fails with ERROR_FILE_NOT_FOUND (MountVhd, or MountDisk on newer WSL). If the file was moved, put it back or run wsl --import-in-place; if it's gone, wsl.distro.forget name={d.Name} removes the broken entry (that can't be undone, but nothing is left to lose).");
         return problems;
@@ -604,7 +609,7 @@ public static class WslCollector
                 facts.Add($"WSL: {r.Wsl.Kind}{(r.Wsl.Version is { } ver ? $" {ver}" : "")}.");
                 break;
             case "0x80070422":
-                facts.Add($"Service: {r.Wsl.Service ?? "not found"}.");
+                facts.Add($"Service: {r.Wsl.ServiceText ?? "not found"}.");
                 break;
             case "MountVhd/ERROR_FILE_NOT_FOUND":
                 var missing = r.Wsl.Distros.Where(d => d.DiskMissing).Select(d => d.Name).ToList();

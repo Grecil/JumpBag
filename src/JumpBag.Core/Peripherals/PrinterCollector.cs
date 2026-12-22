@@ -10,7 +10,7 @@ public sealed record PrintJobInfo(string Printer, string? Document, string? Owne
 
 public sealed record PrintersReport
 {
-    public string? Spooler { get; init; }
+    public ServiceStatus? Spooler { get; init; }
 
     /// <summary>True when Windows picks the default printer itself (the last one used in the current location).</summary>
     public bool? WindowsManagesDefault { get; init; }
@@ -30,8 +30,7 @@ public static class PrinterCollector
     public static PrintersReport Collect()
     {
         var notes = new List<string>();
-        var spooler = Wmi.Query(Wmi.Cimv2, "SELECT State, StartMode FROM Win32_Service WHERE Name = 'Spooler'", notes, "Print spooler")
-            .Select(s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}").FirstOrDefault();
+        var spooler = ServicesCollector.Status(["Spooler"], notes, "Print spooler").GetValueOrDefault("Spooler");
 
         // Job names are "printer, id"; the document and its owner are their own properties.
         var jobs = Wmi.Query(Wmi.Cimv2, "SELECT Name, Document, Owner, JobStatus, Status FROM Win32_PrintJob", notes, "Print jobs")
@@ -88,20 +87,18 @@ public static class PrinterCollector
         _ => $"status {status}",
     };
 
-    private static bool Disabled(string spooler) => spooler.Contains("Disabled", StringComparison.OrdinalIgnoreCase);
-
-    internal static List<string> Problems(string? spooler)
+    internal static List<string> Problems(ServiceStatus? spooler)
     {
         var problems = new List<string>();
-        if (spooler is not null && !spooler.StartsWith("Running", StringComparison.OrdinalIgnoreCase) && Disabled(spooler))
+        if (spooler is { Running: false, Disabled: true })
             problems.Add($"The print spooler is disabled ({spooler}), so nothing can print and printers vanish from Settings. \"Debloat\" tools often do this: services.start-type.set name=Spooler start_type=Automatic.");
         return problems;
     }
 
-    internal static List<string> Findings(string? spooler, List<PrinterInfo> printers)
+    internal static List<string> Findings(ServiceStatus? spooler, List<PrinterInfo> printers)
     {
         var findings = new List<string>();
-        if (spooler is not null && !spooler.StartsWith("Running", StringComparison.OrdinalIgnoreCase) && !Disabled(spooler))
+        if (spooler is { Running: false, Disabled: false })
             findings.Add($"The print spooler isn't running ({spooler}), so nothing can print. A restart usually starts it again; if it keeps stopping, a printer driver is crashing it (get_devices).");
         foreach (var p in printers.Where(p => p.StuckJobs > 0))
             findings.Add($"{p.Name} has {p.StuckJobs} stuck job(s), which block everything behind them: printers.queue.clear printer=\"{p.Name}\".");

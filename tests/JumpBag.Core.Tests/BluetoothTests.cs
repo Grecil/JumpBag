@@ -1,3 +1,4 @@
+using JumpBag.Core.Insight;
 using JumpBag.Core.Peripherals;
 
 namespace JumpBag.Core.Tests;
@@ -5,12 +6,12 @@ namespace JumpBag.Core.Tests;
 /// <summary>Why Bluetooth is missing or a device won't connect.</summary>
 public sealed class BluetoothTests
 {
-    private static BluetoothReport Report(string radio = "on", string adapter = "working", bool airplane = false, string service = "Running, start Manual", params BluetoothDevice[] devices) => new()
+    private static BluetoothReport Report(string radio = "on", string adapter = "working", bool airplane = false, ServiceStatus? service = null, params BluetoothDevice[] devices) => new()
     {
         Adapters = [new BluetoothAdapter("Intel(R) Wireless Bluetooth(R)", adapter, adapter == "problem" ? "device error 43" : null)],
         Radio = radio,
         AirplaneMode = airplane,
-        SupportService = service,
+        SupportService = service ?? new ServiceStatus("Running", "Manual"),
         Devices = [.. devices],
     };
 
@@ -45,7 +46,7 @@ public sealed class BluetoothTests
     [Fact]
     public void ExplainsADisabledSupportService()
     {
-        var report = Report(service: "Stopped, start Disabled");
+        var report = Report(service: new ServiceStatus("Stopped", "Disabled"));
 
         Assert.Contains("services.start-type.set", Assert.Single(BluetoothCollector.Problems(report)), StringComparison.Ordinal);
         Assert.Empty(BluetoothCollector.Findings(report)); // not also "isn't running"

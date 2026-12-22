@@ -173,8 +173,8 @@ public class WslTests
         Assert.StartsWith("The boot configuration turns the hypervisor off", Assert.Single(WslCollector.Problems(off)), StringComparison.Ordinal);
         Assert.Empty(WslCollector.Findings(off)); // not also "no hypervisor is running"
 
-        var disabled = Report(wsl: new WslInfo { Kind = "store", Service = "WSLService: stopped, start disabled" });
-        Assert.Contains("services.start-type.set name=WSLService", Assert.Single(WslCollector.Problems(disabled)), StringComparison.Ordinal);
+        var disabled = Report(wsl: new WslInfo { Kind = "store", ServiceName = "WSLService", Service = new("Stopped", "Disabled") });
+        Assert.Equal("The WSL service is disabled (WSLService: stopped, start disabled), so WSL fails with 0x80070422: services.start-type.set name=WSLService start_type=Automatic.", Assert.Single(WslCollector.Problems(disabled)));
     }
 
     [Fact]

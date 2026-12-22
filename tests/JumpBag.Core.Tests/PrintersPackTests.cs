@@ -1,3 +1,4 @@
+using JumpBag.Core.Insight;
 using JumpBag.Core.Peripherals;
 using JumpBag.Engine;
 
@@ -67,10 +68,10 @@ public sealed class PrintersPackTests : IDisposable
     {
         List<PrinterInfo> printers = [new("HP LaserJet", true, true, true, "offline", "HP Universal", 3, 1)];
 
-        var findings = PrinterCollector.Findings("Stopped, start Disabled", printers);
+        var findings = PrinterCollector.Findings(new ServiceStatus("Stopped", "Disabled"), printers);
 
-        var problem = Assert.Single(PrinterCollector.Problems("Stopped, start Disabled"));
-        Assert.StartsWith("The print spooler is disabled", problem, StringComparison.Ordinal);
+        var problem = Assert.Single(PrinterCollector.Problems(new ServiceStatus("Stopped", "Disabled")));
+        Assert.StartsWith("The print spooler is disabled (Stopped, start Disabled), so", problem, StringComparison.Ordinal);
         Assert.Contains("services.start-type.set name=Spooler start_type=Automatic", problem, StringComparison.Ordinal);
         Assert.DoesNotContain(findings, f => f.Contains("spooler", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("1 stuck job(s)", StringComparison.Ordinal) && f.Contains("printers.queue.clear", StringComparison.Ordinal));
@@ -81,9 +82,9 @@ public sealed class PrintersPackTests : IDisposable
     [Fact]
     public void AStoppedSpoolerIsntReconfigured()
     {
-        var finding = Assert.Single(PrinterCollector.Findings("Stopped, start Auto", []), f => f.Contains("spooler", StringComparison.Ordinal));
+        var finding = Assert.Single(PrinterCollector.Findings(new ServiceStatus("Stopped", "Auto"), []), f => f.Contains("spooler", StringComparison.Ordinal));
 
-        Assert.StartsWith("The print spooler isn't running", finding, StringComparison.Ordinal);
+        Assert.StartsWith("The print spooler isn't running (Stopped, start Auto), so", finding, StringComparison.Ordinal);
         Assert.DoesNotContain("services.start-type.set", finding, StringComparison.Ordinal);
     }
 

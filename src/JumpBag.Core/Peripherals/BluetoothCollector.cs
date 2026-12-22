@@ -20,8 +20,8 @@ public sealed record BluetoothReport
 
     public bool AirplaneMode { get; init; }
 
-    /// <summary>The Bluetooth Support Service (bthserv): state and start type.</summary>
-    public string? SupportService { get; init; }
+    /// <summary>The Bluetooth Support Service (bthserv): state and start mode.</summary>
+    public ServiceStatus? SupportService { get; init; }
 
     public List<BluetoothDevice> Devices { get; init; } = [];
 
@@ -69,7 +69,7 @@ public static partial class BluetoothCollector
             Adapters = adapters,
             Radio = adapters.Count > 0 ? RadioState.Bluetooth(notes) : null,
             AirplaneMode = AirplaneModeOn(),
-            SupportService = Service(notes),
+            SupportService = ServicesCollector.Status(["bthserv"], notes, "Bluetooth service").GetValueOrDefault("bthserv"),
             Devices = devices.OrderByDescending(d => d.Connected == true).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList(),
             Notes = notes,
         };
@@ -130,12 +130,6 @@ public static partial class BluetoothCollector
         return key?.GetValue(null) is int state && state == 1;
     }
 
-    private static string? Service(List<string> notes)
-    {
-        var service = Wmi.Query(Wmi.Cimv2, "SELECT State, StartMode FROM Win32_Service WHERE Name = 'bthserv'", notes, "Bluetooth service").FirstOrDefault();
-        return service is null ? null : $"{Wmi.Str(service, "State")}, start {Wmi.Str(service, "StartMode")}";
-    }
-
     internal static List<string> Problems(BluetoothReport r)
     {
         var problems = new List<string>();
@@ -144,7 +138,7 @@ public static partial class BluetoothCollector
         foreach (var a in r.Adapters.Where(a => a.State == "problem"))
             problems.Add($"{a.Name} has a driver problem ({a.Problem}). get_devices explains the code and the drivers available; a restart, then the PC maker's Bluetooth driver, are the usual fixes.");
 
-        if (r.Adapters.Count > 0 && r.SupportService is { } service && service.Contains("Disabled", StringComparison.OrdinalIgnoreCase))
+        if (r.Adapters.Count > 0 && r.SupportService is { Disabled: true })
             problems.Add("The Bluetooth Support Service is disabled, so devices can't pair or reconnect. \"Debloat\" tools often do this; set it back to Manual (services.start-type.set).");
         return problems;
     }
@@ -158,7 +152,7 @@ public static partial class BluetoothCollector
             return findings;
         }
 
-        if (r.SupportService is { } service && service.StartsWith("Stopped", StringComparison.OrdinalIgnoreCase) && !service.Contains("Disabled", StringComparison.OrdinalIgnoreCase) && r.Devices.Any(d => d.Connected == true) is false && r.Devices.Count > 0)
+        if (r.SupportService is { State: "Stopped", Disabled: false } && r.Devices.Any(d => d.Connected == true) is false && r.Devices.Count > 0)
             findings.Add("The Bluetooth Support Service isn't running, so paired devices can't reconnect. It normally starts on demand; a restart usually brings it back.");
 
         if (r.AirplaneMode)

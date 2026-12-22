@@ -25,7 +25,7 @@ public sealed class SharingTests : IDisposable
         {
             Networks = [new("Wi-Fi", "Private", "internet")],
             Firewall = [new("File and Printer Sharing", 19, 4, ["Private"]), new("Network Discovery", 27, 10, ["Private"]), new("Remote Desktop", 3, 0, [])],
-            Services = ["FDResPub: running, start auto", "LanmanServer: running, start auto"],
+            Services = new() { ["FDResPub"] = new("Running", "Auto"), ["LanmanServer"] = new("Running", "Auto") },
             RemoteDesktop = new RemoteDesktopInfo { CanHost = true, Edition = "Professional", NetworkLevelAuthentication = true },
         };
         return change is null ? report : change(report);
@@ -37,7 +37,7 @@ public sealed class SharingTests : IDisposable
     [Fact]
     public void ADisabledServerServiceIsAProblem()
     {
-        var problem = Assert.Single(SharingCollector.Problems(Healthy(r => r with { Services = ["LanmanServer: stopped, start disabled"] })));
+        var problem = Assert.Single(SharingCollector.Problems(Healthy(r => r with { Services = new() { ["LanmanServer"] = new("Stopped", "Disabled") } })));
 
         Assert.Contains("services.start-type.set name=LanmanServer start_type=Automatic", problem, StringComparison.Ordinal);
     }
@@ -49,7 +49,7 @@ public sealed class SharingTests : IDisposable
         var report = Healthy(r => r with
         {
             Networks = [new("Ethernet", "Public", "internet")],
-            Services = ["FDResPub: stopped, start manual", "LanmanServer: running, start auto"],
+            Services = new() { ["FDResPub"] = new("Stopped", "Manual"), ["LanmanServer"] = new("Running", "Auto") },
         });
 
         Assert.Empty(SharingCollector.Findings(report)); // the networks list still shows it's Public
@@ -58,7 +58,7 @@ public sealed class SharingTests : IDisposable
     [Fact]
     public void AStoppedFdResPubIsReportedOnAPrivateNetworkWithDiscoveryOn()
     {
-        var report = Healthy(r => r with { Services = ["FDResPub: stopped, start manual", "LanmanServer: running, start auto"] });
+        var report = Healthy(r => r with { Services = new() { ["FDResPub"] = new("Stopped", "Manual"), ["LanmanServer"] = new("Running", "Auto") } });
 
         Assert.Contains(SharingCollector.Findings(report), f => f.StartsWith("Function Discovery Resource Publication isn't running", StringComparison.Ordinal));
     }

@@ -10,7 +10,7 @@ public sealed class SharingReachabilityTests
         Networks = [new("Ethernet", category, "internet")],
         Firewall = [.. groups],
         FirewallOn = new() { ["domain"] = true, ["private"] = true, ["public"] = true },
-        Services = ["FDResPub: running, start auto", "LanmanServer: running, start auto"],
+        Services = new() { ["FDResPub"] = new("Running", "Auto"), ["LanmanServer"] = new("Running", "Auto") },
         Shares = [new("Projects", @"D:\Projects", null)],
         RemoteDesktop = new RemoteDesktopInfo { CanHost = true, Edition = "Professional", NetworkLevelAuthentication = true },
     };

@@ -1,3 +1,4 @@
+using JumpBag.Core.Insight;
 using JumpBag.Core.Peripherals;
 
 namespace JumpBag.Core.Tests;
@@ -61,15 +62,15 @@ public sealed class AudioDiagnosticsTests
     [InlineData("AudioEndpointBuilder", "Windows Audio Endpoint Builder service")]
     public void ADisabledAudioServiceIsAProblem(string service, string named)
     {
-        var report = new AudioReport { Services = new() { [service] = "Stopped, start Disabled" } };
+        var report = new AudioReport { Services = new() { [service] = new ServiceStatus("Stopped", "Disabled") } };
 
         var problem = Assert.Single(AudioCollector.Problems(report));
 
-        Assert.Contains(named, problem, StringComparison.Ordinal);
+        Assert.StartsWith($"The {named} is disabled (Stopped, start Disabled), so", problem, StringComparison.Ordinal);
         Assert.Contains($"services.start-type.set name={service} start_type=Automatic", problem, StringComparison.Ordinal);
     }
 
     [Fact]
     public void RunningAudioServicesAreNotAProblem() =>
-        Assert.Empty(AudioCollector.Problems(new AudioReport { Services = new() { ["Audiosrv"] = "Running, start Auto" } }));
+        Assert.Empty(AudioCollector.Problems(new AudioReport { Services = new() { ["Audiosrv"] = new ServiceStatus("Running", "Auto") } }));
 }

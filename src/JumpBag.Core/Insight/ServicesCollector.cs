@@ -1,8 +1,21 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 
 namespace JumpBag.Core.Insight;
 
 public sealed record ServiceInfo(string Name, string? DisplayName, string? State, string? StartMode, string? Path, string? Company, bool IsMicrosoft);
+
+/// <summary>A service's state and start mode as Windows reports them, such as Running and Auto.</summary>
+public sealed record ServiceStatus(string State, string StartMode)
+{
+    [JsonIgnore]
+    public bool Disabled => StartMode.Equals("Disabled", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool Running => State.Equals("Running", StringComparison.OrdinalIgnoreCase);
+
+    public override string ToString() => $"{State}, start {StartMode}";
+}
 
 public sealed record ServicesReport
 {
@@ -55,6 +68,11 @@ public static class ServicesCollector
             Notes = notes,
         };
     }
+
+    /// <summary>These services' state, by name. A service that isn't installed is left out. One WMI query.</summary>
+    public static Dictionary<string, ServiceStatus> Status(IEnumerable<string> names, List<string> notes, string what) =>
+        Wmi.Query(Wmi.Cimv2, $"SELECT Name, State, StartMode FROM Win32_Service WHERE {string.Join(" OR ", names.Select(n => $"Name = '{n}'"))}", notes, what)
+            .ToDictionary(s => Wmi.Str(s, "Name") ?? "", s => new ServiceStatus(Wmi.Str(s, "State") ?? "", Wmi.Str(s, "StartMode") ?? ""), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Extracts the executable from a service command line such as "C:\a b\x.exe" -k arg.</summary>
     internal static string? ExecutablePath(string? commandLine)

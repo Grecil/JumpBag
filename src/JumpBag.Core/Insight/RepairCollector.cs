@@ -19,7 +19,7 @@ public sealed record RepairReport
     public SystemFileScan? SystemFiles { get; init; }
     public bool RestartPending { get; init; }
     public List<string> RestartReasons { get; init; } = [];
-    public Dictionary<string, string> UpdateServices { get; init; } = [];
+    public Dictionary<string, ServiceStatus> UpdateServices { get; init; } = [];
     public List<UpdateFailure> UpdateFailures { get; init; } = [];
     public double? UpdateCacheGb { get; init; }
 
@@ -58,8 +58,7 @@ public static partial class RepairCollector
             notes.Add("Component store health needs administrator rights.");
 
         var reasons = RestartReasons();
-        var services = Wmi.Query(Wmi.Cimv2, $"SELECT Name, StartMode, State FROM Win32_Service WHERE {string.Join(" OR ", UpdateServiceNames.Select(n => $"Name = '{n}'"))}", notes, "Update services")
-            .ToDictionary(s => Wmi.Str(s, "Name") ?? "", s => $"{Wmi.Str(s, "State")}, start {Wmi.Str(s, "StartMode")}", StringComparer.OrdinalIgnoreCase);
+        var services = ServicesCollector.Status(UpdateServiceNames, notes, "Update services");
         var failures = UpdateFailures(days, notes);
         var files = SystemFiles(notes);
         var cache = FolderGb(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download"));
@@ -370,7 +369,7 @@ public static partial class RepairCollector
         return findings;
     }
 
-    internal static List<string> Problems(string? store, Dictionary<string, string> services)
+    internal static List<string> Problems(string? store, Dictionary<string, ServiceStatus> services)
     {
         var problems = new List<string>();
         if (store is "repairable")
@@ -378,7 +377,7 @@ public static partial class RepairCollector
         else if (store is "not repairable")
             problems.Add("The component store is damaged beyond DISM's repair: an in-place upgrade (reinstall keeping files and apps) is the fix.");
 
-        foreach (var (name, state) in services.Where(s => s.Value.Contains("start Disabled", StringComparison.OrdinalIgnoreCase)))
+        foreach (var (name, _) in services.Where(s => s.Value.Disabled))
             problems.Add($"The {name} service is disabled, so Windows Update can't work. \"Debloat\" or \"privacy\" tools often do this. Turn it back on with services.start-type.set name={name} start_type={UpdateServiceDefaults.GetValueOrDefault(name, "Manual")} (Windows' own setting; undo puts back the current one).");
         return problems;
     }
