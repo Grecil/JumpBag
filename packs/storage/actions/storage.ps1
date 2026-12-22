@@ -11,6 +11,68 @@ function Assert-UserTempFolder {
     return $full
 }
 
+# Files not changed since the cutoff. Both creation and write times count, in UTC, so unpacked files that keep old dates stay.
+function Get-OldFiles {
+    param([string] $Folder, [datetime] $CutoffUtc)
+    return Get-ChildItem -LiteralPath $Folder -Recurse -Force -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTimeUtc -lt $CutoffUtc -and $_.LastWriteTimeUtc -lt $CutoffUtc }
+}
+
+# Deletes a folder's files (only those older than the cutoff, when one is given), then the folders left empty.
+# Files a running program holds are skipped. -Force also removes read-only ones, as in Go's module cache.
+function Clear-Folder {
+    param([string] $Folder, [datetime] $CutoffUtc = [datetime]::MaxValue)
+    $deleted = 0; $freed = [long]0; $skipped = 0
+    foreach ($file in @(Get-OldFiles -Folder $Folder -CutoffUtc $CutoffUtc)) {
+        $size = $file.Length
+        Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $file.FullName) { $skipped++ } else { $deleted++; $freed += $size }
+    }
+    # Deepest first.
+    foreach ($dir in @(Get-ChildItem -LiteralPath $Folder -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object -Property { $_.FullName.Length } -Descending)) {
+        if (-not (Get-ChildItem -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            Remove-Item -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue
+        }
+    }
+    return @{ deleted = $deleted; freed = $freed; skipped = $skipped }
+}
+
+# Whether the file is there and no program holds it. Asks for write access, because a program that runs from
+# a file, or has loaded it, blocks only that. A read-only file refuses it too, so that mark is lifted meanwhile.
+function Test-Unheld {
+    param([IO.FileInfo] $File)
+    $readOnly = $File.IsReadOnly
+    try {
+        if ($readOnly) { $File.IsReadOnly = $false }
+        [IO.File]::Open($File.FullName, 'Open', 'ReadWrite', 'None').Dispose()
+        return $true
+    }
+    catch {
+        # 2 and 3: it's gone. 32 and 33: a program holds it. Anything else, such as access denied, isn't a program's hold.
+        return ($_.Exception.GetBaseException().HResult -band 0xFFFF) -notin 2, 3, 32, 33
+    }
+    finally {
+        if ($readOnly) { try { $File.IsReadOnly = $true } catch { } }
+    }
+}
+
+# Throws when a file that should be gone is still there and no program holds it.
+function Assert-NothingLeft {
+    param([string[]] $Folders, [datetime] $CutoffUtc = [datetime]::MaxValue)
+    $left = @(foreach ($folder in $Folders) {
+            Get-OldFiles -Folder $folder -CutoffUtc $CutoffUtc | Where-Object { Test-Unheld -File $_ } | ForEach-Object { $_.FullName }
+        })
+    if ($left.Count -gt 0) { throw "$($left.Count) file(s) weren't deleted although no program holds them, such as $($left[0])." }
+    return $true
+}
+
+function Get-TempCutoff {
+    param([int] $Hours)
+    # Operators and cmdlets only, so the function reads the same in any PowerShell.
+    if ($Hours -lt 1) { $Hours = 1 }
+    return (Get-Date).ToUniversalTime() - (New-TimeSpan -Hours $Hours)
+}
+
 function ClearUserTemp {
     param(
         [int] $Older_Than_Hours = 24,
@@ -19,31 +81,15 @@ function ClearUserTemp {
     )
 
     $folder = Assert-UserTempFolder -Path $Path
-    # Operators and cmdlets only, so the function reads the same in any PowerShell.
-    $hours = if ($Older_Than_Hours -lt 1) { 1 } else { $Older_Than_Hours }
-    $cutoff = (Get-Date).ToUniversalTime() - (New-TimeSpan -Hours $hours)
-    $deleted = 0; $freed = 0; $skipped = 0
+    $cleared = Clear-Folder -Folder $folder -CutoffUtc (Get-TempCutoff -Hours $Older_Than_Hours)
+    return @{ filesDeleted = $cleared.deleted; bytesFreed = $cleared.freed; filesInUseSkipped = $cleared.skipped; olderThanHours = $Older_Than_Hours }
+}
 
-    # Check both creation and write times in UTC so unpacked files that keep old dates stay.
-    # Files in use by running apps can't be deleted and are skipped.
-    $files = Get-ChildItem -LiteralPath $folder -Recurse -Force -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.CreationTimeUtc -lt $cutoff -and $_.LastWriteTimeUtc -lt $cutoff }
-    foreach ($file in $files) {
-        $size = $file.Length
-        Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $file.FullName) { $skipped++ } else { $deleted++; $freed += $size }
-    }
-
-    # Then folders that are now empty, deepest first.
-    $folders = Get-ChildItem -LiteralPath $folder -Recurse -Force -Directory -ErrorAction SilentlyContinue |
-        Sort-Object -Property { $_.FullName.Length } -Descending
-    foreach ($dir in $folders) {
-        if (-not (Get-ChildItem -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-            Remove-Item -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue
-        }
-    }
-
-    return @{ filesDeleted = $deleted; bytesFreed = $freed; filesInUseSkipped = $skipped; olderThanHours = $Older_Than_Hours }
+function TestTempCleared {
+    param([int] $Older_Than_Hours = 24, [string] $Path = $env:TEMP)
+    $folder = Assert-UserTempFolder -Path $Path
+    # Five minutes earlier than the clear's, so files that turned old while it ran don't count.
+    return Assert-NothingLeft -Folders $folder -CutoffUtc ((Get-TempCutoff -Hours $Older_Than_Hours) - (New-TimeSpan -Minutes 5))
 }
 
 function EmptyRecycleBin {
@@ -83,19 +129,13 @@ function ClearDevCache {
         return @{ cache = $Cache; folder = $folder; bytesFreed = 0; note = 'nothing there' }
     }
 
-    $freed = 0; $skipped = 0
-    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Recurse -Force -File -ErrorAction SilentlyContinue)) {
-        $size = $file.Length
-        # Go's module cache is read-only; -Force removes it anyway. Files a running tool holds are skipped.
-        Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $file.FullName) { $skipped++ } else { $freed += $size }
-    }
-    foreach ($dir in @(Get-ChildItem -LiteralPath $folder -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object -Property { $_.FullName.Length } -Descending)) {
-        if (-not (Get-ChildItem -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-            Remove-Item -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue
-        }
-    }
-    return @{ cache = $Cache; folder = $folder; bytesFreed = $freed; filesInUseSkipped = $skipped }
+    $cleared = Clear-Folder -Folder $folder
+    return @{ cache = $Cache; folder = $folder; bytesFreed = $cleared.freed; filesInUseSkipped = $cleared.skipped }
+}
+
+function TestDevCacheCleared {
+    param([string] $Cache)
+    return Assert-NothingLeft -Folders (Resolve-DevCache -Cache $Cache)
 }
 
 # Its own action: the folder also holds packages that the person built, so it asks first.
@@ -103,10 +143,8 @@ function ClearMavenCache {
     return ClearDevCache -Cache 'maven'
 }
 
-function TestDevCacheFolderKept {
-    param([string] $Cache)
-    # The cache folder's contents go; the folder itself (if it existed) and the profile stay.
-    return (Test-Path -LiteralPath $env:USERPROFILE -PathType Container)
+function TestMavenCacheCleared {
+    return TestDevCacheCleared -Cache 'maven'
 }
 
 # ----- Windows' Disk Cleanup categories -----
@@ -124,6 +162,7 @@ function RunDiskCleanup {
     New-ItemProperty -LiteralPath $key -Name StateFlags4242 -Value 2 -PropertyType DWord -Force | Out-Null
     try {
         & cleanmgr.exe /sagerun:4242 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Disk Cleanup (cleanmgr) exited with code $LASTEXITCODE." }
     }
     finally {
         Remove-ItemProperty -LiteralPath $key -Name StateFlags4242 -ErrorAction SilentlyContinue
@@ -376,22 +415,13 @@ function ClearAppCache {
     $cache = Resolve-AppCache -App $App
     $freed = [long]0; $skipped = 0
     foreach ($folder in $cache.folders) {
-        foreach ($file in @(Get-ChildItem -LiteralPath $folder -Recurse -Force -File -ErrorAction SilentlyContinue)) {
-            $size = $file.Length
-            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
-            if (Test-Path -LiteralPath $file.FullName) { $skipped++ } else { $freed += $size }
-        }
-        foreach ($dir in @(Get-ChildItem -LiteralPath $folder -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object -Property { $_.FullName.Length } -Descending)) {
-            if (-not (Get-ChildItem -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-                Remove-Item -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue
-            }
-        }
+        $cleared = Clear-Folder -Folder $folder
+        $freed += $cleared.freed; $skipped += $cleared.skipped
     }
     return @{ app = $App; name = $cache.name; folders = $cache.folders; bytesFreed = $freed; size = (Format-Size $freed); filesInUseSkipped = $skipped }
 }
 
-function TestAppCacheKept {
+function TestAppCacheCleared {
     param([string] $App)
-    # The cache folders' contents go; the folders themselves and the profile stay.
-    return (Test-Path -LiteralPath $env:USERPROFILE -PathType Container)
+    return Assert-NothingLeft -Folders (Resolve-AppCache -App $App).folders
 }

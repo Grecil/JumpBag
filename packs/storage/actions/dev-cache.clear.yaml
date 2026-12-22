@@ -14,7 +14,7 @@ irreversible_reason: Cached packages are deleted; each tool downloads them again
 elevation: none
 reboot: none
 touches: [caches]
-commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Sort-Object, Select-Object]
+commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Where-Object, ForEach-Object, Sort-Object, Select-Object]
 
 params:
   cache:
@@ -25,4 +25,4 @@ params:
 apply: storage.ps1#ClearDevCache
 
 verify:
-  - script: storage.ps1#TestDevCacheFolderKept
+  - script: storage.ps1#TestDevCacheCleared

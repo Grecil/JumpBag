@@ -19,6 +19,7 @@ commands:
   - Sort-Object
   - Select-Object
   - Remove-Item
+  - ForEach-Object
   - Test-Path
   - Get-Date
   - New-TimeSpan
@@ -32,6 +33,4 @@ params:
 apply: storage.ps1#ClearUserTemp
 
 verify:
-  # The folder itself must survive; only its old contents go.
-  - file_exists:
-      path: '%TEMP%'
+  - script: storage.ps1#TestTempCleared

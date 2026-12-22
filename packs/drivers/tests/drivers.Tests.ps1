@@ -57,6 +57,7 @@ Describe 'RollBack' {
         RollBack -Device 'Dev' | Out-Null
         $script:securedRoots | Should -Be @($TestDrive)
         $script:calls[0][0] | Should -Be '/export-driver'
+        $script:RemovedVersion | Should -Be '1.2.3'
     }
 
     It 'keeps a backup that already holds the driver after verifying it is trusted' {
@@ -123,6 +124,25 @@ Describe 'RollBack when securing the backup root moved folders aside' {
     }
 }
 
+Describe 'TestRolledBack' {
+    BeforeAll {
+        function Get-BackupRoot { return $TestDrive }
+        function Wait-Started { param([string] $Device) return [pscustomobject] @{ DriverName = 'oem2.inf' } }
+        function Get-Packages { return @(@{ Version = '4.0'; Installed = $true }) }
+        New-Item -ItemType Directory -Path (Join-Path $TestDrive 'Dev\5.0') -Force | Out-Null
+    }
+
+    It 'fails when the same version is back, whatever older backups exist' {
+        $script:RemovedVersion = '4.0'
+        { TestRolledBack -Device 'Dev' } | Should -Throw '*still uses 4.0*'
+    }
+
+    It 'passes when another version runs' {
+        $script:RemovedVersion = '4.1'
+        TestRolledBack -Device 'Dev' | Should -BeTrue
+    }
+}
+
 Describe 'Restore' {
     BeforeAll {
         function Get-BackupRoot { return $TestDrive }
@@ -147,6 +167,13 @@ Describe 'Restore' {
     It 'fails when the backup is missing and the driver version changed' {
         Mock GetDeviceDriver { @{ device = 'Dev'; present = $true; version = '1.0.0'; provider = 'Acme' } }
         { Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' } } | Should -Throw '*backup*missing*'
+    }
+
+    It 'names a folder moved aside when the backup is missing' {
+        function Get-BackupRoot { Join-Path $TestDrive 'JumpBag\driver-backups' }
+        New-Item -ItemType Directory -Path "$TestDrive\JumpBag.not-ours-1\driver-backups" -Force | Out-Null
+        Mock GetDeviceDriver { @{ present = $true; version = '1.0.0'; provider = 'Acme' } }
+        { Restore -Device 'Dev' -Captured @{ present = $true; version = '1.2.3'; provider = 'Acme' } } | Should -Throw '*JumpBag.not-ours-1*'
     }
 
     It 'checks backup trust before calling pnputil to reinstall' {

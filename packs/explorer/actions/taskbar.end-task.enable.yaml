@@ -10,6 +10,9 @@ reboot: none
 applies: immediately
 touches: [registry]
 
+preconditions:
+  - os_build_at_least: 22631
+
 set_registry:
   - path: 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings'
     name: 'TaskbarEndTask'

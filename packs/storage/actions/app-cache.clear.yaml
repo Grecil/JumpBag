@@ -30,4 +30,4 @@ preconditions:
 apply: storage.ps1#ClearAppCache
 
 verify:
-  - script: storage.ps1#TestAppCacheKept
+  - script: storage.ps1#TestAppCacheCleared

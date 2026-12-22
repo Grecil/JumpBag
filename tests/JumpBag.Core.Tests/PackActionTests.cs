@@ -539,7 +539,15 @@ public sealed class PackActionTests : IDisposable
 
         var script = Path.Combine(RepositoryRoot(), @"packs\storage\actions\storage.ps1");
         string[] commands = ["Get-ChildItem", "Where-Object", "Sort-Object", "Select-Object", "Remove-Item", "Test-Path", "Get-Date", "New-TimeSpan"];
-        ScriptHost.Invoke(script, "ClearUserTemp", new Dictionary<string, object?> { ["Path"] = temp, ["Older_Than_Hours"] = 24 }, commands);
+        var parameters = new Dictionary<string, object?> { ["Path"] = temp, ["Older_Than_Hours"] = 24 };
+
+        // Verify fails while the old file is there, and passes while a program holds it.
+        Assert.Contains("no program holds them", Assert.Throws<ScriptFailedException>(() => ScriptHost.Invoke(script, "TestTempCleared", parameters, commands)).Message);
+        using (File.Open(old, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(true, Assert.Single(ScriptHost.Invoke(script, "TestTempCleared", parameters, commands)));
+
+        ScriptHost.Invoke(script, "ClearUserTemp", parameters, commands);
+        Assert.Equal(true, Assert.Single(ScriptHost.Invoke(script, "TestTempCleared", parameters, commands)));
 
         Assert.False(File.Exists(old));
         Assert.False(Directory.Exists(Path.Combine(temp, "old")));

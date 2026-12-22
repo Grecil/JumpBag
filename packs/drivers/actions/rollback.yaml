@@ -12,7 +12,7 @@ elevation: required
 reboot: suggested
 applies: immediately
 recipe: one-off
-commands: [pnputil.exe, Get-DriverInventory, Test-Path, New-Item, Join-Path, Get-ChildItem, Where-Object, Select-Object, Sort-Object, ForEach-Object, Start-Sleep, Out-Null]
+commands: [pnputil.exe, Get-DriverInventory, Test-Path, New-Item, Join-Path, Get-ChildItem, Where-Object, Select-Object, Sort-Object, ForEach-Object, Start-Sleep, Out-Null, Get-Item, Split-Path]
 
 params:
   device:

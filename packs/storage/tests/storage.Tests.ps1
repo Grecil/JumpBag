@@ -47,9 +47,30 @@ Describe 'storage.temp.clear' {
         $result.filesDeleted | Should -Be 1
     }
 
+    It 'verify looks only at files old enough to go' {
+        { TestTempCleared -Older_Than_Hours 24 -Path $Temp } | Should -Throw '*old.tmp*'
+        ClearUserTemp -Older_Than_Hours 24 -Path $Temp | Out-Null
+        # Turned old while the clear ran, so the clear didn't count it.
+        (Get-Item $new).CreationTime = (Get-Item $new).LastWriteTime = (Get-Date).AddHours(-24).AddMinutes(-1)
+        TestTempCleared -Older_Than_Hours 24 -Path $Temp | Should -BeTrue
+    }
+
     It 'refuses folders that are not a user temp folder' {
         { ClearUserTemp -Path $root } | Should -Throw '*not a user temp folder*'
         { ClearUserTemp -Path 'C:\' } | Should -Throw
+    }
+}
+
+Describe 'storage.disk-cleanup.run' {
+    It 'fails when Disk Cleanup fails' {
+        Mock Test-Path { $true }
+        Mock New-ItemProperty { }
+        Mock Remove-ItemProperty { }
+        # A function named like the program runs instead of it.
+        function cleanmgr.exe { $global:LASTEXITCODE = 5 }
+        if ((Get-Command cleanmgr.exe).CommandType -ne 'Function') { throw 'The cleanmgr.exe stub is not in place.' }
+        { RunDiskCleanup -Category 'Update Cleanup' } | Should -Throw '*exited with code 5*'
+        Should -Invoke Remove-ItemProperty -Times 1
     }
 }
 
@@ -140,6 +161,45 @@ Describe 'storage.app-cache.clear' {
                 Get-ChildItem -LiteralPath $folder -Recurse -Force | Should -BeNullOrEmpty -Because "$($entry.id) clears $folder"
             }
         }
+    }
+
+    It 'verify fails when a file nothing holds is left, and passes when a program holds it' {
+        $cache = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default\Cache'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        $file = Join-Path $cache 'data_0'
+        Set-Content -LiteralPath $file -Value 'x'
+        { TestAppCacheCleared -App 'chrome' } | Should -Throw '*no program holds them*'
+        # Read-only files (as in Go's module cache) count too, and stay read-only.
+        (Get-Item -LiteralPath $file).IsReadOnly = $true
+        { TestAppCacheCleared -App 'chrome' } | Should -Throw '*no program holds them*'
+        (Get-Item -LiteralPath $file).IsReadOnly | Should -BeTrue
+
+        $held = [IO.File]::Open($file, 'Open', 'Read', 'None')
+        try { TestAppCacheCleared -App 'chrome' | Should -BeTrue } finally { $held.Dispose() }
+    }
+
+    It 'verify passes when a program runs from a file that is left' {
+        $cache = Join-Path $env:USERPROFILE 'go\pkg\mod'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        $exe = Join-Path $cache 'tool.exe'
+        Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination $exe
+        (Get-Item -LiteralPath $exe).IsReadOnly = $true
+        $running = Start-Process -FilePath $exe -ArgumentList '-n', '30', '127.0.0.1' -WindowStyle Hidden -PassThru
+        try {
+            (ClearDevCache -Cache 'go').filesInUseSkipped | Should -Be 1
+            TestDevCacheCleared -Cache 'go' | Should -BeTrue
+        }
+        finally { $running.Kill(); $running.WaitForExit() }
+        { TestDevCacheCleared -Cache 'go' } | Should -Throw '*tool.exe*'
+    }
+
+    It 'verify of the Maven clear looks at the Maven repository' {
+        $repository = Join-Path $env:USERPROFILE '.m2\repository'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $repository 'a.jar') -Value 'x'
+        { TestMavenCacheCleared } | Should -Throw '*a.jar*'
+        ClearMavenCache | Out-Null
+        TestMavenCacheCleared | Should -BeTrue
     }
 
     It 'leaves the rest of the app folder alone' {

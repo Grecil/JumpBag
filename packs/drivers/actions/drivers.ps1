@@ -127,6 +127,7 @@ function RollBack {
     $node = (Get-DeviceDrivers -Device $Device)[0]
     $inf = "$($node.DriverName)"
     $current = @(Get-Packages -Node $node | Where-Object { $_.Inf -eq $inf })[0]
+    $script:RemovedVersion = $current.Version # for TestRolledBack
     $backup = Join-Path (Join-Path $root (ConvertTo-SafeName $Device)) $current.Version
     # An earlier failed export can leave the folder empty, so check for the driver, not the folder.
     if (@(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue).Count -eq 0) {
@@ -161,9 +162,7 @@ function TestRolledBack {
     $node = Wait-Started -Device $Device
     if (-not $node) { throw "'$Device' didn't start again after the rollback." }
     $now = @(Get-Packages -Node $node | Where-Object { $_.Installed })[0]
-    $folder = Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)
-    $newer = @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | Where-Object { ($_.Name -as [version]) -and ($_.Name -as [version]) -gt ($now.Version -as [version]) })
-    if ($newer.Count -eq 0) { throw "'$Device' still uses $($now.Version)." }
+    if ($now.Version -eq $script:RemovedVersion) { throw "'$Device' still uses $($now.Version)." }
     return $true
 }
 
@@ -176,7 +175,13 @@ function Restore {
     if ($now.present -and $now.version -eq $Captured.version -and (-not $Captured.provider -or $now.provider -eq $Captured.provider)) { return }
     $backup = Join-Path (Join-Path (Get-BackupRoot) (ConvertTo-SafeName $Device)) $Captured.version
     $infs = @(Get-ChildItem -LiteralPath $backup -Filter '*.inf' -File -ErrorAction SilentlyContinue)
-    if ($infs.Count -eq 0) { throw "The backup of $($Captured.version) ($backup) is missing, so it can't be reinstalled." }
+    if ($infs.Count -eq 0) {
+        $root = Get-BackupRoot
+        # WatchFolder.Secure moves aside the backups folder, or the folder above it with everything in it.
+        $aside = @(Get-Item -Path "$root.not-ours-*", "$(Split-Path $root).not-ours-*\$(Split-Path $root -Leaf)" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        $where = if ($aside.Count -gt 0) { " JumpBag moved earlier backups aside because another account could change them: $($aside -join ', '). Check that folder before you copy a backup back." } else { '' }
+        throw "The backup of $($Captured.version) ($backup) is missing, so it can't be reinstalled.$where"
+    }
     Assert-TrustedBackup -Path $backup
     foreach ($file in $infs) {
         pnputil.exe /add-driver $file.FullName /install | Out-Null
