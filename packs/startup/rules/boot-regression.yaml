@@ -11,5 +11,5 @@ explain: >-
   and what changed since the boot before.
 next: >-
   get_boot_performance for the full history and the usual slow items; get_startup_items when it was
-  after sign-in; a driver or update named in "changed since" is the first suspect (windows-drivers,
-  windows-repair skills). One slow boot right after updates is normal; repeated ones are worth fixing.
+  after sign-in; a driver or update named in "changed since" is the first suspect (the jumpbag
+  skill's drivers and repair playbooks). One slow boot right after updates is normal; repeated ones are worth fixing.

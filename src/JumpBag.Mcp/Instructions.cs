@@ -28,15 +28,15 @@ internal static class Instructions
         "afterwards `jumpbag diff` shows the user what changed and `jumpbag rollback` puts it back.\n" +
         "3. Hazards need a yes, from JumpBag's plans and your own commands alike. A plan marked HAZARD (boot, security protections, " +
         "sign-in, core services and boot drivers, Windows' own files, wiping disks, deleting files or backups) says what can go wrong and the way back; treat the same " +
-        "changes made with your shell the same way. Tell the user both, and pass --yes (to jumpbag run or jumpbag rollback) only after they agree; Confirm-tier actions need " +
+        "changes made with your shell the same way. Tell the user both, and pass --yes (to jumpbag run, undo or rollback) only after they agree. Confirm-tier actions need " +
         "the same. Nothing is refused for being risky. A safety stop or an interrupted change blocks every change until the user checks " +
         "the PC and clears it (jumpbag safety-stop clear, jumpbag journal resolve). Never run those two yourself, and --yes doesn't lift it.\n" +
         "4. Administrator rights come from a session. `jumpbag session start` (or the start_session tool) shows the user one UAC prompt: " +
         "tell them it's coming, and never try to answer it. Then `jumpbag exec -- <program> <arguments>` (or the exec tool) runs commands " +
-        "with those rights, and jumpbag run, undo, plan, checkpoint, diff and rollback go through the session too. exec refuses the hazards " +
+        "with those rights, and JumpBag's own commands use the session by themselves. exec refuses the hazards " +
         "it recognizes until the user agrees (--yes, or approved = true). It can't recognize them all, so name any other hazard to the user " +
-        "yourself before you run it. It runs nothing during a safety stop; JumpBag's own read-only commands " +
-        "(jumpbag events, registry, snapshot, devices ...) still run through the session then, to look. The session takes a checkpoint first: " +
+        "yourself before you run it. It runs nothing during a safety stop. JumpBag's own read-only commands " +
+        "still run then, to look. The session takes a checkpoint first: " +
         "show `jumpbag diff` against it when you're done. session_status shows it, end_session ends it. If this client is already " +
         "elevated, no session is needed.";
 }

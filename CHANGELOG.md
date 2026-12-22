@@ -4,12 +4,23 @@
 
 ### Actions and undo
 
-- **Undo could throw away a change that something else made later.** An installer or a command could change a value after a JumpBag action did. Undo then wrote the old value back without a word. Now each action also saves the state right after its change. When the PC matches neither the state before nor the state after, undo stops, shows the difference, and changes nothing. That's true at every tier. `--yes` puts the old state back anyway, and the undo's journal entry keeps what it replaced. Changes made with an earlier version have no saved state after the change, and undo puts them back as before.
+- **Undo could throw away a change that something else made later.** An installer or a command could change a value after a JumpBag action did. Undo then wrote the old value back without a word. Now each action also saves the state right after its change. When the PC matches neither the state before nor the state after, undo stops, shows the difference, and changes nothing. That's true at every tier. `--yes` puts the old state back anyway, and the undo's journal entry keeps what it replaced. Changes made with an earlier version have no saved state after the change, and undo puts them back as before. The six actions below are an exception.
+- **Undo of older changes is refused for six actions.** They are `accounts.uac.set`, `updates.active-hours.set`, `updates.pause`, `persistence.winlogon.reset`, `persistence.ifeo-debugger.remove` and `persistence.appinit.clear`. They save their old values in a new way, so they are now version 2.0.0. If you changed one of these with 0.1.0-beta.3 or earlier, `jumpbag undo` refuses it and changes nothing. A checkpoint from before the change can put it back with `jumpbag rollback <checkpoint>`. Changes that you make from now on can be undone as usual.
+- **Undo of a registry edit failed when the old value had an unusual type or size.** Now every action that saves registry values puts them back with their exact type and data.
+- **Undo now names the hazard that you approved for the change**, because it writes the same places again. `jumpbag undo --since` names them too.
+- **The network and driver doctors could overwrite a later change.** When you let `jumpbag network fix` or `jumpbag drivers fix` put its changes back, it didn't check whether something else changed them later. Now it shows what else changed, and asks you to type `yes`.
+- **Clearing a cache said it worked even when files were left.** Now it fails when files are left that no program holds, and says why. It still skips files that a program holds. The same goes for old temp files. `storage.disk-cleanup.run` fails when Windows' own tool reports an error.
+- **A driver rollback said it worked even when Windows put the same driver back.** Now it fails then, and also when JumpBag can't read which driver is in use. If the backup for an undo is missing, the message names the folders where earlier backups went.
+- The classic right-click menu, the left-aligned taskbar and End task in the taskbar menu need Windows 11. On an older version, these actions now stop before they change anything.
+- Turning a core service back on through its registry key is no longer a hazard for services that are also protections, such as Windows Firewall.
+- JumpBag checks an action's script for the same risky commands as `jumpbag exec`. This matters for packs from other people.
+- **A full disk could block every later change.** When JumpBag couldn't write the record of a new change, it left a marker behind. Later changes then stopped for an interrupted change that never happened. Now it removes the marker. A failed save during the dead-man's switch wait no longer skips the check either.
+- For an interrupted change that can't be undone, JumpBag no longer tells you to undo it.
 - **`jumpbag undo --since` didn't say what it had undone when it failed halfway.** Now it lists the changes it undid, the one that failed, and the ones it didn't reach.
 - **`jumpbag undo --since` didn't compare first.** Now it compares the whole group before it undoes any of it, at every tier. If something else changed the state, it shows the differences and changes nothing. With `--yes`, it lists what each undo replaced.
 - **A driver rollback could use a backup that another account could change.** Now elevated driver actions close `%ProgramData%\JumpBag\driver-backups` to other accounts. A rollback and its undo refuse a backup that another account could change, and say why. A rollback checks the backup before it removes the driver.
 - **The dead-man's switch could run its check twice.** If `jumpbag.exe` stopped while it reverted a change after a failed check, the backstop task ran the check again. If the check passed by then, the change stayed. Now the engine saves the failed check before it reverts, and the task finishes the revert. The task waits up to 30 seconds for the journal. It ends a day after it was due, and Windows then deletes it.
-- **JumpBag's own commands (`jumpbag run`, `undo`, `rollback` ...) stopped after an hour when they went through a session.** A long repair could be cut off. Now they can run for up to 24 hours.
+- **JumpBag's own commands (`jumpbag run`, `undo`, `rollback` ...) stopped after an hour when they went through a session.** A long repair could be cut off. Now they can run for up to 24 hours. A step of a recipe had the same limit, and now gets 24 hours too.
 
 ### Boot changes
 
@@ -24,6 +35,10 @@
 - **Rollback marked JumpBag's actions as undone, though it didn't always put back what they changed.** Undo and recipe export then skipped them. Now rollback leaves the journal as it is. Undo compares the PC with the saved state, and export checks each setting on the PC.
 - **Rollback could delete or re-create JumpBag's own tasks.** These are the task that ends a Defender pause and the task that settles a boot trial. Now `diff` and `rollback` leave the tasks under `\JumpBag\` alone. Undo of that change deletes its task.
 - `diff` no longer names an undone action as the cause of a change.
+- **Rollback didn't put back the proxy settings that Windows uses.** It put back only a copy of them, and `diff` didn't show the rest. Now both cover all of them.
+- **Rollback could leave hibernation off when it was on before.** This happened when Windows had no saved value for it at the checkpoint. Now rollback works out what Windows used then.
+- **Rollback of the firewall could drop a rule that an app needs.** When an app update made its rule again for the new version, importing the old policy removed it. Now rollback writes the saved rules to the registry instead, and they apply after a restart.
+- JumpBag skips a checkpoint whose record names another folder. So a damaged or changed record can't make it delete the wrong folder.
 
 ### Recipes
 
@@ -33,11 +48,31 @@
 ### Sessions and setup
 
 - **JumpBag could start a program from the current folder.** Windows looks there first for a program such as `powershell`, `git` or `explorer`. A file with that name in the folder where JumpBag ran could start in its place, with JumpBag's rights. Now JumpBag turns that search off for itself (`NoDefaultCurrentDirectoryInExePath`). The commands you run through `exec` and recipes get the setting that you had.
+- **A session started from the Run box belonged to the whole desktop.** Every program that you started from the desktop could then use it. Now a session needs an agent or a shell as its owner. From the Run box or a shortcut it doesn't start, and JumpBag tells you to use your agent or a terminal.
+- **More elevated commands check who else can change JumpBag's files.** Now `checkpoint`, `capture`, and `exec` in an elevated terminal make the check too. `rollback` and `recipe apply` check the whole checkpoints folder. JumpBag makes a missing journal or checkpoints folder first, so that it can check it. It also checks where a link leads, and refuses a link that it can't follow.
+- **`jumpbag.exe` no longer unpacks files to your TEMP folder.** The zip now has four DLLs from Microsoft beside the programs: `getfilesiginforedist.dll`, `microsoft.management.infrastructure.native.unmanaged.dll`, `PowerShell.Core.Instrumentation.dll` and `pwrshplugin.dll`. Keep them there if you move the folder.
+- **Read-only commands ignored options that they don't know.** A typing mistake could give you a different report from the one you asked for. Now they say `Unknown command`, show the help and exit 2. That includes `--help` after such a command. Use `jumpbag help`.
+- When `exec` refuses a hazard, it now also tells agents that use the MCP tool how to pass your yes.
+- YamlDotNet, the library that reads packs and recipes, is now version 18.1.2. It fixes a known security problem in the older version.
 - **`jumpbag setup --remove` left JumpBag's scheduled tasks behind.** Now, elevated, it deletes the dead-man's switch tasks and the boot trial's task. It keeps the boot trial's task while a boot change still needs a restart, and says so. It names a task that it can't delete, and exits 1. Without admin rights, it names the tasks that it can see. If it sees none but JumpBag's task folder is there, it tells you to run it again from an elevated terminal.
 
 ### Reports
 
 - **`get_repair_status` could miss failed updates, and listed updates that installed later.** This was a known issue in 0.1.0-beta.3. Now it reads failed updates from the System log, and leaves out Store apps. It also leaves out an update that installed later. That's the same update, or one with the same name once KB numbers, the year and month, and version numbers are taken out. So next month's cumulative update, or a newer version of a driver, counts.
+- **The checkup guessed how serious a finding was from its words.** So it could call a harmless note a problem. Now the tools list what is broken now under `problems`, apart from `findings`, and the checkup shows those first. Most other findings are warnings.
+- **`get_security_status` also lists other firewall apps.** When another firewall is on, it's no longer a problem that Windows Firewall is off.
+- **If you have a script that reads the reports, check it.** A Windows service is now `{ state, startMode }` instead of text. This changes `updateServices` in `get_repair_status`, `services` in `get_audio_devices`, `supportService` in `get_bluetooth` and `spooler` in `get_printers`. It also changes `services` and `remoteDesktop.service` in `get_sharing_status`, and `wsl.service` in `get_wsl_status`. `services` in `get_sharing_status` was a list, and now has the service names as keys. The name of the WSL service is in the new field `wsl.serviceName`.
+- **Blue screens were counted in several places, with different results.** Now only `get_crash_history` counts blue screens and unexpected shutdowns. `get_hardware_health` and `get_boot_performance` no longer have those fields. A blue screen and the restart after it are one finding in the checkup.
+- The disk report finds the disk of a WSL distro when the file has a name of its own.
+- When `.wslconfig` has the same setting twice, `get_wsl_status` shows the first one, as WSL uses it.
+- The checkup reads safety stops from the journal that you set with `JUMPBAG_JOURNAL`.
+- Advice from the watcher named skills that don't exist. Now it names the right playbook of the `jumpbag` skill.
+
+### For pack authors
+
+- An action that saves only registry values needs no `rollback` script. The engine puts the values back.
+- `set_registry` can take its values from the action's parameters. A literal value can't start with `$` or hold `${name}`.
+- The [guide for pack authors](https://github.com/Grecil/JumpBag/blob/main/docs/pack-authoring.md) names all the cmdlets that the engine adds.
 
 ### Removed
 

@@ -15,7 +15,6 @@ packs/<name>/
     <area>.<verb>.yaml      one manifest per action
     <script>.ps1            the action's functions
   rules/                    watcher rules (see watcher.md)
-  playbooks/                markdown guidance the model reads
   tests/
     roundtrip.yaml          parameters for running actions for real on a disposable machine
     <script>.Tests.ps1      Pester 5 tests
@@ -155,7 +154,7 @@ The engine saves every value, writes the new ones and reads each one back. If th
 
 Leave out `commands`, `apply`, `capture`, `verify` and `rollback`. The values have the same form as in the registry pack: decimal numbers, `a,b` lists, `3,0,0` bytes, and `(default)` for a key's default value. Put quotes around numbers, so that YAML keeps them as text.
 
-A `set_registry` value can also come from a parameter: `path: $path`, or `${name}` inside a longer string. Then add a `registry_write_allowed` precondition with `hive`, so that the action stays in the hive it's meant for.
+A `set_registry` value can also come from a parameter: `path: $path`, or `${name}` inside a longer string. Then add a `registry_write_allowed` precondition with `hive`, so that the action stays in the hive it's meant for. Because of this, a literal value can't start with `$` or hold `${name}`. JumpBag reads both as the name of a parameter.
 
 `.wslconfig`, display and audio changes work the same way, with `set_wsl_config` ([WSL](wsl.md#for-pack-authors)), `set_display` and `set_audio_default` ([displays and audio](peripherals.md#changes)).
 
@@ -170,7 +169,7 @@ A script is ordinary PowerShell in full language mode. It can use any command, .
 - The engine runs the script as text, so `$PSScriptRoot` is empty. `$PackFolder` is the pack's own folder, for data files that you ship.
 - A hazard is fine. The engine finds it in the apply script, and the plan names it (see [SAFETY.md](SAFETY.md#hazards)). Make sure that the way back works, and capture what the hazard changes.
 - The engine looks for hazards only in code that the action can reach: top-level statements, the apply function and the functions it calls. So several actions can share one script file.
-- The engine's PowerShell doesn't find Windows PowerShell modules by itself. For cmdlets such as `Set-DnsClientServerAddress` or `Get-NetFirewallRule`, list them in `commands`. The engine then imports the DnsClient, NetTCPIP, NetAdapter or NetSecurity module from System32. A script can also use `Import-Module`.
+- The engine's PowerShell doesn't find Windows PowerShell modules by itself. For cmdlets such as `Set-DnsClientServerAddress` or `Get-NetFirewallRule`, list them in `commands`. The engine then imports the Windows module they need from System32. A script can also use `Import-Module`.
 
 ### Engine cmdlets
 
@@ -189,6 +188,8 @@ Invoke-WslManagement -Operation Shutdown|Terminate|SetDefault|Move|Unregister|Up
 ```
 
 **`Get-SessionProtocolType`** says how the person is connected: `0` at the PC itself, `2` over Remote Desktop, `-1` when Windows doesn't say.
+
+**Security and devices.** `Get-ItemSecurity` and `Set-ItemSecurity` read and write a file's or folder's owner and permissions as SDDL, for capture and undo. `Grant-ItemOwnership` makes an account the owner with full control, and `Test-ItemOwnership` checks it. `Get-RegistryKeySecurity` and `Set-RegistryKeySecurity` do the same for a registry key. `Get-DriverInventory` returns pnputil's device and driver XML on every Windows version. `Edit-KeyboardLayout` adds or removes a keyboard without reordering languages.
 
 ### Boot changes
 

@@ -3,7 +3,7 @@ version: 0.1.0
 title: Power
 description: >-
   Hibernation and power plans, with the previous state saved for undo.
-  See the windows-power skill for battery and sleep diagnosis.
+  See the jumpbag skill's power playbook for battery and sleep diagnosis.
 maintainers:
   - project-maintainers
 min_windows_build: 19045

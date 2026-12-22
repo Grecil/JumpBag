@@ -62,7 +62,7 @@ Some things need more explanation:
 - **Secure Boot updates** (`SecureBoot\AvailableUpdates`). Windows clears each bit once that update is in the firmware, so a finished request isn't a change. A new request shows in diff. But Windows makes these requests too, so rollback never changes them, and lists them under "not put back".
 - **Store apps that Windows sets up.** In a new account's first minutes, and after Store updates, Windows registers apps for you, with their file types, background tasks and firewall rules. Diff only says how many. Rollback leaves them alone, because taking them back would break a working app.
   - If a Store app was removed for everyone, diff lists it, but rollback can't reinstall it.
-  - If Windows made firewall rules for Store apps since the checkpoint, importing the old policy would drop them. So rollback writes the saved rules to the registry instead, and they apply after a restart.
+  - If Windows made firewall rules for Store apps since the checkpoint, importing the old policy would drop them. The same goes for a rule that an app update made again for its new version. So rollback writes the saved rules to the registry instead, and they apply after a restart.
 
 ## Rollback
 
@@ -79,7 +79,7 @@ Some things need more explanation:
 
 - during a safety stop, like every change
 - a checkpoint from another account or another PC
-- when it runs elevated, a checkpoint that another account could change
+- when it runs elevated, a checkpoints folder that another account could change
 
 **What it can't put back:**
 

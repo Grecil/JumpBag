@@ -4,7 +4,7 @@ title: File recovery
 description: >-
   Recover permanently deleted files with Microsoft's Windows File Recovery (winfr).
   Recovery never writes to the drive being recovered; recovered copies go to a folder
-  on a different drive. See the windows-file-recovery skill for the full method.
+  on a different drive. See the jumpbag skill's file-recovery playbook for the full method.
 maintainers:
   - project-maintainers
 min_windows_build: 19041

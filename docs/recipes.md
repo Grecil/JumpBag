@@ -24,7 +24,7 @@ steps:
   - action: explorer.file-extensions.show
   - action: dev.path.add
     params:
-      path: 'C:\tools\bin'
+      entry: 'C:\tools\bin'
   - exec: [winget, install, --id, Git.Git, -e, --silent]
     check: [where.exe, git]
   - ps: |

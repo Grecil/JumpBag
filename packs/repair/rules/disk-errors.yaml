@@ -13,5 +13,5 @@ explain: >-
   and writes), latest {last}. On an ageing drive this can come before failure; a loose cable or a USB
   drive being unplugged also causes it.
 next: >-
-  Back up what matters first. get_hardware_health shows the drive's SMART health and wear; the
-  windows-repair skill covers chkdsk.
+  Back up what matters first. get_hardware_health shows the drive's SMART health and wear. The
+  jumpbag skill's repair playbook covers chkdsk.

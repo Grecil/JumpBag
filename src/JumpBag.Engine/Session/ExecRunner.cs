@@ -481,7 +481,7 @@ public sealed partial class ExecRunner(Journal journal)
         if (hazards.Count > 0 && !request.Approved)
         {
             var lines = string.Join("\n", hazards.Select(h => $"HAZARD: {h}"));
-            return new SessionReply { Type = "refused", Text = $"{lines}\nNothing was run. Tell the person what can go wrong and the way back, and run it with --yes only after they agree." };
+            return new SessionReply { Type = "refused", Text = $"{lines}\nNothing was run. Tell the person what can go wrong and the way back, and run it again with --yes (approved = true in the exec tool) only after they agree." };
         }
 
         var journaled = !own;

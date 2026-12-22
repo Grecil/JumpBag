@@ -13,4 +13,4 @@ when:
 explain: >-
   Windows Update failed to install updates {count} times in the last {window}, latest {last}. The
   message names the update and the error code.
-next: get_repair_status, then the windows-repair skill (DISM and SFC in order, then Windows Update repair).
+next: get_repair_status, then the jumpbag skill's repair playbook (DISM and SFC in order, then Windows Update repair).

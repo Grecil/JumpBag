@@ -47,7 +47,7 @@ Anything else runs at its tier.
 | `auto-undo` | It saves the undo, runs, and reports afterwards |
 | `confirm` | It runs after your yes (`--yes`), with a restore point when Windows allows one |
 
-A hazard needs your yes at any tier, and gets the restore point too.
+A hazard needs your yes at any tier. When you run an action, a hazard gets the restore point too. `jumpbag exec`, `undo` and `rollback` don't make one.
 
 ## How changes run
 
@@ -55,7 +55,7 @@ A hazard needs your yes at any tier, and gets the restore point too.
 
 This is the one check that holds if something hijacks the agent. The agent asks you about a hazard, and then passes `--yes` itself. So JumpBag can't tell your yes from the agent's.
 
-Don't auto-approve `jumpbag exec`, `jumpbag run` or `jumpbag rollback`. Don't auto-approve `jumpbag safety-stop clear` or `jumpbag journal resolve` either, because they lift the stops described below.
+Don't auto-approve `jumpbag exec`, `jumpbag run`, `jumpbag undo`, `jumpbag rollback` or `jumpbag recipe apply`. Don't auto-approve `jumpbag safety-stop clear` or `jumpbag journal resolve` either, because they lift the stops described below.
 
 ### Admin rights
 
@@ -65,11 +65,10 @@ There are two ways to give the agent admin rights. Neither one asks you again fo
 
 **Open a session.** `jumpbag session start` shows one UAC prompt. It starts an elevated process, the broker, for 2 hours by default and 12 at most.
 
-- `jumpbag exec` runs commands through the broker. From a normal terminal, `jumpbag run`, `undo`, `plan`, `checkpoint`, `capture`, `diff` and `rollback` use it too.
-- JumpBag's read-only commands (`events`, `registry`, `snapshot`, `devices` and so on) also go through the session. They work even during a safety stop, so you can still look around.
+- `jumpbag exec` runs commands through the broker. From a normal terminal, JumpBag's own commands use it by themselves. The read-only ones work even during a safety stop, so you can still look around.
 - The broker borrows no other account's rights. Commands get the rights of the broker itself.
 - Only your account can reach the broker, and never over the network. It runs commands only for the agent that started it, and for that agent's children. Your other programs can only see its status and end it, as the tray does.
-- Claude Desktop, VS Code and Cursor are made of several processes with the same name. There, the agent is the app's main process, so its MCP server and its terminals share the session. In a terminal you opened yourself, the agent is that window's shell.
+- Claude Desktop, VS Code and Cursor are made of several processes with the same name. There, the agent is the app's main process, so its MCP server and its terminals share the session. In a terminal you opened yourself, the agent is that window's shell. A session needs an agent or a shell as its owner. If you start one straight from the Run box or a shortcut, it has neither, so it doesn't start.
 - The session takes a checkpoint first.
 - It ends when its time is up, when you run `jumpbag session end` or end it from the tray, or when the agent exits. A command that's still running can finish.
 - `exec` refuses the hazards it recognizes, unless you add `--yes`. It knows the common ones, not all of them. A program can do anything, and a script can decide what to do while it runs. So [your client's permission prompt](#your-clients-permission-prompt) is the real check.
@@ -97,7 +96,13 @@ To undo an administrator change, you need an elevated terminal or a session. Wit
 
 An elevated run refuses a program, pack or journal that another account could change. Otherwise that account could get administrator rights, and SYSTEM rights through the dead-man's switch. It counts a specific other account, or a group such as Users when someone else can sign in. It trusts you, Administrators, SYSTEM, TrustedInstaller and app containers that run as you.
 
-`jumpbag boot settle` in an elevated terminal makes the same check as `journal settle`. Elevated driver actions close the folder of driver backups to other accounts. A driver rollback and its undo refuse a backup that another account could change, and say why.
+These commands make the check when they run elevated: `run`, `undo`, `rollback --yes`, `checkpoint`, `capture`, `exec`, `recipe export`, `recipe drift`, `recipe apply`, `session start`, `journal settle` and `boot settle`.
+
+- They check the program, the packs and the journal. `rollback --yes`, `checkpoint`, `capture`, `recipe apply` and `session start` also check the checkpoints folder. `recipe drift` and `recipe apply` also check the recipe.
+- They make a missing journal or checkpoints folder first, and check the permissions that it got.
+- They check a link together with what it leads to, and refuse a link that they can't follow.
+
+Elevated driver actions close the folder of driver backups to other accounts. A driver rollback and its undo refuse a backup that another account could change, and say why.
 
 ### Packs and recipes
 
@@ -140,7 +145,7 @@ We know about these and chose them. They aren't bugs.
 - `pack.yaml` has a lowercase name that matches its folder, a semantic version, a title, at least one maintainer and a minimum Windows build.
 - Each action's id starts with the pack name and matches its file name.
 - Each action states its tier, whether it needs elevation or a restart, and the areas it touches.
-- A reversible action declares `capture` and `rollback`.
+- A reversible action declares `capture`. It also declares `rollback`, unless it saves only registry values, which the engine puts back.
 - An irreversible action sets `irreversible: true`, gives a reason, and can't use `auto-undo`. At the `auto` tier, it may touch only data that Windows or an app rebuilds.
 - Every action has at least one `verify` check.
 - An action that touches the network, the display or input has a `deadman` block with a built-in check.
