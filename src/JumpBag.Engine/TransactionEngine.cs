@@ -546,6 +546,10 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.RequestedBy = request.RequestedBy;
         entry.Reason = request.Reason;
 
+        // Going back writes the same places the approved hazard did. It's named, but needs no new yes.
+        foreach (var hazard in original.Steps.Where(s => s.Phase == "hazard"))
+            entry.Record("hazard", hazard.Name, true, $"undo writes back where this hazard was approved: {hazard.Detail["approved: ".Length..]}");
+
         if (original.Tier == "confirm" && !request.Approved)
             return Finish(entry, Outcomes.Refused, "Undoing a Confirm-tier change needs approval.");
 

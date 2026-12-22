@@ -45,7 +45,7 @@ public sealed class UndoSafetyTests : IDisposable
     }
 
     /// <summary>A pack with one action, test.flag.set at <paramref name="tier"/>, that sets Flag to "one". The engine puts it back.</summary>
-    private TransactionEngine FlagEngine(string tier)
+    private TransactionEngine FlagEngine(string tier, string preconditions = "")
     {
         var packs = Path.Combine(scratch, $"{tier}-packs");
         var pack = Path.Combine(packs, "test");
@@ -63,6 +63,7 @@ public sealed class UndoSafetyTests : IDisposable
             reboot: none
             touches: [registry]
             commands: [Test-Path, New-Item, Set-ItemProperty, Out-Null]
+            {{preconditions}}
             capture:
               - registry_value: { path: '{{keyPath}}', name: Flag }
             apply: flag.ps1#Apply
@@ -112,6 +113,25 @@ public sealed class UndoSafetyTests : IDisposable
         Assert.Contains("one", ex.Message, StringComparison.Ordinal);
         Assert.Contains("external", ex.Message, StringComparison.Ordinal);
         Assert.Equal("external", Read("Flag"));
+    }
+
+    [Fact]
+    public void UndoNamesTheHazardTheChangeWasApprovedFor()
+    {
+        // The precondition only names the Winlogon value: the script writes the test's own key.
+        var engine = FlagEngine("confirm", """
+            preconditions:
+              - registry_write_allowed: { path: 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon', name: Shell, hive: HKCU }
+            """);
+        var run = engine.Run("test.flag.set", new Dictionary<string, string>(), new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+
+        var refused = engine.Undo(run.Id, new RunRequest(Approved: false));
+        var undo = engine.Undo(run.Id, new RunRequest(Approved: true));
+
+        Assert.Equal(Outcomes.Refused, refused.Outcome);
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.All([refused, undo], entry => Assert.Contains(entry.Steps, s => s.Phase == "hazard" && s.Detail.Contains("Winlogon", StringComparison.Ordinal)));
     }
 
     [Fact]

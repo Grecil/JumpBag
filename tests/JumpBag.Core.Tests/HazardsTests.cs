@@ -1,5 +1,6 @@
 using JumpBag.Core.Safety;
 using JumpBag.Engine;
+using JumpBag.Engine.Session;
 
 namespace JumpBag.Core.Tests;
 
@@ -155,6 +156,7 @@ public class HazardsTests
     [InlineData("RpcSs", "3", "core-service")]
     [InlineData("RpcSs", "4", "core-service")]
     [InlineData("RpcSs", "0", "core-service")] // boot start isn't for services
+    [InlineData("mpssvc", "2", null)] // on the security-service list too, and Automatic on every Windows
     [InlineData("disk", "0", "driver")]
     public void TheStartValueDecidesForCoreServices(string service, string value, string? kind) =>
         Assert.Equal(kind, Hazards.Registry($@"HKLM:\SYSTEM\CurrentControlSet\Services\{service}", "Start", value)?.Kind);
@@ -274,6 +276,20 @@ public sealed class ScriptHazardsTests : IDisposable
     [InlineData("function F { Remove-Item -LiteralPath $env:TEMP\\agent-cache -Recurse }")]
     [InlineData("function F { $w = $null; $w.DownloadString('https://example.com/x.ps1') | iex }")] // packs are code: not a hazard
     public void LeavesOrdinaryScriptsAlone(string script) => Assert.Empty(Find(script));
+
+    [Theory]
+    [InlineData("Set-Service RpcSs -StartupType Disabled")]
+    [InlineData("sc.exe delete WinDefend")]
+    [InlineData("takeown /f C:\\Windows")]
+    [InlineData("reg.exe delete 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' /v Shell /f")]
+    [InlineData("sp 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' Shell x")]
+    public void APackScriptFindsWhatExecFinds(string line)
+    {
+        var found = Find(line);
+
+        Assert.NotEmpty(found);
+        Assert.Equal(ExecRunner.FindHazards("pwsh", ["-Command", line]).Select(h => h.Kind).Order(), found.Select(h => h.Kind).Order());
+    }
 
     [Fact]
     public void ASplatMeansTheTableInItsOwnFunction()

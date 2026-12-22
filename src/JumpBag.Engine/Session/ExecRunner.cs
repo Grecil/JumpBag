@@ -177,34 +177,37 @@ public sealed partial class ExecRunner(Journal journal)
     }
 
     /// <summary>
-    /// A PowerShell script's hazards, from its parse tree: the pack-script rules, then each command in it, wherever it
-    /// is (after &amp;, in a pipeline or an if block), and never text inside comments or here-strings. Native commands
-    /// (sc, reg, regedit, takeown, icacls, cmd /c) get the checks they get when run directly; Set-Service gets the core-service one.
+    /// A PowerShell script's hazards, from its parse tree, as a pack script's: each command in it, wherever it is
+    /// (after &amp;, in a pipeline or an if block), and never text inside comments or here-strings.
     /// </summary>
     private static List<Hazard> ScriptText(string script, string? directory)
     {
         var ast = System.Management.Automation.Language.Parser.ParseInput(script, out _, out _);
         var commands = ast.FindAll(node => node is System.Management.Automation.Language.CommandAst, searchNestedScriptBlocks: true)
             .Cast<System.Management.Automation.Language.CommandAst>().ToList();
-        var found = ScriptHazards.Find("script", commands).Select(h => h with { What = h.What[(h.What.IndexOf(": ", h.What.IndexOf(':') + 1, StringComparison.Ordinal) + 2)..] }).ToList();
+        return ScriptHazards.Find("script", commands, directory)
+            .Select(h => h with { What = h.What[(h.What.IndexOf(": ", h.What.IndexOf(':') + 1, StringComparison.Ordinal) + 2)..] })
+            .DistinctBy(h => h.What).ToList();
+    }
 
-        foreach (var command in commands)
+    /// <summary>
+    /// What one command of a script would change: native commands (sc, reg, regedit, takeown, icacls, cmd /c) get the
+    /// checks they get when run directly, Set-Service the core-service one, and Remove-Item the one for deleted paths.
+    /// </summary>
+    internal static IEnumerable<Hazard> CommandHazards(System.Management.Automation.Language.CommandAst command, string? directory)
+    {
+        if (command.GetCommandName() is not { } program)
+            return []; // the name is computed at run time
+        var name = Path.GetFileNameWithoutExtension(program).ToLowerInvariant();
+        var arguments = command.CommandElements.Skip(1).SelectMany(Texts).ToList();
+        return name switch
         {
-            if (command.GetCommandName() is not { } program)
-                continue; // the name is computed at run time
-            var name = Path.GetFileNameWithoutExtension(program).ToLowerInvariant();
-            var arguments = command.CommandElements.Skip(1).SelectMany(Texts).ToList();
-            found.AddRange(name switch
-            {
-                "sc" or "reg" or "regedit" or "takeown" or "icacls" => Command(name, arguments, directory),
-                "cmd" => CmdScript(arguments) is { } line ? Chained(line, directory) : [],
-                "set-service" => SetService(arguments),
-                "remove-item" or "rm" or "ri" or "del" or "erase" or "rd" or "rmdir" => Deletions(DeletedPaths(command, arguments), directory),
-                _ => [],
-            });
-        }
-
-        return found.DistinctBy(h => h.What).ToList();
+            "sc" or "reg" or "regedit" or "takeown" or "icacls" => Command(name, arguments, directory),
+            "cmd" => CmdScript(arguments) is { } line ? Chained(line, directory) : [],
+            "set-service" => SetService(arguments),
+            "remove-item" or "rm" or "ri" or "del" or "erase" or "rd" or "rmdir" => Deletions(DeletedPaths(command, arguments), directory),
+            _ => [],
+        };
     }
 
     /// <summary>

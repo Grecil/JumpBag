@@ -1,14 +1,17 @@
 using System.Management.Automation.Language;
 using JumpBag.Core.Safety;
+using JumpBag.Engine.Session;
 
 namespace JumpBag.Engine;
 
 /// <summary>
-/// Finds hazards in a pack script's parsed commands, not its lines of text. Each command is rebuilt as its real
-/// name (aliases resolved) and its arguments, joined on one line however the script split them (backtick
-/// continuations), with splatted hashtables (@params) expanded back into "-Name value". The hazard rules then run
-/// on that, so comments and strings that only mention an operation don't count, and literal registry paths are
-/// checked against the hazard list. Nothing is refused: the plan shows what was found and asks for approval.
+/// Finds hazards in the parsed commands of a pack script or an exec command, not its lines of text. Each command is
+/// rebuilt as its real name (aliases resolved) and its arguments, joined on one line however the script split them
+/// (backtick continuations), with splatted hashtables (@params) expanded back into "-Name value". The hazard rules
+/// then run on that, so comments and strings that only mention an operation don't count, and literal registry paths
+/// are checked against the hazard list. Native commands (sc, reg, regedit, takeown, icacls, cmd /c), Set-Service and
+/// Remove-Item get the checks jumpbag exec gives them. Nothing is refused: the plan shows what was found and asks for
+/// approval.
 /// </summary>
 public static class ScriptHazards
 {
@@ -29,8 +32,14 @@ public static class ScriptHazards
         "Remove-Item", "Clear-Item", "Move-Item", "Rename-Item",
     };
 
-    /// <summary>The hazards in these commands of a script, each named with its file and line.</summary>
-    public static List<Hazard> Find(string file, IReadOnlyList<CommandAst> commands)
+    /// <summary>The command's real name when this one is an alias.</summary>
+    internal static string CanonicalName(string name) => Aliases.GetValueOrDefault(name, name);
+
+    /// <summary>
+    /// The hazards in these commands of a script, each named with its file and line. Relative paths are read from
+    /// <paramref name="directory"/>, or from the current folder.
+    /// </summary>
+    public static List<Hazard> Find(string file, IReadOnlyList<CommandAst> commands, string? directory = null)
     {
         var found = new List<Hazard>();
         if (commands.Count == 0)
@@ -53,6 +62,9 @@ public static class ScriptHazards
                 if (hazard is not null)
                     found.Add(hazard with { What = $"{file}:{line}: {hazard.What}" });
             }
+
+            foreach (var hazard in ExecRunner.CommandHazards(command, directory))
+                found.Add(hazard with { What = $"{file}:{line}: {hazard.What}" });
         }
 
         return found;
@@ -62,7 +74,7 @@ public static class ScriptHazards
     {
         if (command.GetCommandName() is not { } raw)
             return null;
-        var subtree = KeySubtreeCommands.Contains(Aliases.GetValueOrDefault(raw, raw));
+        var subtree = KeySubtreeCommands.Contains(CanonicalName(raw));
         if (ScriptHost.LiteralRegistryWrite(command) is { } write)
             return (write.Path, write.Name, subtree);
         if (!subtree)
@@ -124,7 +136,7 @@ public static class ScriptHazards
         var name = command.GetCommandName();
         if (name is null)
             return null;
-        name = Aliases.GetValueOrDefault(name, name);
+        name = CanonicalName(name);
 
         var parts = new List<string> { name };
         foreach (var element in command.CommandElements.Skip(1))

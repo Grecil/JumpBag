@@ -132,6 +132,10 @@ public static partial class Hazards
         if (RegistryPaths.Normalize(path) is not { } normalized)
             return null;
 
+        // Turning a service back on, or leaving it as it is, isn't a hazard, whichever list the service is on.
+        if (ServiceKey().IsMatch(normalized) && StartTurnedOn(normalized, name, value))
+            return null;
+
         var where = $"{normalized}{(name is null ? "" : $"\\{name}")}";
         foreach (var rule in RegistryRules)
         {
@@ -143,7 +147,7 @@ public static partial class Hazards
         if (ServiceKey().Match(normalized) is { Success: true } service && (name is null || ServiceValues.Contains(name)))
         {
             var serviceName = service.Groups["name"].Value;
-            if (CoreServices.TryGetValue(serviceName, out var provides) && !StartTurnedOn(normalized, name, value))
+            if (CoreServices.TryGetValue(serviceName, out var provides))
                 return new Hazard("core-service", $"Service {serviceName}'s settings ({provides}): {where}", $"Windows may lose {provides} at the next start.", Kinds["core-service"].WayBack);
             if (BootOrSystemDriver(serviceName))
                 return Make("driver", $"The start settings of {serviceName}, a driver Windows loads while it starts: {where}");

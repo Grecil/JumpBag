@@ -146,7 +146,8 @@ public static partial class ScriptHost
     {
         var (_, reachable, _) = Analyze(scriptPath, entry);
         return reachable.Any(command =>
-            command.GetCommandName() is { } name
+            command.GetCommandName() is { } raw
+            && ScriptHazards.CanonicalName(raw) is var name
             && PathArgument(command) is { Literal: false } target
             && (PropertyWriters.Contains(name) || (ItemWriters.Contains(name) && target.Text is { } text && RegistryPrefix().IsMatch(text))));
     }
@@ -156,7 +157,7 @@ public static partial class ScriptHost
 
     /// <summary>A registry write (Set-ItemProperty, New-Item and the like) to a literal registry path, with its value name.</summary>
     internal static (string Path, string? Name)? LiteralRegistryWrite(CommandAst command) =>
-        command.GetCommandName() is { } name && (PropertyWriters.Contains(name) || ItemWriters.Contains(name))
+        command.GetCommandName() is { } raw && ScriptHazards.CanonicalName(raw) is var name && (PropertyWriters.Contains(name) || ItemWriters.Contains(name))
         && PathArgument(command) is { Literal: true, Path: { } path } target && IsRegistryPath(path)
             ? (path, target.Name)
             : null;
