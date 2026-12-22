@@ -23,7 +23,7 @@ public static class AppsCollector
     public static AppsReport Collect(string? filter = null)
     {
         // Components, updates and patches are not apps a person installed.
-        var apps = Uninstall().Where(e => !e.SystemComponent && !e.IsUpdate).Select(e => new InstalledApp(
+        var apps = Uninstall(skipUnreadable: true).Where(e => !e.SystemComponent && !e.IsUpdate).Select(e => new InstalledApp(
             e.Name,
             e.Version?.Trim(),
             e.Publisher?.Trim(),
@@ -54,36 +54,37 @@ public static class AppsCollector
 
     /// <summary>
     /// Every program registered for uninstall that has a display name: this PC's 64-bit and 32-bit ones, then this
-    /// user's. Updates and system components are included, so each caller leaves out what it doesn't want.
+    /// user's. Updates and system components are included, so each caller leaves out what it doesn't want. A list
+    /// that can't be read throws, because a checkpoint must not save a short one. With skipUnreadable it's left out.
     /// </summary>
-    public static List<UninstallEntry> Uninstall()
+    public static List<UninstallEntry> Uninstall(bool skipUnreadable = false) =>
+    [
+        .. Read(RegistryHive.LocalMachine, RegistryView.Registry64, UninstallPath, "machine", skipUnreadable),
+        .. Read(RegistryHive.LocalMachine, RegistryView.Registry32, UninstallPath, "machine", skipUnreadable),
+        .. Read(RegistryHive.CurrentUser, RegistryView.Registry64, UninstallPath, "user", skipUnreadable),
+    ];
+
+    internal static List<UninstallEntry> Read(RegistryHive hive, RegistryView view, string path, string scope, bool skipUnreadable)
     {
         var entries = new List<UninstallEntry>();
-        foreach (var (hive, view, scope) in new[]
+        using var root = RegistryKey.OpenBaseKey(hive, view);
+        using var uninstall = skipUnreadable ? Reg.Open(hive, path, view) : root.OpenSubKey(path, writable: false);
+        foreach (var subkey in uninstall?.GetSubKeyNames() ?? [])
         {
-            (RegistryHive.LocalMachine, RegistryView.Registry64, "machine"),
-            (RegistryHive.LocalMachine, RegistryView.Registry32, "machine"),
-            (RegistryHive.CurrentUser, RegistryView.Registry64, "user"),
-        })
-        {
-            using var uninstall = Reg.Open(hive, UninstallPath, view);
-            foreach (var subkey in uninstall?.GetSubKeyNames() ?? [])
-            {
-                using var key = uninstall!.OpenSubKey(subkey, writable: false);
-                if (key?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name))
-                    continue;
+            using var key = uninstall!.OpenSubKey(subkey, writable: false);
+            if (key?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name))
+                continue;
 
-                entries.Add(new UninstallEntry(
-                    name.Trim(),
-                    key.GetValue("DisplayVersion") as string,
-                    key.GetValue("Publisher") as string,
-                    key.GetValue("InstallLocation") as string,
-                    key.GetValue("InstallDate") as string,
-                    key.GetValue("EstimatedSize") as int?,
-                    key.GetValue("SystemComponent") is 1,
-                    key.GetValue("ParentKeyName") is not null || key.GetValue("ReleaseType") is "Update" or "Hotfix" or "Security Update",
-                    scope));
-            }
+            entries.Add(new UninstallEntry(
+                name.Trim(),
+                key.GetValue("DisplayVersion") as string,
+                key.GetValue("Publisher") as string,
+                key.GetValue("InstallLocation") as string,
+                key.GetValue("InstallDate") as string,
+                key.GetValue("EstimatedSize") as int?,
+                key.GetValue("SystemComponent") is 1,
+                key.GetValue("ParentKeyName") is not null || key.GetValue("ReleaseType") is "Update" or "Hotfix" or "Security Update",
+                scope));
         }
 
         return entries;

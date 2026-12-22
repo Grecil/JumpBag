@@ -383,7 +383,7 @@ public sealed class AppIndex
     {
         var names = new List<(string, string)>();
         var inUse = new List<(string, string)>();
-        foreach (var app in AppsCollector.Uninstall())
+        foreach (var app in AppsCollector.Uninstall(skipUnreadable: true))
         {
             names.Add((Key(app.Name), app.Name));
             if (app.Publisher is { } publisher && Key(publisher).Length >= 3)

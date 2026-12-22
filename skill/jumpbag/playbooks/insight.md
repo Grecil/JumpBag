@@ -17,7 +17,7 @@ The diagnostic tools from the `jumpbag` MCP server describe this PC and change n
 | Question | Tools |
 | --- | --- |
 | Broad: "something's wrong", "check my PC", "it's been slow since last week" | `get_checkup` first: the quick checks at once, causes (safety stop, pending restart, system disk, an organisation managing the PC, memory) before symptoms. Then the named tool for the finding that matters. Read `notChecked`: what's listed there wasn't seen, so don't call it healthy |
-| "Explain my PC", specs, "is it upgradeable" | `get_system_overview`, then `get_hardware_health` and `get_security_status` |
+| "Explain my PC", specs, "is it upgradeable" | `get_system_overview`, then `get_hardware_health`, `get_crash_history` and `get_security_status` |
 | "Where did my disk space go", "free up space" | `get_disk_usage` |
 | "Why is boot slow", "what starts with Windows" | `get_boot_performance`, `get_startup_items`, `get_services` |
 | "Why is my PC slow", "what's using memory or CPU" | `get_memory_usage`, `get_system_overview` |

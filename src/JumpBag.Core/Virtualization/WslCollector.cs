@@ -394,7 +394,7 @@ public static class WslCollector
     private static List<VmApp> VmApps()
     {
         var found = new Dictionary<string, VmApp>(StringComparer.OrdinalIgnoreCase);
-        foreach (var app in AppsCollector.Uninstall())
+        foreach (var app in AppsCollector.Uninstall(skipUnreadable: true))
         {
             var match = VmAppNames.FirstOrDefault(v => app.Name.StartsWith(v.Prefix, StringComparison.OrdinalIgnoreCase));
             if (match.Name is not null)

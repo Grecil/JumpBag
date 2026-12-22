@@ -2,7 +2,7 @@
 
 Goal: a short, accurate portrait of the machine and anything that needs attention.
 
-1. Call `get_system_overview`. Then call `get_hardware_health`, `get_crash_history` and `get_security_status`.
+1. Call `get_system_overview`. Then call `get_hardware_health`, `get_crash_history` with `days=30`, and `get_security_status`.
 2. Describe the machine in a few lines:
    - Model and maker, Windows edition, version and build. Age: the BIOS date and Windows install date are good hints.
    - CPU: name, cores and threads, and what class of machine it makes (thin-and-light, gaming laptop, workstation).
