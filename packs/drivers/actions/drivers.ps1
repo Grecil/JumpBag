@@ -162,6 +162,7 @@ function TestRolledBack {
     $node = Wait-Started -Device $Device
     if (-not $node) { throw "'$Device' didn't start again after the rollback." }
     $now = @(Get-Packages -Node $node | Where-Object { $_.Installed })[0]
+    if (-not $now) { throw "The driver that '$Device' uses now couldn't be read, so the rollback isn't confirmed." }
     if ($now.Version -eq $script:RemovedVersion) { throw "'$Device' still uses $($now.Version)." }
     return $true
 }

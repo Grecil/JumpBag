@@ -13,7 +13,7 @@ irreversible_reason: Packages that you built yourself and that are on no server 
 elevation: none
 reboot: none
 touches: [caches]
-commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Where-Object, ForEach-Object, Sort-Object, Select-Object]
+commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Where-Object, ForEach-Object, Sort-Object, Select-Object, Get-Date]
 
 apply: storage.ps1#ClearMavenCache
 

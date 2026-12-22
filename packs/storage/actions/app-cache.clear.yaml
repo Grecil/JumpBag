@@ -16,7 +16,7 @@ irreversible_reason: Cached files are deleted; the app downloads or rebuilds the
 elevation: none
 reboot: none
 touches: [caches]
-commands: [Join-Path, Get-Content, ConvertFrom-Json, Where-Object, Get-Item, ForEach-Object, Get-Process, Get-ChildItem, Remove-Item, Test-Path, Sort-Object, Select-Object]
+commands: [Join-Path, Get-Content, ConvertFrom-Json, Where-Object, Get-Item, ForEach-Object, Get-Process, Get-ChildItem, Remove-Item, Test-Path, Sort-Object, Select-Object, Get-Date]
 
 params:
   app:

@@ -14,7 +14,7 @@ irreversible_reason: Cached packages are deleted; each tool downloads them again
 elevation: none
 reboot: none
 touches: [caches]
-commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Where-Object, ForEach-Object, Sort-Object, Select-Object]
+commands: [Join-Path, Test-Path, Get-ChildItem, Remove-Item, Where-Object, ForEach-Object, Sort-Object, Select-Object, Get-Date]
 
 params:
   cache:

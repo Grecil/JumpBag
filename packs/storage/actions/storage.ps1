@@ -1,5 +1,10 @@
 # Storage cleanup. These actions delete data, so each one guards what it touches.
 
+# What a clear leaves for its check, which runs in the same session: files newer than this don't count, nor do
+# files a program held.
+$script:ClearCutoffUtc = $null
+$script:HeldFiles = @{}
+
 function Assert-UserTempFolder {
     param([string] $Path)
 
@@ -26,7 +31,11 @@ function Clear-Folder {
     foreach ($file in @(Get-OldFiles -Folder $Folder -CutoffUtc $CutoffUtc)) {
         $size = $file.Length
         Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $file.FullName) { $skipped++ } else { $deleted++; $freed += $size }
+        if (Test-Path -LiteralPath $file.FullName) {
+            $skipped++
+            if (-not (Get-LeftReason -File $file)) { $script:HeldFiles[$file.FullName] = $true }
+        }
+        else { $deleted++; $freed += $size }
     }
     # Deepest first.
     foreach ($dir in @(Get-ChildItem -LiteralPath $Folder -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object -Property { $_.FullName.Length } -Descending)) {
@@ -37,33 +46,50 @@ function Clear-Folder {
     return @{ deleted = $deleted; freed = $freed; skipped = $skipped }
 }
 
-# Whether the file is there and no program holds it. Asks for write access, because a program that runs from
-# a file, or has loaded it, blocks only that. A read-only file refuses it too, so that mark is lifted meanwhile.
-function Test-Unheld {
+# Why a file that is still there counts as left, or nothing when it's gone or a program holds it. Asks for write
+# access, because a program that runs from a file, or has loaded it, blocks only that. A read-only file refuses it
+# too, so that mark is lifted meanwhile.
+function Get-LeftReason {
     param([IO.FileInfo] $File)
     $readOnly = $File.IsReadOnly
     try {
         if ($readOnly) { $File.IsReadOnly = $false }
         [IO.File]::Open($File.FullName, 'Open', 'ReadWrite', 'None').Dispose()
-        return $true
+        return 'although no program holds them'
     }
     catch {
-        # 2 and 3: it's gone. 32 and 33: a program holds it. Anything else, such as access denied, isn't a program's hold.
-        return ($_.Exception.GetBaseException().HResult -band 0xFFFF) -notin 2, 3, 32, 33
+        $code = $_.Exception.GetBaseException().HResult -band 0xFFFF
+        if ($code -in 2, 3, 32, 33) { return } # 2 and 3: it's gone. 32 and 33: a program holds it.
+        if ($code -eq 5) { return 'and Windows denies access to them' }
+        return "and opening them fails with error $code"
     }
     finally {
         if ($readOnly) { try { $File.IsReadOnly = $true } catch { } }
     }
 }
 
-# Throws when a file that should be gone is still there and no program holds it.
+# Throws when a file that should be gone is still there and no program holds it, or held it during the clear.
 function Assert-NothingLeft {
     param([string[]] $Folders, [datetime] $CutoffUtc = [datetime]::MaxValue)
-    $left = @(foreach ($folder in $Folders) {
-            Get-OldFiles -Folder $folder -CutoffUtc $CutoffUtc | Where-Object { Test-Unheld -File $_ } | ForEach-Object { $_.FullName }
-        })
-    if ($left.Count -gt 0) { throw "$($left.Count) file(s) weren't deleted although no program holds them, such as $($left[0])." }
+    $left = @{}
+    foreach ($folder in $Folders) {
+        foreach ($file in @(Get-OldFiles -Folder $folder -CutoffUtc $CutoffUtc)) {
+            if ($script:HeldFiles[$file.FullName]) { continue }
+            $reason = Get-LeftReason -File $file
+            if ($reason) { $left[$reason] += @($file.FullName) }
+        }
+    }
+    if ($left.Count -gt 0) {
+        throw (@($left.Keys | ForEach-Object { "$(@($left[$_]).Count) file(s) weren't deleted $_, such as $(@($left[$_])[0])." }) -join ' ')
+    }
     return $true
+}
+
+# A cache clear removes files of any age. The check counts only those from before it started.
+function Assert-CacheCleared {
+    param([string[]] $Folders)
+    $cutoff = if ($script:ClearCutoffUtc) { $script:ClearCutoffUtc } else { [datetime]::MaxValue }
+    return Assert-NothingLeft -Folders $Folders -CutoffUtc $cutoff
 }
 
 function Get-TempCutoff {
@@ -81,15 +107,17 @@ function ClearUserTemp {
     )
 
     $folder = Assert-UserTempFolder -Path $Path
-    $cleared = Clear-Folder -Folder $folder -CutoffUtc (Get-TempCutoff -Hours $Older_Than_Hours)
+    $script:ClearCutoffUtc = Get-TempCutoff -Hours $Older_Than_Hours
+    $cleared = Clear-Folder -Folder $folder -CutoffUtc $script:ClearCutoffUtc
     return @{ filesDeleted = $cleared.deleted; bytesFreed = $cleared.freed; filesInUseSkipped = $cleared.skipped; olderThanHours = $Older_Than_Hours }
 }
 
 function TestTempCleared {
     param([int] $Older_Than_Hours = 24, [string] $Path = $env:TEMP)
     $folder = Assert-UserTempFolder -Path $Path
-    # Five minutes earlier than the clear's, so files that turned old while it ran don't count.
-    return Assert-NothingLeft -Folders $folder -CutoffUtc ((Get-TempCutoff -Hours $Older_Than_Hours) - (New-TimeSpan -Minutes 5))
+    # The clear's own cutoff, so files that turned old while it ran don't count.
+    $cutoff = if ($script:ClearCutoffUtc) { $script:ClearCutoffUtc } else { Get-TempCutoff -Hours $Older_Than_Hours }
+    return Assert-NothingLeft -Folders $folder -CutoffUtc $cutoff
 }
 
 function EmptyRecycleBin {
@@ -125,6 +153,7 @@ function Resolve-DevCache {
 function ClearDevCache {
     param([string] $Cache)
     $folder = Resolve-DevCache -Cache $Cache
+    $script:ClearCutoffUtc = (Get-Date).ToUniversalTime()
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
         return @{ cache = $Cache; folder = $folder; bytesFreed = 0; note = 'nothing there' }
     }
@@ -135,7 +164,7 @@ function ClearDevCache {
 
 function TestDevCacheCleared {
     param([string] $Cache)
-    return Assert-NothingLeft -Folders (Resolve-DevCache -Cache $Cache)
+    return Assert-CacheCleared -Folders (Resolve-DevCache -Cache $Cache)
 }
 
 # Its own action: the folder also holds packages that the person built, so it asks first.
@@ -414,6 +443,7 @@ function ClearAppCache {
     param([string] $App)
     $cache = Resolve-AppCache -App $App
     $freed = [long]0; $skipped = 0
+    $script:ClearCutoffUtc = (Get-Date).ToUniversalTime()
     foreach ($folder in $cache.folders) {
         $cleared = Clear-Folder -Folder $folder
         $freed += $cleared.freed; $skipped += $cleared.skipped
@@ -423,5 +453,5 @@ function ClearAppCache {
 
 function TestAppCacheCleared {
     param([string] $App)
-    return Assert-NothingLeft -Folders (Resolve-AppCache -App $App).folders
+    return Assert-CacheCleared -Folders (Resolve-AppCache -App $App).folders
 }

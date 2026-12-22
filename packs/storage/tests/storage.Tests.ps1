@@ -7,6 +7,8 @@ BeforeAll {
 
 Describe 'storage.temp.clear' {
     BeforeEach {
+        # Each action runs in its own session, so each test starts without an earlier clear's notes.
+        $script:ClearCutoffUtc = $null; $script:HeldFiles = @{}
         $root = Join-Path ([IO.Path]::GetTempPath()) ("jumpbag-storage-test-" + [guid]::NewGuid().ToString('N'))
         $Temp = Join-Path $root 'AppData\Local\Temp'
         New-Item -ItemType Directory -Path (Join-Path $Temp 'old-folder') -Force | Out-Null
@@ -51,7 +53,7 @@ Describe 'storage.temp.clear' {
         { TestTempCleared -Older_Than_Hours 24 -Path $Temp } | Should -Throw '*old.tmp*'
         ClearUserTemp -Older_Than_Hours 24 -Path $Temp | Out-Null
         # Turned old while the clear ran, so the clear didn't count it.
-        (Get-Item $new).CreationTime = (Get-Item $new).LastWriteTime = (Get-Date).AddHours(-24).AddMinutes(-1)
+        (Get-Item $new).CreationTimeUtc = (Get-Item $new).LastWriteTimeUtc = $script:ClearCutoffUtc.AddTicks(1)
         TestTempCleared -Older_Than_Hours 24 -Path $Temp | Should -BeTrue
     }
 
@@ -134,6 +136,7 @@ Describe 'storage.app-cache.clear' {
     }
 
     BeforeEach {
+        $script:ClearCutoffUtc = $null; $script:HeldFiles = @{}
         $fake = Join-Path ([IO.Path]::GetTempPath()) ("jumpbag-appcache-test-" + [guid]::NewGuid().ToString('N'))
         $env:USERPROFILE = $fake
         $env:LOCALAPPDATA = Join-Path $fake 'AppData\Local'
@@ -190,7 +193,52 @@ Describe 'storage.app-cache.clear' {
             TestDevCacheCleared -Cache 'go' | Should -BeTrue
         }
         finally { $running.Kill(); $running.WaitForExit() }
-        { TestDevCacheCleared -Cache 'go' } | Should -Throw '*tool.exe*'
+        # The clear skipped it for a good reason, so letting go of it later doesn't fail the check.
+        TestDevCacheCleared -Cache 'go' | Should -BeTrue
+    }
+
+    It 'verify passes when a file is written after the clear, and fails when an old one is left' {
+        $cache = Join-Path $env:LOCALAPPDATA 'npm-cache'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $cache 'before') -Value 'x'
+        ClearDevCache -Cache 'npm' | Out-Null
+        Set-Content -LiteralPath (Join-Path $cache 'after') -Value 'x'
+        # As an extracted archive: an old write date, a new creation date.
+        $unpacked = Join-Path $cache 'unpacked'
+        Set-Content -LiteralPath $unpacked -Value 'x'
+        (Get-Item -LiteralPath $unpacked).LastWriteTime = (Get-Date).AddYears(-1)
+        TestDevCacheCleared -Cache 'npm' | Should -BeTrue
+
+        $left = Join-Path $cache 'left'
+        Set-Content -LiteralPath $left -Value 'x'
+        (Get-Item -LiteralPath $left).CreationTime = (Get-Item -LiteralPath $left).LastWriteTime = (Get-Date).AddDays(-1)
+        { TestDevCacheCleared -Cache 'npm' } | Should -Throw '*1 file(s)*no program holds them*left*'
+    }
+
+    It 'verify passes when a file held during the clear is let go before the check' {
+        $cache = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default\Cache'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        $file = Join-Path $cache 'data_0'
+        Set-Content -LiteralPath $file -Value 'x'
+        $held = [IO.File]::Open($file, 'Open', 'Read', 'None')
+        try { (ClearAppCache -App 'chrome').filesInUseSkipped | Should -Be 1 } finally { $held.Dispose() }
+        TestAppCacheCleared -App 'chrome' | Should -BeTrue
+    }
+
+    It 'verify says so when Windows denies access to a file that is left' {
+        $cache = Join-Path $env:LOCALAPPDATA 'npm-cache'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        $file = Join-Path $cache 'denied'
+        Set-Content -LiteralPath $file -Value 'x'
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        icacls.exe $file /deny "*${me}:(WD)" | Out-Null
+        try {
+            $caught = $null
+            try { TestDevCacheCleared -Cache 'npm' } catch { $caught = $_.Exception.Message }
+            $caught | Should -BeLike '*Windows denies access*denied*'
+            $caught | Should -Not -BeLike '*no program holds*'
+        }
+        finally { icacls.exe $file /remove:d "*$me" | Out-Null }
     }
 
     It 'verify of the Maven clear looks at the Maven repository' {

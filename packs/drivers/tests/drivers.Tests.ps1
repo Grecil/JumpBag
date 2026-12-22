@@ -137,6 +137,12 @@ Describe 'TestRolledBack' {
         { TestRolledBack -Device 'Dev' } | Should -Throw '*still uses 4.0*'
     }
 
+    It 'fails when no driver is marked as installed' {
+        function Get-Packages { return @(@{ Version = '3.0'; Installed = $false }) }
+        $script:RemovedVersion = '4.0'
+        { TestRolledBack -Device 'Dev' } | Should -Throw "*couldn't be read*"
+    }
+
     It 'passes when another version runs' {
         $script:RemovedVersion = '4.1'
         TestRolledBack -Device 'Dev' | Should -BeTrue
