@@ -220,12 +220,14 @@ internal static class ActionCommands
         if (!options.Yes && plan.ToUndo.Any(i => i.Entry.Tier == "confirm"))
             return Fail(stdout, "Some of these are Confirm-tier changes: undoing them needs approval (--yes, after the person agreed). Nothing was changed.");
 
+        var hazards = new Dictionary<string, List<string>>();
         var replaced = new Dictionary<string, List<string>>();
         var result = GroupUndo.Run(plan, item =>
         {
             try
             {
                 var undo = engine.Undo(item.Entry.Id, new RunRequest(options.Yes, RequestedBy, options.Reason ?? $"undo --since {since}"));
+                hazards[item.Entry.Id] = undo.Steps.Where(s => s.Phase == "hazard").Select(s => $"{s.Name}: {s.Detail}").ToList();
                 replaced[item.Entry.Id] = undo.Steps.Where(s => s.Phase == "replaced").Select(s => $"{s.Name}: {s.Detail}").ToList();
                 return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
             }
@@ -238,12 +240,14 @@ internal static class ActionCommands
         foreach (var item in result.Undone)
         {
             stdout.WriteLine($"undone  {GroupUndo.Line(item)}");
+            PrintHazards(item.Entry.Id);
             foreach (var line in replaced.GetValueOrDefault(item.Entry.Id) ?? [])
                 stdout.WriteLine($"        replaced {line}");
         }
         if (result.FailedAt is { } failed)
         {
             stdout.WriteLine($"FAILED  {GroupUndo.Line(failed)}: {result.Failure}");
+            PrintHazards(failed.Entry.Id);
             var left = result.Left.Count == 0 ? "none" : string.Join(", ", result.Left.Select(i => i.Entry.Id));
             stdout.WriteLine($"Stopped there. {result.Undone.Count} undone; not undone: {left}. 'jumpbag journal' and 'jumpbag safety-stop' show the state.");
             return 1;
@@ -253,6 +257,12 @@ internal static class ActionCommands
         if (journal.SafetyStop is { } stop)
             stdout.WriteLine($"The safety stop is still active ({stop}). Once the person has checked the PC, 'jumpbag safety-stop clear' lifts it.");
         return 0;
+
+        void PrintHazards(string id)
+        {
+            foreach (var line in hazards.GetValueOrDefault(id) ?? [])
+                stdout.WriteLine($"        hazard {line}");
+        }
     }
 
     private static int ShowJournal(Journal journal, Options options, TextWriter stdout)

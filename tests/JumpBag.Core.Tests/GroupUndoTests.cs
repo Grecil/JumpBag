@@ -183,7 +183,7 @@ public sealed class GroupUndoTests : IDisposable
     /// Adds an action like test.flag.set that sets the value <paramref name="name"/>, at <paramref name="tier"/>.
     /// Its capture and verify name the key as <paramref name="spelledAs"/>, when given.
     /// </summary>
-    private TransactionEngine AddAction(string id, string name, string tier = "auto-undo", string? spelledAs = null)
+    private TransactionEngine AddAction(string id, string name, string tier = "auto-undo", string? spelledAs = null, string preconditions = "")
     {
         var named = spelledAs ?? KeyPath;
         var pack = Path.Combine(root, "packs", "test");
@@ -201,6 +201,7 @@ public sealed class GroupUndoTests : IDisposable
               value:
                 type: string
                 required: true
+            {{preconditions}}
             capture:
               - registry_value: { path: '{{named}}', name: {{name}} }
             apply: {{file}}.ps1#Apply
@@ -355,6 +356,24 @@ public sealed class GroupUndoTests : IDisposable
         Assert.Contains("replaced", run.Output[undoneA..], StringComparison.Ordinal);
         Assert.Contains("five", run.Output[undoneA..], StringComparison.Ordinal);
         Assert.Null(Flag());
+    }
+
+    [Fact]
+    public void UndoSinceNamesTheHazardAChangeWasApprovedFor()
+    {
+        // The precondition only names the Winlogon value: the script writes the test's own key.
+        Setup();
+        var engine = AddAction("test.hazard.set", "Flag", preconditions: """
+            preconditions:
+              - registry_write_allowed: { path: 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon', name: Shell, hive: HKCU }
+            """);
+        var change = engine.Run("test.hazard.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest(Approved: true));
+        Assert.Equal(Outcomes.Committed, change.Outcome);
+
+        var run = UndoSince(change.Id);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("hazard sign-in: undo writes back where this hazard was approved: Winlogon", run.Output, StringComparison.Ordinal);
     }
 
     [Fact]

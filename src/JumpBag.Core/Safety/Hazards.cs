@@ -132,8 +132,8 @@ public static partial class Hazards
         if (RegistryPaths.Normalize(path) is not { } normalized)
             return null;
 
-        // Turning a service back on, or leaving it as it is, isn't a hazard, whichever list the service is on.
-        if (ServiceKey().IsMatch(normalized) && StartTurnedOn(normalized, name, value))
+        // Turning a core service back on, or leaving it as it is, isn't a hazard, even for one on the security list below.
+        if (ServiceKey().Match(normalized) is { Success: true } own && IsCoreService(own.Groups["name"].Value) && StartTurnedOn(normalized, name, value))
             return null;
 
         var where = $"{normalized}{(name is null ? "" : $"\\{name}")}";

@@ -11,4 +11,11 @@ public sealed class RegistryHazardsTests
     [InlineData(@"HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_1234&PID_5678\123", "FriendlyName", null)]
     public void DeviceKeyFilterValuesAreDriverHazards(string path, string name, string? kind) =>
         Assert.Equal(kind, Hazards.Registry(path, name)?.Kind);
+
+    // kbdclass filters the keyboard class on every Windows, with Start 3. Only a core service can be turned back on.
+    [Theory]
+    [InlineData("2")]
+    [InlineData("3")]
+    public void AFilterDriversStartIsAHazardEvenWhenTurnedOnOrLeft(string value) =>
+        Assert.Equal("driver", Hazards.Registry(@"HKLM\SYSTEM\CurrentControlSet\Services\kbdclass", "Start", value)?.Kind);
 }
