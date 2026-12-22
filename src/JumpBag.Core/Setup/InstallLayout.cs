@@ -16,6 +16,10 @@ public static class InstallLayout
     /// <summary>%LOCALAPPDATA%\JumpBag: the installed program, and the journal, checkpoints and the rest JumpBag keeps for this user.</summary>
     public static string UserRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag");
 
+    /// <summary>The journal: JUMPBAG_JOURNAL when set, otherwise journal\ under UserRoot.</summary>
+    public static string Journal =>
+        Environment.GetEnvironmentVariable("JUMPBAG_JOURNAL") is { Length: > 0 } custom ? Path.GetFullPath(custom) : Path.Combine(UserRoot, "journal");
+
     /// <summary>The junction to the installed version. It's on PATH.</summary>
     public static string Current => Path.Combine(UserRoot, "current");
 

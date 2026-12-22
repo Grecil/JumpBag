@@ -36,7 +36,6 @@ public sealed class SecurityFindingsTests
         var finding = Assert.Single(SecurityCollector.Findings(off, DateTime.Now));
         Assert.StartsWith("Windows Firewall's service (mpssvc) is disabled", finding, StringComparison.Ordinal);
         Assert.Contains("registry.machine-value.set", finding, StringComparison.Ordinal);
-        Assert.Equal(Checkup.Checkup.Problem, Checkup.Checkup.Severity(finding));
     }
 
     [Fact]
@@ -47,7 +46,6 @@ public sealed class SecurityFindingsTests
         var finding = Assert.Single(SecurityCollector.Findings(report, DateTime.Now));
 
         Assert.StartsWith("Windows Firewall is off for private and public networks", finding, StringComparison.Ordinal);
-        Assert.Equal(Checkup.Checkup.Problem, Checkup.Checkup.Severity(finding));
     }
 
     [Fact]
@@ -59,7 +57,6 @@ public sealed class SecurityFindingsTests
         var none = Protected() with { Antivirus = [new("Windows Defender", false, true)], Defender = new DefenderStatus(true, false, true, 0, 2) };
         var finding = Assert.Single(SecurityCollector.Findings(none, DateTime.Now));
         Assert.StartsWith("No antivirus is on", finding, StringComparison.Ordinal);
-        Assert.Equal(Checkup.Checkup.Problem, Checkup.Checkup.Severity(finding));
 
         // Windows Server has no Security Center, so only Defender's own state is known.
         var server = Protected() with { Antivirus = [], Defender = new DefenderStatus(true, false, true, 0, 2) };
@@ -101,7 +98,7 @@ public sealed class SecurityFindingsTests
         var report = Checkup.Checkup.Build([(source, json)], [], [], DateTimeOffset.Now, 1);
 
         var finding = Assert.Single(report.Findings, f => !f.Cause);
-        Assert.Equal(("security", "problem"), (finding.Area, finding.Severity));
+        Assert.Equal(("security", "warning"), (finding.Area, finding.Severity));
     }
 
     [Fact]

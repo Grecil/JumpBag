@@ -71,10 +71,7 @@ public sealed class Journal(string directory)
 
     public string Directory { get; } = directory;
 
-    public static string DefaultDirectory =>
-        Environment.GetEnvironmentVariable("JUMPBAG_JOURNAL") is { Length: > 0 } custom
-            ? Path.GetFullPath(custom)
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "journal");
+    public static string DefaultDirectory => JumpBag.Core.Setup.InstallLayout.Journal;
 
     public JournalEntry Create(CatalogAction action)
     {

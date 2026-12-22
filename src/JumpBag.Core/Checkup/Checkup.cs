@@ -147,21 +147,18 @@ public static partial class Checkup
     /// <summary>Through the same JSON the tools return, so each check reads the same as its own tool.</summary>
     private static JsonNode Serialize(object report) => JsonNode.Parse(InsightJson.Serialize(report))!;
 
-    /// <summary>The safety stop of this user's journal, when set.</summary>
+    /// <summary>The safety stop of the journal in use, when set.</summary>
     internal static List<string> ReadSafetyStops()
     {
         var stops = new List<string>();
-        foreach (var journal in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JumpBag", "journal") })
+        try
         {
-            try
-            {
-                var file = Path.Combine(journal, "SAFETY-STOP");
-                if (File.Exists(file))
-                    stops.Add(File.ReadAllText(file).Trim());
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
+            var file = Path.Combine(JumpBag.Core.Setup.InstallLayout.Journal, "SAFETY-STOP");
+            if (File.Exists(file))
+                stops.Add(File.ReadAllText(file).Trim());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
 
         return stops;
@@ -270,7 +267,7 @@ public static partial class Checkup
             yield break;
         }
 
-        var freeGb = drive.AvailableFreeSpace / 1e9;
+        var freeGb = Bytes.Gb(drive.AvailableFreeSpace);
         if (freeGb < 10 || drive.AvailableFreeSpace < drive.TotalSize * 0.05)
             yield return Cause("disk", Problem, $"The system drive ({root.TrimEnd('\\')}) has only {freeGb:0.#} GB free. Updates, repairs and apps fail without room: get_disk_usage shows what fills it.", "get_disk_usage");
     }
@@ -298,12 +295,20 @@ public static partial class Checkup
 
         if (source.Area == "watcher" && json["findings"] is JsonArray watched)
         {
+            // One blue screen also writes Kernel-Power 41 at the same start, a little earlier: the blue screen says it all.
+            // The watcher has no boot number to match them by, so 30 minutes is an estimate.
+            var screens = watched.OfType<JsonObject>().Where(i => i["rule"]?.GetValue<string>() == "repair.blue-screen")
+                .Select(i => i["time"]?.GetValue<DateTime>()).OfType<DateTime>().ToList();
+
             // Only the last week: older ones are history, and get_watcher_findings has them all.
             foreach (var item in watched.OfType<JsonObject>())
             {
                 if (item["time"]?.GetValue<DateTime>() is { } time && time < DateTime.Now.AddDays(-7))
                     continue;
-                var severity = item["severity"]?.GetValue<string>() is "critical" or "error" ? Problem : item["severity"]?.GetValue<string>() == "info" ? Info : Warning;
+                if (item["rule"]?.GetValue<string>() == "repair.unexpected-shutdown" && item["time"]?.GetValue<DateTime>() is { } shutdown
+                    && screens.Any(s => s >= shutdown && s - shutdown <= TimeSpan.FromMinutes(30)))
+                    continue;
+                var severity = item["severity"]?.GetValue<string>() switch { "critical" => Problem, "info" => Info, _ => Warning };
                 var text = $"{item["title"]?.GetValue<string>()}: {item["explanation"]?.GetValue<string>()}";
                 yield return new(source.Area, severity, Clip(text), source.Tool, Actions(text));
             }
@@ -311,8 +316,9 @@ public static partial class Checkup
             yield break;
         }
 
+        // Plain sentences without a severity of their own: a warning is right for most, and guessing from the words isn't.
         foreach (var text in Strings(json["findings"]))
-            yield return new(source.Area, Severity(text), Clip(text), source.Tool, Actions(text));
+            yield return new(source.Area, Warning, Clip(text), source.Tool, Actions(text));
     }
 
     private static IEnumerable<string> Strings(JsonNode? node) =>
@@ -324,30 +330,8 @@ public static partial class Checkup
             .Where(n => UncheckedWords().IsMatch(n))
             .Select(n => $"{Capitalize(source.Area)}: {Clip(n, 160)}");
 
-    /// <summary>
-    /// Findings are sentences without a severity of their own, so it's read from how they're worded: something
-    /// that stops a thing working is a problem; a hint or a state worth knowing is info; the rest is a warning.
-    /// </summary>
-    internal static string Severity(string text)
-    {
-        // Information first: these mention words like "crash" or "fail" while describing something that's fine.
-        if (InfoWords().IsMatch(text))
-            return Info;
-        if (ProblemWords().IsMatch(text))
-            return Problem;
-        return Warning;
-    }
-
     [GeneratedRegex(@"administrator|admin\)|(couldn't|could not|can't) (all )?be (read|searched|listed)|couldn't (read|run|list)|didn't (finish|report)|(isn't|not) (available|reported)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UncheckedWords();
-
-    /// <summary>Wording that means something is broken now, not that it could be.</summary>
-    [GeneratedRegex(@"(can't|cannot|isn't running|is disabled|are disabled|is blocked|blocks (web|it|them|all)|damaged|no sound|nothing can|don't work|doesn't work|isn't working|is off for|failed with|keep failing|unexpected shutdown|\d+ blue screens?|no antivirus is on|stopped responding|has a (driver )?problem)", RegexOptions.IgnoreCase)]
-    private static partial Regex ProblemWords();
-
-    /// <summary>States worth knowing that nothing is broken by.</summary>
-    [GeneratedRegex(@"(right now|Secure Boot is off|in use by|repeats \d+ folder|already listed|Windows recovered from|uses a driver from \d{4}|supports HDR, and it's off|keyboards are installed|woke the PC|wrote \d+ live kernel report)", RegexOptions.IgnoreCase)]
-    private static partial Regex InfoWords();
 
     /// <summary>Pack names: an action id is pack.name[.more], and only real packs count.</summary>
     internal static readonly HashSet<string> Packs = new(StringComparer.Ordinal)

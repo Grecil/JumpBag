@@ -4,7 +4,8 @@ using JumpBag.Core.Insight;
 
 namespace JumpBag.Core.Tests;
 
-/// <summary>get_checkup: causes first, severity from the wording, actions named, short, and honest about what it didn't see.</summary>
+/// <summary>get_checkup: causes first, then by severity, actions named, short, and honest about what it didn't see.</summary>
+[Collection("JUMPBAG_JOURNAL")] // one test sets that variable
 public sealed class CheckupTests
 {
     private static Checkup.Checkup.Source Source(string area, string tool = "get_x") =>
@@ -18,7 +19,7 @@ public sealed class CheckupTests
         var results = new List<(Checkup.Checkup.Source, JsonNode)>
         {
             Report("developer", """{ "findings": ["The machine PATH repeats 5 folder(s) already listed earlier: dev.path.dedupe-machine.", "Long paths are off: dev.long-paths.enable."] }"""),
-            Report("printers", """{ "findings": ["The print spooler is disabled (Stopped, start Disabled), so nothing can print."] }"""),
+            Report("watcher", $$"""{ "findings": [ { "severity": "info", "title": "Update installed", "explanation": "y", "time": "{{DateTime.Now:O}}" }, { "severity": "critical", "title": "Blue screen", "explanation": "x", "time": "{{DateTime.Now:O}}" } ] }"""),
             Report("repair", """{ "restartPending": true, "restartReasons": ["Windows Update"], "findings": ["A restart is pending: Windows Update."] }"""),
             Report("memory", """{ "usedPercent": 95.0 }"""),
         };
@@ -28,9 +29,10 @@ public sealed class CheckupTests
 
         Assert.Equal((true, "problem", "changes"), order[0]); // the safety stop
         Assert.All(order.Take(3), o => Assert.True(o.Cause));
-        Assert.Equal(("printers", "problem"), (order[3].Area, order[3].Severity));
-        Assert.Equal("warning", order[4].Severity); // long paths
-        Assert.Equal("info", order[5].Severity); // PATH repeats
+        Assert.Equal((false, "problem", "watcher"), order[3]);
+        Assert.Equal((false, "warning", "developer"), order[4]);
+        Assert.Equal((false, "warning", "developer"), order[5]);
+        Assert.Equal((false, "info", "watcher"), order[6]);
         Assert.DoesNotContain(report.Findings, f => !f.Cause && f.Text.StartsWith("A restart is pending", StringComparison.Ordinal));
     }
 
@@ -48,16 +50,52 @@ public sealed class CheckupTests
         Assert.DoesNotContain(report.Findings, f => f.Text.Contains("USB stick", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData("The Windows Audio service is disabled (Stopped, start Disabled), so there is no sound.", "problem")]
-    [InlineData("Connections to the internet fail because a firewall rule blocks web traffic for all programs.", "problem")]
-    [InlineData("2 unexpected shutdown(s) without a blue screen, last on 2026-11-01.", "problem")]
-    [InlineData("Realtek(R) Audio uses a driver from 2021 (6.0.9228.1). Newer ones often fix crashes.", "info")]
-    [InlineData("Windows recovered from 2 live kernel event(s) with code 0x1B8, without a blue screen.", "info")]
-    [InlineData("50 of Windows' 64 event tracing sessions are running. At the limit, programs fail to start tracing.", "warning")]
-    [InlineData("Recording from a microphone right now: chrome.exe.", "info")]
-    public void SeverityComesFromTheWording(string text, string severity) =>
-        Assert.Equal(severity, Checkup.Checkup.Severity(text));
+    [Fact]
+    public void AHomePcIsNotAProblem()
+    {
+        var report = Checkup.Checkup.Build([Report("sharing", """{ "findings": ["This is Windows Core (Home), which can connect to other PCs but can't be connected to by Remote Desktop."] }""")], [], [], DateTimeOffset.Now, 1);
+
+        Assert.Equal("warning", Assert.Single(report.Findings).Severity);
+    }
+
+    [Fact]
+    public void OneBlueScreenIsOneFinding()
+    {
+        var shutdown = DateTime.UtcNow.AddDays(-1);
+        JsonObject Finding(string rule, string severity, DateTime time) => new() { ["rule"] = rule, ["severity"] = severity, ["title"] = rule, ["explanation"] = $"{time:O}", ["time"] = time };
+        var watcher = new JsonObject
+        {
+            ["findings"] = new JsonArray(
+                Finding("repair.unexpected-shutdown", "warning", shutdown),
+                Finding("repair.blue-screen", "critical", shutdown.AddMinutes(2)),
+                Finding("repair.unexpected-shutdown", "warning", shutdown.AddHours(-3))), // another one, without a blue screen
+        };
+
+        var report = Checkup.Checkup.Build([Report("watcher", watcher.ToJsonString())], [], [], DateTimeOffset.Now, 1);
+
+        Assert.Equal(2, report.Findings.Count);
+        Assert.StartsWith("repair.blue-screen", report.Findings[0].Text, StringComparison.Ordinal);
+        Assert.Contains($"{shutdown.AddHours(-3):O}", report.Findings[1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReadsTheSafetyStopOfTheJournalInUse()
+    {
+        var journal = Directory.CreateTempSubdirectory("jumpbag-checkup-").FullName;
+        var previous = Environment.GetEnvironmentVariable("JUMPBAG_JOURNAL");
+        try
+        {
+            File.WriteAllText(Path.Combine(journal, "SAFETY-STOP"), "x");
+            Environment.SetEnvironmentVariable("JUMPBAG_JOURNAL", journal);
+
+            Assert.Equal(["x"], Checkup.Checkup.ReadSafetyStops());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("JUMPBAG_JOURNAL", previous);
+            Directory.Delete(journal, recursive: true);
+        }
+    }
 
     [Fact]
     public void NamesOnlyRealActions()

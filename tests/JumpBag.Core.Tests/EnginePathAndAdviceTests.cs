@@ -3,6 +3,7 @@ using JumpBag.Engine;
 namespace JumpBag.Core.Tests;
 
 /// <summary>Group undo matches single undo outcomes, and interrupted undos give advice that actually works.</summary>
+[Collection("JUMPBAG_JOURNAL")] // one test sets that variable
 public sealed class EnginePathAndAdviceTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
@@ -118,3 +119,7 @@ public sealed class EnginePathAndAdviceTests : IDisposable
         Assert.Contains("rel-1", result.Output, StringComparison.Ordinal);
     }
 }
+
+/// <summary>Tests that set JUMPBAG_JOURNAL run alone: other tests start programs that inherit it.</summary>
+[CollectionDefinition("JUMPBAG_JOURNAL", DisableParallelization = true)]
+public sealed class JournalVariableCollection;
