@@ -25,7 +25,11 @@ public sealed class BootTrialTests : IDisposable
         BootTrial.Hooks.SuspendBitLocker = () => bitLockerSuspended = true;
         BootTrial.Hooks.ResumeBitLocker = () => bitLockerSuspended = false;
         BootTrial.Hooks.RegisterTask = _ => tasks++;
-        BootTrial.Hooks.RemoveTask = () => tasks--;
+        BootTrial.Hooks.RemoveTask = () =>
+        {
+            tasks--;
+            return null;
+        };
     }
 
     public void Dispose()
@@ -35,7 +39,7 @@ public sealed class BootTrialTests : IDisposable
         BootTrial.Hooks.SuspendBitLocker = BootTrial.SuspendBitLockerOnce;
         BootTrial.Hooks.ResumeBitLocker = () => { };
         BootTrial.Hooks.RegisterTask = _ => { };
-        BootTrial.Hooks.RemoveTask = () => { };
+        BootTrial.Hooks.RemoveTask = () => null;
         if (Directory.Exists(journal))
             Directory.Delete(journal, recursive: true);
     }
@@ -439,6 +443,36 @@ public sealed class BootTrialTests : IDisposable
 
         Assert.Contains("BOOT-TRIAL.json", error.Message, StringComparison.Ordinal);
         Assert.Contains("bcdedit /enum", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecordHoldingNullIsDamaged()
+    {
+        Directory.CreateDirectory(journal);
+        File.WriteAllText(BootTrial.StatePath(journal), "null");
+
+        Assert.Contains("damaged", Assert.Throws<InvalidOperationException>(() => BootTrial.Pending(journal)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SaysWhenItsTaskCouldNotBeDeleted()
+    {
+        const string stays = " The task \\JumpBag\\boot-trial couldn't be deleted (denied): it runs again at the next start and tries once more.";
+        BootTrial.Hooks.RemoveTask = () => stays;
+
+        Arm();
+        store.Restart();
+        BootTrial.Settle(journal); // kept: the task stays on purpose, for the copy
+        store.Restart();
+        Assert.EndsWith(stays, BootTrial.Settle(journal), StringComparison.Ordinal);
+
+        Arm();
+        store.Restart();
+        store.Restart(); // back in the old entry: dropped
+        Assert.EndsWith(stays, BootTrial.Settle(journal), StringComparison.Ordinal);
+
+        var state = Arm();
+        Assert.EndsWith(stays, BootTrial.Undo(journal, state.Original, state.Previous), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -208,6 +208,66 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void ADesktopOrServiceHostOwnsNoSession()
+    {
+        // The Run box and a shortcut start jumpbag from explorer, a scheduled task from svchost.
+        var host = Process.GetProcessesByName("explorer").Concat(Process.GetProcessesByName("svchost"))
+            .Select(p => ProcessTree.Identify(p.Id)).FirstOrDefault(p => p is not null);
+
+        Assert.NotNull(host);
+        Assert.Null(ProcessTree.Agent(host.Id));
+    }
+
+    /// <summary>The way up from the process that runs jumpbag, nearest first, and the owner's place in it (-1: none).</summary>
+    [Theory]
+    [InlineData("explorer", -1)] // the Run box, a shortcut
+    [InlineData("WindowsTerminal explorer", -1)] // a terminal profile that starts jumpbag itself
+    [InlineData("svchost services", -1)] // a scheduled task that starts jumpbag itself
+    [InlineData("pwsh WindowsTerminal explorer", 0)]
+    [InlineData("bash cmd WindowsTerminal explorer", 1)] // the outermost shell
+    [InlineData("powershell svchost services", 0)] // a scheduled script
+    [InlineData("bash claude pwsh WindowsTerminal explorer", 1)]
+    [InlineData("claude WindowsTerminal explorer", 0)]
+    [InlineData("bash node cmd svchost services", 2)] // an agent run by node, from a scheduled task
+    [InlineData("pwsh Code Code Code explorer", 3)] // VS Code's terminal: the main process
+    [InlineData("jumpbag-mcp Claude Claude explorer", 2)] // Claude Desktop's MCP server
+    [InlineData("bash claude node T3Code T3Code explorer", 1)]
+    [InlineData("pwsh", 0)] // the shell's parent is gone
+    public void FindsTheAgentOnTheWayUp(string names, int owner)
+    {
+        var (parents, processes) = Tree(names);
+
+        Assert.Equal(owner < 0 ? null : processes[100 + owner], ProcessTree.Agent(100, Started, parents, processes.GetValueOrDefault));
+    }
+
+    [Fact]
+    public void AParentThatIsGoneOrHasAReusedIdOwnsNoSession()
+    {
+        var (parents, processes) = Tree("claude explorer");
+
+        // Younger than the process it would have started.
+        processes[100] = processes[100] with { Started = Started.AddMinutes(1) };
+        Assert.Null(ProcessTree.Agent(100, Started, parents, processes.GetValueOrDefault));
+
+        processes.Remove(100);
+        Assert.Null(ProcessTree.Agent(100, Started, parents, processes.GetValueOrDefault));
+
+        // Higher up, the shell below the reused id is the owner, not the stranger that has the id now.
+        (parents, processes) = Tree("pwsh claude explorer");
+        processes[101] = processes[101] with { Started = Started.AddMinutes(1) };
+        Assert.Equal(processes[100], ProcessTree.Agent(100, Started, parents, processes.GetValueOrDefault));
+    }
+
+    private static readonly DateTime Started = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Processes 100, 101 and so on, each started a minute before the one below it. The last one's parent is gone.</summary>
+    private static (Dictionary<int, int> Parents, Dictionary<int, ProcessIdentity> Processes) Tree(string names)
+    {
+        var processes = names.Split(' ').Select((name, i) => new ProcessIdentity(100 + i, Started.AddMinutes(-1 - i), name)).ToDictionary(p => p.Id);
+        return (processes.Keys.ToDictionary(id => id, id => id + 1), processes);
+    }
+
+    [Fact]
     public void FindsWhereTheWayUpToTheAgentBreaksOff()
     {
         // cmd is gone while ping still runs, like the process in between when Git Bash runs a script file.

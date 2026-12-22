@@ -28,23 +28,29 @@ public static class ProcessTree
     /// <summary>
     /// The agent a command line comes from: up from this process, past shells and carriers, to the first program
     /// that isn't one. Started from a terminal by hand, that's the terminal or Explorer, which run everything: then
-    /// the session binds to the outermost shell instead, so only that window's commands may use it.
+    /// the session binds to the outermost shell instead, so only that window's commands may use it. With no shell between
+    /// (the Run box, a shortcut), there's no owner, and no session starts.
     /// </summary>
-    public static ProcessIdentity? Agent(int fromPid)
+    /// <param name="fromPid">The parent of the process that asks.</param>
+    /// <param name="childStarted">When the process that asks started: a parent younger than that has a reused id.</param>
+    public static ProcessIdentity? Agent(int fromPid, DateTime? childStarted = null) => Agent(fromPid, childStarted, Parents(), Identify);
+
+    internal static ProcessIdentity? Agent(int fromPid, DateTime? childStarted, Dictionary<int, int> parents, Func<int, ProcessIdentity?> identify)
     {
         if (fromPid <= 4)
             return null; // no parent known (0 is Idle, 4 is System): no owner to bind a session to
-        var parents = Parents();
+        if (identify(fromPid) is { } first && first.Started > childStarted)
+            return null; // the real parent is gone
         ProcessIdentity? outermostCarrier = null;
         var pid = fromPid;
-        for (var depth = 0; depth < 32 && Identify(pid) is { } current; depth++)
+        for (var depth = 0; depth < 32 && identify(pid) is { } current; depth++)
         {
             if (Hosts.Contains(current.Name))
-                return outermostCarrier ?? current;
+                return outermostCarrier; // never the host itself: everything started from the desktop descends from it
             if (!Carriers.Contains(current.Name))
-                return Topmost(current, parents);
+                return Topmost(current, parents, identify);
             outermostCarrier = current;
-            if (!parents.TryGetValue(pid, out var parent) || Identify(parent) is not { } next || next.Started > current.Started)
+            if (!parents.TryGetValue(pid, out var parent) || identify(parent) is not { } next || next.Started > current.Started)
                 return outermostCarrier; // the parent is gone (or its id was reused by a younger process)
             pid = parent;
         }
@@ -58,12 +64,12 @@ public static class ProcessTree
     /// helper would refuse the same app's other half, so the session binds to the main one, and every part of that
     /// app may use it.
     /// </summary>
-    private static ProcessIdentity Topmost(ProcessIdentity process, Dictionary<int, int> parents)
+    private static ProcessIdentity Topmost(ProcessIdentity process, Dictionary<int, int> parents, Func<int, ProcessIdentity?> identify)
     {
         var top = process;
         for (var depth = 0; depth < 16; depth++)
         {
-            if (!parents.TryGetValue(top.Id, out var parent) || Identify(parent) is not { } next
+            if (!parents.TryGetValue(top.Id, out var parent) || identify(parent) is not { } next
                 || next.Started > top.Started || !next.Name.Equals(top.Name, StringComparison.OrdinalIgnoreCase))
                 return top;
             top = next;

@@ -53,7 +53,9 @@ public static partial class BootTrial
         public static Func<bool> SuspendBitLocker { get; set; } = SuspendBitLockerOnce;
         public static Action ResumeBitLocker { get; set; } = BootTrial.ResumeBitLocker;
         public static Action<string> RegisterTask { get; set; } = RegisterSettleTask;
-        public static Action RemoveTask { get; set; } = RemoveSettleTask;
+
+        /// <summary>Returns a sentence, with a space before it, when the task couldn't be deleted.</summary>
+        public static Func<string?> RemoveTask { get; set; } = RemoveSettleTask;
     }
 
     private const string StateFile = "BOOT-TRIAL.json";
@@ -70,13 +72,16 @@ public static partial class BootTrial
             return null;
         try
         {
-            return JsonSerializer.Deserialize<BootTrialState>(File.ReadAllText(path), Json);
+            return JsonSerializer.Deserialize<BootTrialState>(File.ReadAllText(path), Json) ?? throw Damaged(path);
         }
         catch (JsonException)
         {
-            throw new InvalidOperationException($"The boot trial record ({path}) is damaged and can't be read. Check the boot entries with 'bcdedit /enum', then remove {path}.");
+            throw Damaged(path);
         }
     }
+
+    private static InvalidOperationException Damaged(string path) =>
+        new($"The boot trial record ({path}) is damaged and can't be read. Check the boot entries with 'bcdedit /enum', then remove {path}.");
 
     /// <summary>The identifier of the entry Windows is running from ({current}), as a GUID.</summary>
     public static string CurrentEntry() => Entry("{current}").Id;
@@ -244,8 +249,7 @@ public static partial class BootTrial
         if (state.Kept)
         {
             TryBcdedit("/delete", state.Trial, "/f");
-            Finish(journalDirectory);
-            return $"The trial entry left from {state.Description} was removed.";
+            return $"The trial entry left from {state.Description} was removed.{Finish(journalDirectory)}";
         }
 
         var current = CurrentEntry();
@@ -266,8 +270,7 @@ public static partial class BootTrial
                 journal.Save(entry);
             }
 
-            Finish(journalDirectory);
-            return dropped;
+            return dropped + Finish(journalDirectory);
         }
 
         // Windows is running from the copy: the change worked. The original (still the default) gets it, and the copy
@@ -327,8 +330,7 @@ public static partial class BootTrial
             if (state.BitLockerSuspended)
                 Hooks.ResumeBitLocker();
             DeleteState(journalDirectory);
-            Hooks.RemoveTask();
-            return "The trial was cancelled before its restart: nothing changed.";
+            return "The trial was cancelled before its restart: nothing changed." + Hooks.RemoveTask();
         }
 
         // BitLocker notices a changed boot entry at the next start and can ask for the recovery key, so it's suspended
@@ -353,10 +355,11 @@ public static partial class BootTrial
             File.Delete(StatePath(journalDirectory));
     }
 
-    private static void Finish(string journalDirectory)
+    /// <summary>Removes the record and the task. Returns a sentence when the task couldn't be deleted.</summary>
+    private static string? Finish(string journalDirectory)
     {
         DeleteState(journalDirectory);
-        Hooks.RemoveTask();
+        return Hooks.RemoveTask();
     }
 
     /// <summary>Sets the settings. Every name is checked first, here too: the record Settle reads them from is a file.</summary>
@@ -427,7 +430,9 @@ public static partial class BootTrial
             throw new InvalidOperationException($"The task that settles the trial after the restart couldn't be registered, so nothing was changed: {error}");
     }
 
-    private static void RemoveSettleTask() => ScheduledTasks.Delete(TaskName);
+    private static string? RemoveSettleTask() => ScheduledTasks.Delete(TaskName) is (false, var error)
+        ? $" The task {TaskName} couldn't be deleted ({error.TrimEnd('.')}): it runs again at the next start and tries once more."
+        : null;
 
     // ---- bcdedit --------------------------------------------------------------------------------------------
 

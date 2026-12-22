@@ -22,25 +22,24 @@ public static class DeadmanBackstop
     /// </summary>
     internal static string TaskXml(string entryId, DateTime runAt, string exe, string journal, string packs, string? dll = null)
     {
-        var end = runAt.AddDays(1);
-        var expires = $"<EndBoundary>{ScheduledTasks.FormatBoundary(end)}</EndBoundary>";
+        var endBoundary = $"<EndBoundary>{ScheduledTasks.FormatBoundary(runAt.AddDays(1))}</EndBoundary>";
         return ScheduledTasks.BuildSystemTaskXml(
             $"JumpBag dead-man's switch for change {entryId}: if jumpbag.exe stopped before finishing its check, this finishes it and reverts the change when the check fails.",
             $"""
                 <TimeTrigger>
                   <StartBoundary>{ScheduledTasks.FormatBoundary(runAt)}</StartBoundary>
-                  {expires}
+                  {endBoundary}
                   <Enabled>true</Enabled>
                 </TimeTrigger>
                 <BootTrigger>
                   <Delay>PT2M</Delay>
-                  {expires}
+                  {endBoundary}
                   <Enabled>true</Enabled>
                 </BootTrigger>
             """,
             exe,
             $"{(dll is null ? "" : $"\"{SecurityElement.Escape(dll)}\" ")}journal settle {SecurityElement.Escape(entryId)} --journal {ScheduledTasks.Quoted(journal)} --packs {ScheduledTasks.Quoted(packs)}",
-            end);
+            expires: true);
     }
 
     /// <summary>Registers the task; disposing the result deletes it. Null when it couldn't be registered.</summary>

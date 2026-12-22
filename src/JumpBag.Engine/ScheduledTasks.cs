@@ -23,10 +23,11 @@ public static class ScheduledTasks
     public static string FormatBoundary(DateTime value) => value.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// A task (Task Scheduler XML, version 1.2) that runs <paramref name="exe"/> as SYSTEM. With an end boundary (which
-    /// <paramref name="triggersXml"/> then carries), Task Scheduler deletes the task once it has expired.
+    /// A task (Task Scheduler XML, version 1.2) that runs <paramref name="exe"/> as SYSTEM. With
+    /// <paramref name="expires"/>, Task Scheduler deletes the task once every trigger is past its own EndBoundary, which
+    /// <paramref name="triggersXml"/> must carry.
     /// </summary>
-    public static string BuildSystemTaskXml(string description, string triggersXml, string exe, string arguments, DateTime? endBoundary = null) => $"""
+    public static string BuildSystemTaskXml(string description, string triggersXml, string exe, string arguments, bool expires = false) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
           <RegistrationInfo>
@@ -46,7 +47,7 @@ public static class ScheduledTasks
             <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
             <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
             <StartWhenAvailable>true</StartWhenAvailable>
-            <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>{(endBoundary is null ? "" : "\n    <DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>")}
+            <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>{(expires ? "\n    <DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>" : "")}
             <Enabled>true</Enabled>
           </Settings>
           <Actions Context="Author">
@@ -149,7 +150,9 @@ public static class ScheduledTasks
 
     /// <summary>
     /// Runs the work on a thread of its own, so a Task Scheduler that never answers doesn't hold up the caller. Not a
-    /// single-threaded apartment, for the reason TasksArea.Read gives.
+    /// single-threaded apartment, for the reason TasksArea.Read gives. After 30 seconds the caller gets a failure, but
+    /// the call isn't stopped: the task can still be registered or deleted afterwards. A dead-man task that lands late
+    /// expires a day after it was due. A boot-trial task that lands late finds nothing to settle and deletes itself.
     /// </summary>
     private static (bool Ok, string Error) Run(Action<dynamic> work)
     {

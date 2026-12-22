@@ -53,9 +53,9 @@ internal static class SessionCommands
         }
 
         var parent = ProcessTree.Parents().GetValueOrDefault(Environment.ProcessId);
-        if (ProcessTree.Agent(parent) is not { } agent)
+        if (ProcessTree.Agent(parent, ProcessTree.Identify(Environment.ProcessId)?.Started) is not { } agent)
         {
-            stderr.WriteLine("Couldn't tell which program this command came from, so the session would have no owner. Nothing was started.");
+            stderr.WriteLine("Couldn't tell which program this command came from, so the session would have no owner. Start it from your agent or from a terminal, not from the Run box or a shortcut. Nothing was started.");
             return 1;
         }
 

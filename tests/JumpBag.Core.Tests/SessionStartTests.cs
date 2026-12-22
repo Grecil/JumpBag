@@ -157,6 +157,63 @@ public sealed class SessionStartTests : IDisposable
         Assert.Equal(0, await serve.WaitAsync(TimeSpan.FromSeconds(20)));
     }
 
+    [Fact]
+    public async Task ExecIsRefusedForAProgramOutsideTheAgentsTree()
+    {
+        // A live program that this test doesn't descend from.
+        using var stranger = Process.Start(new ProcessStartInfo("ping.exe", "-n 60 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        try
+        {
+            var refused = await ExecThroughASessionOf(ProcessTree.Identify(stranger.Id)!, "stranger");
+            Assert.Equal("refused", refused.Type);
+            Assert.Contains("takes commands only from it and its children", refused.Text, StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFiles(Path.Combine(root, "stranger"), "*.json")); // nothing ran, so nothing is journaled
+
+            // The same command from the agent itself runs.
+            var ran = await ExecThroughASessionOf(ProcessTree.Identify(Environment.ProcessId)!, "own");
+            Assert.Equal("exit", ran.Type);
+            Assert.Equal(0, ran.Code);
+            Assert.Single(Directory.GetFiles(Path.Combine(root, "own"), "*.json"));
+        }
+        finally
+        {
+            stranger.Kill();
+        }
+    }
+
+    /// <summary>Runs "echo x" through a session that belongs to the agent, and returns the last reply.</summary>
+    private async Task<SessionReply> ExecThroughASessionOf(ProcessIdentity agent, string journal)
+    {
+        Directory.CreateDirectory(Path.Combine(root, journal));
+        var broker = new SessionBroker(agent, TimeSpan.FromMinutes(1), new Journal(Path.Combine(root, journal)), new CheckpointStore(Path.Combine(root, "checkpoints")))
+        {
+            CreateCheckpoint = _ => throw new IOException("not needed here"),
+            CreatePipe = Pipe,
+        };
+        var serve = Task.Run(broker.Serve);
+        try
+        {
+            return await Ask("""{"op":"exec","program":"cmd.exe","arguments":["/c","echo","x"]}""");
+        }
+        finally
+        {
+            await Ask("""{"op":"end"}""");
+            Assert.Equal(0, await serve.WaitAsync(TimeSpan.FromSeconds(20)));
+        }
+
+        async Task<SessionReply> Ask(string request)
+        {
+            using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(5000);
+            await pipe.WriteAsync(System.Text.Encoding.UTF8.GetBytes(request + "\n"));
+            using var reader = new StreamReader(pipe);
+            SessionReply? last = null;
+            while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20)) is { } line)
+                last = System.Text.Json.JsonSerializer.Deserialize<SessionReply>(line, SessionState.Json);
+            return last!;
+        }
+    }
+
     private System.IO.Pipes.NamedPipeServerStream Pipe(bool first) => new(
         pipeName,
         System.IO.Pipes.PipeDirection.InOut,
