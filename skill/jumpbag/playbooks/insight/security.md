@@ -11,7 +11,7 @@ Goal: a plain verdict on the PC's security posture. This is an audit: never sugg
 | Defender real-time protection | On, or another antivirus is active | Off with no other antivirus |
 | Tamper Protection | On | Off |
 | Signature age | 0 to 2 days | More than 7 days |
-| Firewall | On for domain, private and public | Off for any profile |
+| Firewall | On for domain, private and public, or another firewall app is on (`firewallProducts`) | Off for any profile with no other firewall on |
 | Secure Boot | On | Off (on UEFI machines) |
 | BitLocker (system drive) | On | Off on a laptop, which risks the data if it's lost or stolen |
 | UAC | On | Off |

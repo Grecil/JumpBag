@@ -151,13 +151,15 @@ public class WslTests
         Assert.Contains(WslCollector.Relate(Assert.Single(WslErrors.Match("0x80370102")), report), f => f == "Firmware virtualization: OFF.");
     }
 
-    [Fact]
-    public void FirmwareVirtualizationOffIsNoProblemWhenNothingUsesIt()
+    [Theory]
+    [InlineData("off")]
+    [InlineData("on")] // the feature alone isn't a use
+    public void FirmwareVirtualizationOffIsNoProblemWhenNothingUsesIt(string platform)
     {
-        var report = Report(virtualization: new VirtualizationInfo { FirmwareEnabled = false, HypervisorRunning = false }, wsl: new WslInfo { Kind = "not installed" });
+        var report = Report(virtualization: new VirtualizationInfo { FirmwareEnabled = false, HypervisorRunning = false, Features = [new("VirtualMachinePlatform", "", platform)] }, wsl: new WslInfo { Kind = "not installed" });
 
         Assert.Empty(WslCollector.Problems(report));
-        Assert.StartsWith("Virtualization is turned off in the firmware", Assert.Single(WslCollector.Findings(report)), StringComparison.Ordinal);
+        Assert.Contains(WslCollector.Findings(report), f => f.StartsWith("Virtualization is turned off in the firmware", StringComparison.Ordinal));
     }
 
     [Fact]

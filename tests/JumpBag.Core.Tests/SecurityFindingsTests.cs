@@ -52,6 +52,30 @@ public sealed class SecurityFindingsTests
         Assert.StartsWith("Windows Firewall is off for private and public networks", finding, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, true, true)]
+    [InlineData("Other Firewall", false, true)]
+    [InlineData("Other Firewall", true, false)]
+    [InlineData("Windows Firewall", true, true)] // not another one
+    public void AnotherFirewallThatIsOnDoesTheJob(string? product, bool enabled, bool problem)
+    {
+        var off = Protected() with
+        {
+            FirewallEnabled = new() { ["domain"] = false, ["private"] = false, ["public"] = false },
+            FirewallProducts = product is null ? [] : [new(product, enabled)],
+        };
+        Assert.Equal(problem ? 1 : 0, SecurityCollector.Problems(off).Count);
+        Assert.Empty(SecurityCollector.Findings(off, DateTime.Now));
+
+        // Without mpssvc Windows' own rules don't work, whatever else is on.
+        var noService = off with { FirewallService = "disabled" };
+        var (told, silent) = problem
+            ? (SecurityCollector.Problems(noService), SecurityCollector.Findings(noService, DateTime.Now))
+            : (SecurityCollector.Findings(noService, DateTime.Now), SecurityCollector.Problems(noService));
+        Assert.StartsWith("Windows Firewall's service (mpssvc) is disabled", Assert.Single(told), StringComparison.Ordinal);
+        Assert.Empty(silent);
+    }
+
     [Fact]
     public void AnotherAntivirusCountsAndNoneIsAProblem()
     {

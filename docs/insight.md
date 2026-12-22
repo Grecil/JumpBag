@@ -30,7 +30,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_power_status` | Sleep states, the plan's processor limits and wake timers, processor speed, two weeks of wakes and what caused them, and what blocks sleep now (admin) |
 | `get_installed_apps` | Desktop and Store apps with version, publisher, date and size |
 | `get_services` | Services with state, start mode and publisher |
-| `get_security_status` | Antivirus, Defender, firewall, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop and the last Windows update. It says which of these are off or out of date |
+| `get_security_status` | Antivirus, Defender, Windows Firewall and other firewall apps, Secure Boot, BitLocker, TPM (admin), UAC, Remote Desktop and the last Windows update. It says which of these are off or out of date |
 | `get_hardware_health` | Disk health, battery wear, the stability index, app crashes and their likely causes, blue screens, failed updates |
 | `get_watcher_findings` | What the watcher noticed: slow boots and what changed before them, unclean shutdowns, blue screens, disk and hardware errors |
 | `query_event_log` | Any event log, filtered by source, ID, level and time, with repeats grouped. The Security log needs admin rights |

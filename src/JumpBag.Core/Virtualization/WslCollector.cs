@@ -455,8 +455,9 @@ public static class WslCollector
 
     private static bool UsesWsl2(WslReport r) => r.Wsl.Distros.Any(d => d.WslVersion == 2) || r.VmApps.Any(a => a.Name == "Docker Desktop");
 
+    /// <summary>Virtual Machine Platform alone doesn't count: it can be on with nothing installed that uses it.</summary>
     private static bool NeedsVirtualization(WslReport r) =>
-        UsesWsl2(r) || On(r.Virtualization, "VirtualMachinePlatform") || On(r.Virtualization, "Microsoft-Hyper-V-All") || On(r.Virtualization, "Containers-DisposableClientVM");
+        UsesWsl2(r) || On(r.Virtualization, "Microsoft-Hyper-V-All") || On(r.Virtualization, "Containers-DisposableClientVM");
 
     private static bool FirmwareOff(VirtualizationInfo v) => v.FirmwareEnabled == false && !v.HypervisorRunning;
 

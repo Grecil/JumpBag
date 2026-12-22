@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using JumpBag.Core.Accounts;
@@ -10,6 +11,8 @@ namespace JumpBag.Core.Insight;
 
 public sealed record AntivirusProduct(string Name, bool? Enabled, bool? UpToDate);
 
+public sealed record FirewallProduct(string Name, bool? Enabled);
+
 public sealed record DefenderStatus(bool? AntivirusEnabled, bool? RealTimeProtection, bool? TamperProtected, int? SignatureAgeDays, int? QuickScanAgeDays);
 
 public sealed record LastUpdate(DateTime Installed, string Title);
@@ -20,6 +23,9 @@ public sealed record SecurityReport
     public bool UserIsAdministrator { get; init; }
     public List<AntivirusProduct> Antivirus { get; init; } = [];
     public DefenderStatus? Defender { get; init; }
+
+    /// <summary>Firewall apps registered with Security Center. One that is on does the job when Windows Firewall is off.</summary>
+    public List<FirewallProduct> FirewallProducts { get; init; } = [];
 
     /// <summary>Without its service the firewall is off, whatever its settings say.</summary>
     public string? FirewallService { get; init; }
@@ -49,8 +55,9 @@ public static partial class SecurityCollector
         {
             RunningElevated = Elevation.IsElevated(),
             UserIsAdministrator = Elevation.UserIsAdministrator(),
-            Antivirus = Antivirus(notes),
+            Antivirus = [.. Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM AntiVirusProduct", notes, "Antivirus products").Select(Product).Select(p => new AntivirusProduct(p.Name, p.Enabled, p.UpToDate))],
             Defender = Defender(notes),
+            FirewallProducts = [.. Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM FirewallProduct", notes, "Firewall products").Select(Product).Select(p => new FirewallProduct(p.Name, p.Enabled))],
             FirewallService = firewall.Service,
             FirewallEnabled = firewall.On,
             SecureBoot = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") switch
@@ -74,18 +81,30 @@ public static partial class SecurityCollector
     internal static List<string> Problems(SecurityReport r)
     {
         var problems = new List<string>();
+
         // Windows Server has no Security Center to list the products, so there Defender's own state counts.
         var off = r.Antivirus.Count > 0 ? r.Antivirus.All(a => a.Enabled == false) : r.Defender?.RealTimeProtection == false;
         if (off)
             problems.Add($"No antivirus is on{(r.Antivirus.Count > 0 ? $" ({string.Join(", ", r.Antivirus.Select(a => a.Name))}: off)" : "")}. Turn real-time protection on in Windows Security > Virus & threat protection. If it turns off again, a policy or another program does that: get_policies.");
 
+        if (AnotherFirewallIsOn(r))
+            return problems;
+
         var profiles = r.FirewallEnabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
-        if (r.FirewallService is "stopped" or "disabled")
-            problems.Add($"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (a hazard: the plan asks first), then restart.");
+        if (FirewallServiceOff(r) is { } serviceOff)
+            problems.Add(serviceOff);
         else if (profiles.Count > 0)
             problems.Add($"Windows Firewall is off for {string.Join(" and ", profiles)} networks, so nothing there blocks connections to this PC. Windows Security > Firewall & network protection turns it on. Another firewall app can have turned it off to do the same job.");
         return problems;
     }
+
+    /// <summary>Windows Firewall isn't another firewall, should Security Center list it too.</summary>
+    private static bool AnotherFirewallIsOn(SecurityReport r) =>
+        r.FirewallProducts.Any(p => p.Enabled == true && !p.Name.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase) && !p.Name.StartsWith("Microsoft Defender", StringComparison.OrdinalIgnoreCase));
+
+    private static string? FirewallServiceOff(SecurityReport r) => r.FirewallService is "stopped" or "disabled"
+        ? $"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (a hazard: the plan asks first), then restart."
+        : null;
 
     /// <summary>What else Windows turns on and is off or old now. What's a choice, such as no BitLocker, is only in the report.</summary>
     internal static List<string> Findings(SecurityReport r, DateTime now)
@@ -98,6 +117,9 @@ public static partial class SecurityCollector
         if (r.Defender is { RealTimeProtection: true, TamperProtected: false })
             findings.Add("Tamper protection is off, so a program with administrator rights can turn Defender off. Windows Security > Virus & threat protection > Manage settings turns it on.");
 
+        // Another firewall app can work without this service, but Windows' own rules don't.
+        if (AnotherFirewallIsOn(r) && FirewallServiceOff(r) is { } serviceOff)
+            findings.Add(serviceOff);
         if (r.UacEnabled == false)
             findings.Add(AccountsCollector.UacOff);
         if (r.SecureBoot == false)
@@ -112,20 +134,16 @@ public static partial class SecurityCollector
 
     private static bool IsDefender(AntivirusProduct product) => product.Name.Contains("Defender", StringComparison.OrdinalIgnoreCase);
 
-    private static List<AntivirusProduct> Antivirus(List<string> notes) =>
-        Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM AntiVirusProduct", notes, "Antivirus products")
-            .Select(product =>
-            {
-                var state = Wmi.Long(product, "productState");
-
-                // productState packs flags as hex: digits 3-4 are "10"/"11" when on, digits 5-6 are "00" when up to date.
-                var hex = state?.ToString("X6", CultureInfo.InvariantCulture);
-                return new AntivirusProduct(
-                    Wmi.Str(product, "displayName") ?? "unknown",
-                    hex is null ? null : hex.Substring(2, 2) is "10" or "11",
-                    hex is null ? null : hex.Substring(4, 2) == "00");
-            })
-            .ToList();
+    /// <summary>A product registered with Security Center, antivirus or firewall.</summary>
+    private static (string Name, bool? Enabled, bool? UpToDate) Product(ManagementBaseObject product)
+    {
+        // productState packs flags as hex: digits 3-4 are "10"/"11" when on, digits 5-6 are "00" when up to date.
+        var hex = Wmi.Long(product, "productState")?.ToString("X6", CultureInfo.InvariantCulture);
+        return (
+            Wmi.Str(product, "displayName") ?? "unknown",
+            hex is null ? null : hex.Substring(2, 2) is "10" or "11",
+            hex is null ? null : hex.Substring(4, 2) == "00");
+    }
 
     private static DefenderStatus? Defender(List<string> notes)
     {
