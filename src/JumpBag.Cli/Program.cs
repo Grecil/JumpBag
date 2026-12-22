@@ -21,12 +21,6 @@ internal static class Cli
         if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
             return SessionCommands.Forward(args, stdout, stderr);
 
-        // These read-only commands ignore --help and -h, and refuse any other option they don't know.
-        if (args is ["checkup" or "displays" or "printers" or "audio" or "accounts" or "sharing" or "findings" or "activity" or "power"
-                or "policies" or "kernel-memory" or "folders" or "bluetooth" or "camera" or "settings" or "dev" or "repair-status", "--help" or "-h"]
-            or ["permissions", _, "--help" or "-h"] or ["watcher", "scan", "--help" or "-h"])
-            args = args[..^1];
-
         switch (args)
         {
             case []:
