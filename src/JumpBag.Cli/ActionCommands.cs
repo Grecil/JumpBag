@@ -1,3 +1,4 @@
+using JumpBag.Core.Safety;
 using JumpBag.Engine;
 
 /// <summary>CLI commands that list, plan, run and undo actions, and read the journal.</summary>
@@ -22,7 +23,7 @@ internal static class ActionCommands
         // Settling runs pack code too (a rollback); typed by hand it's checked like run. The backstop task runs it as
         // SYSTEM, where you (its owner) count as another account: the run that armed it was checked.
         var settlingByHand = command == "journal" && options.Positional is ["settle", _] && !System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem;
-        if ((command is "run" or "undo" || settlingByHand) && Elevated && WhyNotRunElevated(options.Packs, journal.Directory) is { } why)
+        if ((command is "run" or "undo" || settlingByHand) && Elevated && OtherWriters.Refusal(options.Packs, journal.Directory) is { } why)
         {
             stderr.WriteLine(why);
             return 1;
@@ -64,27 +65,6 @@ internal static class ActionCommands
         });
 
     private static string? HostedDll(string exe) => JumpBag.Core.ProcessRunner.HostedDll(exe);
-
-    /// <summary>
-    /// Why this elevated run would hand administrator rights to another account, or null: its program, packs or
-    /// journal can be changed by an account other than you, Administrators or SYSTEM. Programs running as you are
-    /// accepted risk 6; another account isn't. Checked for run, undo and journal settle typed by hand; the dead-man's
-    /// switch task's own settle (as SYSTEM) isn't: the elevated run that armed it already was.
-    /// </summary>
-    private static string? WhyNotRunElevated(string packs, string journal) =>
-        WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs), ("The journal", journal)]);
-
-    /// <summary>The first of these that another account could change, as a refusal; null when none.</summary>
-    internal static string? WhyNotElevated((string What, string Path)[] items)
-    {
-        foreach (var (what, path) in items)
-        {
-            if (JumpBag.Core.Safety.OtherWriters.Check(path) is { } why)
-                return $"{what} can be changed by another account, so it doesn't run with administrator rights: {why} Move it to a folder only you and administrators can change, or remove that account's access (icacls). Nothing was changed.";
-        }
-
-        return null;
-    }
 
     internal static bool Elevated => JumpBag.Core.Insight.Elevation.IsElevated();
 

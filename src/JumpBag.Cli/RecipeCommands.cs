@@ -137,7 +137,7 @@ internal static class RecipeCommands
 
         // Whether each setting is in place now, so an earlier value a later run changed again is dropped. That runs the
         // packs' checks: elevated, only from packs no other account can change.
-        if (ActionCommands.Elevated && ActionCommands.WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs)]) is { } why)
+        if (ActionCommands.Elevated && JumpBag.Core.Safety.OtherWriters.Refusal(packs, journal.Directory) is { } why)
         {
             stderr.WriteLine(why);
             return 1;
@@ -285,7 +285,7 @@ internal static class RecipeCommands
     /// </summary>
     private static string? WhyNotElevated(RecipeOrigin origin, string packs, Journal journal) =>
         ActionCommands.Elevated
-            ? ActionCommands.WhyNotElevated([("The recipe", origin.Folder), ("This copy of JumpBag", AppContext.BaseDirectory), ("The packs", packs), ("The journal", journal.Directory)])
+            ? JumpBag.Core.Safety.OtherWriters.Refusal(packs, journal.Directory, more: ("The recipe", origin.Folder))
             : null;
 
     private static string Kind(RecipeStep step) =>

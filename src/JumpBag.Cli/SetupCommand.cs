@@ -123,7 +123,7 @@ internal static class SetupCommand
         }
 
         // Check before touching user files or client configs, so a refused --service run leaves everything untouched.
-        if (service && ActionCommands.WhyNotElevated([("The folder setup installs the service from", source)]) is { } why)
+        if (service && JumpBag.Core.Safety.OtherWriters.Refusal([("The folder setup installs the service from", source)]) is { } why)
         {
             stderr.WriteLine(why);
             return 1;

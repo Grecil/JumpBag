@@ -100,7 +100,7 @@ internal static class Cli
                 // By hand, elevated: the same check as journal settle. The task's own run (as SYSTEM) isn't checked: the
                 // elevated run that armed the trial already was.
                 if (ActionCommands.Elevated && !System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem
-                    && ActionCommands.WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The journal", journal)]) is { } why)
+                    && JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal) is { } why)
                 {
                     stderr.WriteLine(why);
                     return 1;

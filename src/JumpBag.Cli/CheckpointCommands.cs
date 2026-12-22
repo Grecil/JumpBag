@@ -268,7 +268,7 @@ internal static class CheckpointCommands
             return 0;
         }
 
-        if (ActionCommands.Elevated && ActionCommands.WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The journal", journal.Directory), ("The checkpoint", machine.Store.FolderOf(checkpoint.Id))]) is { } refused)
+        if (ActionCommands.Elevated && JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal.Directory, more: ("The checkpoint", machine.Store.FolderOf(checkpoint.Id))) is { } refused)
         {
             stderr.WriteLine(refused);
             return 1;

@@ -175,7 +175,7 @@ internal static class SessionCommands
 
         var journal = new Journal(Journal.DefaultDirectory);
         var checkpoints = new CheckpointStore(CheckpointStore.DefaultDirectory);
-        if (ActionCommands.WhyNotElevated([("This copy of JumpBag", AppContext.BaseDirectory), ("The journal", journal.Directory), ("The checkpoints", checkpoints.Directory)]) is { } why)
+        if (JumpBag.Core.Safety.OtherWriters.Refusal(ActionCommands.DefaultPacksRoot(), journal.Directory, checkpoints.Directory) is { } why)
             return Failed(why);
 
         try
