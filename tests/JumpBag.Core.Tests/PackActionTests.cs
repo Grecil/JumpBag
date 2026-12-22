@@ -16,7 +16,7 @@ public sealed class PackActionTests : IDisposable
 
     public PackActionTests()
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         Assert.Empty(catalog.Problems);
         engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
     }
@@ -38,20 +38,12 @@ public sealed class PackActionTests : IDisposable
 
     private static readonly RunRequest Approved = new(Approved: true);
 
-    private static string RepositoryRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return dir!.FullName;
-    }
-
     // ----- declarative tweak packs: planned, never applied (they change real settings) -----
 
     public static TheoryData<string> DeclarativeActions()
     {
         var data = new TheoryData<string>();
-        foreach (var action in ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs")).Actions.Where(a => a.Manifest.SetRegistry.Count > 0 && a.Manifest.Params.Count == 0).OrderBy(a => a.Id, StringComparer.Ordinal))
+        foreach (var action in ActionCatalog.Load(Path.Combine(Repo.Root, "packs")).Actions.Where(a => a.Manifest.SetRegistry.Count > 0 && a.Manifest.Params.Count == 0).OrderBy(a => a.Id, StringComparer.Ordinal))
             data.Add(action.Id);
         return data;
     }
@@ -60,7 +52,7 @@ public sealed class PackActionTests : IDisposable
     [MemberData(nameof(DeclarativeActions))]
     public void DeclarativeTweakPlansCleanly(string actionId)
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
 
         var plan = elevated.Plan(actionId, new Dictionary<string, string>());
@@ -77,7 +69,7 @@ public sealed class PackActionTests : IDisposable
     [InlineData("appinfo")]
     public void TurningDownACoreServiceIsAHazardThatNeedsApproval(string service)
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
         var parameters = new Dictionary<string, string> { ["name"] = service, ["start_type"] = "Disabled" };
 
@@ -124,7 +116,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void ServicesPackPlansForOrdinaryServices()
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
 
         var plan = elevated.Plan("services.start-type.set", new Dictionary<string, string> { ["name"] = "Fax", ["start_type"] = "manual" });
@@ -137,7 +129,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void DebloatPlansCleanly()
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
 
         var plan = elevated.Plan("debloat.app.remove", new Dictionary<string, string> { ["app"] = "Solitaire" });
@@ -156,7 +148,7 @@ public sealed class PackActionTests : IDisposable
                 return; // Windows Server comes without the Store apps, and a person may have removed this one
         }
 
-        var script = Path.Combine(RepositoryRoot(), @"packs\debloat\actions\debloat.ps1");
+        var script = Path.Combine(Repo.Root, @"packs\debloat\actions\debloat.ps1");
         string[] commands = ["Get-ChildItem", "Get-ItemProperty", "Where-Object", "Test-Path"];
 
         var output = ScriptHost.Invoke(script, "Get-ProvisionedEntry", new Dictionary<string, object?> { ["PackageName"] = "Microsoft.WindowsCalculator" }, commands);
@@ -177,7 +169,7 @@ public sealed class PackActionTests : IDisposable
     [InlineData("power.plan.set", "balanced")]
     public void PowerActionsPlanCleanly(string actionId, string plan)
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
         var parameters = plan.Length > 0 ? new Dictionary<string, string> { ["plan"] = plan } : new Dictionary<string, string>();
 
@@ -189,7 +181,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void PowerPlanScriptsReadTheActivePlan()
     {
-        var script = Path.Combine(RepositoryRoot(), @"packs\power\actions\power.ps1");
+        var script = Path.Combine(Repo.Root, @"packs\power\actions\power.ps1");
 
         var output = ScriptHost.Invoke(script, "ActivePlan", new Dictionary<string, object?>(), ["powercfg.exe"]);
 
@@ -537,7 +529,7 @@ public sealed class PackActionTests : IDisposable
         File.SetCreationTime(old, DateTime.Now.AddDays(-3));
         File.SetLastWriteTime(old, DateTime.Now.AddDays(-3));
 
-        var script = Path.Combine(RepositoryRoot(), @"packs\storage\actions\storage.ps1");
+        var script = Path.Combine(Repo.Root, @"packs\storage\actions\storage.ps1");
         string[] commands = ["Get-ChildItem", "Where-Object", "Sort-Object", "Select-Object", "Remove-Item", "Test-Path", "Get-Date", "New-TimeSpan"];
         var parameters = new Dictionary<string, object?> { ["Path"] = temp, ["Older_Than_Hours"] = 24 };
 
@@ -557,7 +549,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void TempCleanupRefusesOtherFolders()
     {
-        var script = Path.Combine(RepositoryRoot(), @"packs\storage\actions\storage.ps1");
+        var script = Path.Combine(Repo.Root, @"packs\storage\actions\storage.ps1");
         string[] commands = ["Get-ChildItem", "Where-Object", "Sort-Object", "Select-Object", "Remove-Item", "Test-Path", "Get-Date", "New-TimeSpan"];
 
         var error = Assert.Throws<ScriptFailedException>(() =>
@@ -570,7 +562,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void WinfrArgumentsAreBuiltFromParameters()
     {
-        var script = Path.Combine(RepositoryRoot(), @"packs\recovery\actions\recovery.ps1");
+        var script = Path.Combine(Repo.Root, @"packs\recovery\actions\recovery.ps1");
 
         var output = ScriptHost.Invoke(script, "Get-WinfrArguments",
             new Dictionary<string, object?> { ["Source"] = "c", ["Destination"] = @"E:\Recovered", ["Mode"] = "extensive", ["Filter"] = "*.jpg;*.png" }, []);
@@ -581,7 +573,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void WinfrRefusesToRecoverOntoTheSameDrive()
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var elevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
 
         var run = elevated.Run("recovery.winfr.run",
@@ -595,7 +587,7 @@ public sealed class PackActionTests : IDisposable
     [Fact]
     public void WinfrNeedsAdministratorRights()
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var notElevated = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => false }));
 
         var plan = notElevated.Plan("recovery.winfr.run", new Dictionary<string, string> { ["source"] = "C:", ["destination"] = @"D:\Recovered", ["mode"] = "regular" });

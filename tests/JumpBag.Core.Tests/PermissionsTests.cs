@@ -28,13 +28,7 @@ public sealed class PermissionsTests : IDisposable
         }
     }
 
-    private static string Packs()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "packs");
-    }
+    private static string Packs() => Path.Combine(Repo.Root, "packs");
 
     // Get-ItemSecurity's reading, which also works where administrators aren't allowed to read the permissions.
     private static List<string> Sddls(string root) =>

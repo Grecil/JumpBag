@@ -20,17 +20,9 @@ public sealed class NetworkPackTests : IDisposable
         }
     }
 
-    private static string RepositoryRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return dir!.FullName;
-    }
-
     private static CatalogAction Action(string id)
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         Assert.Empty(catalog.Problems);
         return catalog.Find(id)!;
     }
@@ -48,7 +40,7 @@ public sealed class NetworkPackTests : IDisposable
     [InlineData("network.firewall.block-rule.disable", "rule=agent-test-block")]
     public void EveryActionPlansCleanly(string actionId, string parameters)
     {
-        var catalog = ActionCatalog.Load(Path.Combine(RepositoryRoot(), "packs"));
+        var catalog = ActionCatalog.Load(Path.Combine(Repo.Root, "packs"));
         var engine = new TransactionEngine(catalog, new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
         var raw = parameters.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => p[1]);
 

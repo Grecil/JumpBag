@@ -77,10 +77,7 @@ public sealed class DriverInventoryTests
         var notes = new List<string>();
         var device = DevicesCollector.Parse(DriverInventory.Xml(notes)!).GroupBy(d => d.Name).Where(g => g.Count() == 1).Select(g => g.First())
             .Where(d => d.Installed is not null).OrderBy(d => d.Class.Equals("Media", StringComparison.OrdinalIgnoreCase) ? 0 : 1).First();
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        var script = Path.Combine(dir!.FullName, "packs", "drivers", "actions", "drivers.ps1");
+        var script = Path.Combine(Repo.Root, "packs", "drivers", "actions", "drivers.ps1");
 
         using var session = new JumpBag.Engine.ScriptSession();
         var result = (System.Collections.IDictionary)Assert.Single(session.Invoke(script, "GetDeviceDriver", new Dictionary<string, object?> { ["Device"] = device.Name },

@@ -53,12 +53,9 @@ public sealed class BootTrialTests : IDisposable
     [Fact]
     public void TheCheckBeforeEveryBootChangeRuns()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
         using var session = new ScriptSession();
 
-        var passed = session.Invoke(Path.Combine(dir!.FullName, "packs", "boot", "actions", "boot.ps1"), "NoTrialPending", new Dictionary<string, object?>(), []).Last();
+        var passed = session.Invoke(Path.Combine(Repo.Root, "packs", "boot", "actions", "boot.ps1"), "NoTrialPending", new Dictionary<string, object?>(), []).Last();
 
         Assert.Equal("true", ScriptHost.ToJson(passed)?.ToJsonString());
     }

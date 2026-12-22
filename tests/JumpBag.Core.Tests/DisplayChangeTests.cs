@@ -148,10 +148,7 @@ public sealed class DisplayChangeTests : IDisposable
         if (display is null)
             return;
 
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        var engine = new TransactionEngine(ActionCatalog.Load(Path.Combine(dir!.FullName, "packs")), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
+        var engine = new TransactionEngine(ActionCatalog.Load(Path.Combine(Repo.Root, "packs")), new Journal(Path.Combine(scratch, "journal")), TestEngineOptions.Safe());
 
         var plan = engine.Plan("display.refresh-rate.set", new Dictionary<string, string> { ["display"] = display.Name, ["hz"] = display.RefreshHz.ToString(System.Globalization.CultureInfo.InvariantCulture) });
 

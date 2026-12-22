@@ -61,11 +61,7 @@ public class HazardsTests
     [Fact]
     public void AMachineValueSetOnWinlogonIsStillAHazard()
     {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(root!.FullName, "JumpBag.slnx")))
-            root = root.Parent;
-
-        Assert.Contains(PlanWinlogonShell(ActionCatalog.Load(Path.Combine(root.FullName, "packs")), "registry.machine-value.set").Hazards, h => h.Kind == "sign-in");
+        Assert.Contains(PlanWinlogonShell(ActionCatalog.Load(Path.Combine(Repo.Root, "packs")), "registry.machine-value.set").Hazards, h => h.Kind == "sign-in");
     }
 
     // Without a registry_write_allowed guard, only the write itself names the key.

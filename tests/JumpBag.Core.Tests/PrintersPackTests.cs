@@ -20,13 +20,7 @@ public sealed class PrintersPackTests : IDisposable
         }
     }
 
-    private static string Packs()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "packs");
-    }
+    private static string Packs() => Path.Combine(Repo.Root, "packs");
 
     [Theory]
     [InlineData("printers.queue.clear", "")]

@@ -189,9 +189,7 @@ public sealed class JournalDurabilityTests : IDisposable
 
     internal static string FindCliDll()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
+        Assert.False(JumpBag.Engine.Session.SessionClient.IsOpen(), "A JumpBag session is open: it would run this test's jumpbag command elevated and record it in your journal. End it ('jumpbag session end') and run the tests again.");
+        return Path.Combine(Repo.Root, "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
     }
 }

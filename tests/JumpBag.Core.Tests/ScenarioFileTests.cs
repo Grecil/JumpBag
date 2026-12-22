@@ -7,18 +7,10 @@ namespace JumpBag.Core.Tests;
 /// <summary>tests/scenarios/scenarios.yaml stays runnable: every scenario plants, cleans up, and expects a real action.</summary>
 public sealed class ScenarioFileTests
 {
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
-
     private static List<YamlMappingNode> Scenarios()
     {
         var yaml = new YamlStream();
-        using var reader = new StreamReader(Path.Combine(RepoRoot(), "tests", "scenarios", "scenarios.yaml"));
+        using var reader = new StreamReader(Path.Combine(Repo.Root, "tests", "scenarios", "scenarios.yaml"));
         yaml.Load(reader);
         return [.. ((YamlSequenceNode)yaml.Documents[0].RootNode).Children.Cast<YamlMappingNode>()];
     }
@@ -49,7 +41,7 @@ public sealed class ScenarioFileTests
     public void ScenarioOutputKeepsProblems()
     {
         // The test project only builds jumpbag.dll and doesn't reference it, so the method is reached by name.
-        var cli = Path.Combine(RepoRoot(), "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
+        var cli = Path.Combine(Repo.Root, "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
         var read = System.Reflection.Assembly.LoadFrom(cli).GetType("ScenarioCommand")!.GetMethod("Findings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
 
         var (findings, _) = ((List<string>, List<string>))read.Invoke(null, ["""{ "problems": ["The print spooler is disabled."], "findings": ["No default printer is set."] }"""])!;
@@ -60,7 +52,7 @@ public sealed class ScenarioFileTests
     [Fact]
     public void ExpectedActionsExist()
     {
-        var actions = ActionCatalog.Load(Path.Combine(RepoRoot(), "packs")).Actions.Select(a => a.Id).ToList();
+        var actions = ActionCatalog.Load(Path.Combine(Repo.Root, "packs")).Actions.Select(a => a.Id).ToList();
 
         foreach (var scenario in Scenarios())
         {

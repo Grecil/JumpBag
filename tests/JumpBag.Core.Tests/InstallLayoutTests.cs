@@ -81,11 +81,7 @@ public sealed class InstallLayoutTests : IDisposable
     [Fact]
     public void TheShippedSkillHasTheMarker()
     {
-        var repo = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(repo, "JumpBag.slnx")))
-            repo = Path.GetDirectoryName(repo)!;
-
-        Assert.True(InstallLayout.IsOurSkill(Path.Combine(repo, "skill", "jumpbag")));
+        Assert.True(InstallLayout.IsOurSkill(Path.Combine(Repo.Root, "skill", "jumpbag")));
     }
 
     // A user name can hold %, & or ^, which cmd would have read as variables or commands.

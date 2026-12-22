@@ -127,10 +127,7 @@ public sealed class CheckupTests
     [Fact]
     public void ThePackListMatchesThePacks()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        var packs = Directory.GetDirectories(Path.Combine(dir!.FullName, "packs")).Select(Path.GetFileName).OfType<string>().Order().ToList();
+        var packs = Directory.GetDirectories(Path.Combine(Repo.Root, "packs")).Select(Path.GetFileName).OfType<string>().Order().ToList();
 
         Assert.Equal(packs, Checkup.Checkup.Packs.Order().ToList());
     }

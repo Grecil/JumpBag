@@ -8,7 +8,7 @@ public sealed partial class ToolDocsTests
     [Fact]
     public void TheToolTableListsEveryTool()
     {
-        var root = RepoRoot();
+        var root = Repo.Root;
         var tools = Directory.EnumerateFiles(Path.Combine(root, "src", "JumpBag.Mcp"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .SelectMany(f => ToolName().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value))
@@ -23,12 +23,4 @@ public sealed partial class ToolDocsTests
 
     [GeneratedRegex(@"McpServerTool\(Name = ""([a-z_]+)""")]
     private static partial Regex ToolName();
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
 }

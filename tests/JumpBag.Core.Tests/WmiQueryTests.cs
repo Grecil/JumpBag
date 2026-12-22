@@ -50,7 +50,7 @@ public sealed partial class WmiQueryTests
 
     private static List<Query> Queries()
     {
-        var source = Path.Combine(RepoRoot(), "src");
+        var source = Path.Combine(Repo.Root, "src");
         var queries = new List<Query>();
         foreach (var file in Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
@@ -99,12 +99,4 @@ public sealed partial class WmiQueryTests
 
     [GeneratedRegex(@"\b([A-Za-z]\w*)\s*(?:=|<|>|!=|LIKE\b|IS\b)", RegexOptions.IgnoreCase)]
     private static partial Regex Compared();
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
 }

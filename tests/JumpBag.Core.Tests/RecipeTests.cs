@@ -369,13 +369,7 @@ public sealed class RecipeTests : IDisposable
         Assert.Contains("superseded", Assert.Single(result.LeftOut).Why);
     }
 
-    private static string RepoPacks()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "packs");
-    }
+    private static string RepoPacks() => Path.Combine(Repo.Root, "packs");
 
     [Fact]
     public void ExportsCommandsCommentedOutUnlessAsked()

@@ -164,13 +164,7 @@ public sealed class SharingTests : IDisposable
         Assert.DoesNotContain(report.Shares, s => s.Name.EndsWith('$'));
     }
 
-    private static string Packs()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "packs");
-    }
+    private static string Packs() => Path.Combine(Repo.Root, "packs");
 
     [Theory]
     [InlineData("sharing.rdp.enable", "GetRdp", null)]

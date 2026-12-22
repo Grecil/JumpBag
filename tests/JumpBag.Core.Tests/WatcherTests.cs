@@ -14,13 +14,7 @@ public sealed class WatcherTests : IDisposable
             Directory.Delete(folder, recursive: true);
     }
 
-    private static string Packs()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return Path.Combine(dir!.FullName, "packs");
-    }
+    private static string Packs() => Path.Combine(Repo.Root, "packs");
 
     private static readonly DateTime Start = new(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc);
 

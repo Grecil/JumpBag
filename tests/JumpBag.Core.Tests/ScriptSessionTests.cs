@@ -47,10 +47,7 @@ public sealed class ScriptSessionTests : IDisposable
     [Fact]
     public void EveryPackScriptRunsInARelease()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(dir!.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        var scripts = Directory.GetFiles(Path.Combine(dir.FullName, "packs"), "*.ps1", SearchOption.AllDirectories)
+        var scripts = Directory.GetFiles(Path.Combine(Repo.Root, "packs"), "*.ps1", SearchOption.AllDirectories)
             .Where(path => path.Contains(@"\actions\", StringComparison.OrdinalIgnoreCase)).ToList();
 
         Assert.NotEmpty(scripts);

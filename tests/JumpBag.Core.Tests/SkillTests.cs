@@ -11,7 +11,7 @@ public partial class SkillTests
     public static TheoryData<string> Skills()
     {
         var data = new TheoryData<string>();
-        foreach (var dir in Directory.GetDirectories(Path.Combine(Root(), "skill")).Order(StringComparer.Ordinal))
+        foreach (var dir in Directory.GetDirectories(Path.Combine(Repo.Root, "skill")).Order(StringComparer.Ordinal))
             data.Add(Path.GetFileName(dir));
         return data;
     }
@@ -20,7 +20,7 @@ public partial class SkillTests
     [MemberData(nameof(Skills))]
     public void SkillHasValidFrontMatter(string skill)
     {
-        var path = Path.Combine(Root(), "skill", skill, "SKILL.md");
+        var path = Path.Combine(Repo.Root, "skill", skill, "SKILL.md");
         Assert.True(File.Exists(path), $"{skill} has no SKILL.md");
 
         var lines = File.ReadAllLines(path);
@@ -42,7 +42,7 @@ public partial class SkillTests
     [MemberData(nameof(Skills))]
     public void SkillLinksPointAtFilesThatExist(string skill)
     {
-        var dir = Path.Combine(Root(), "skill", skill);
+        var dir = Path.Combine(Repo.Root, "skill", skill);
         foreach (var file in Directory.GetFiles(dir, "*.md", SearchOption.AllDirectories))
         {
             foreach (Match link in RelativeLink().Matches(File.ReadAllText(file)))
@@ -56,7 +56,7 @@ public partial class SkillTests
     [Fact]
     public void TheExamplePackToCopyStillPassesValidation()
     {
-        var report = JumpBag.Core.Packs.PackValidator.Validate(Path.Combine(Root(), "docs", "examples", "example"));
+        var report = JumpBag.Core.Packs.PackValidator.Validate(Path.Combine(Repo.Root, "docs", "examples", "example"));
 
         Assert.False(report.HasErrors, string.Join("\n", report.Issues.Select(i => i.Message)));
     }
@@ -64,17 +64,9 @@ public partial class SkillTests
     [Fact]
     public void TheRouterListsEveryPlaybook()
     {
-        var skill = Path.Combine(Root(), "skill", "jumpbag");
+        var skill = Path.Combine(Repo.Root, "skill", "jumpbag");
         var router = File.ReadAllText(Path.Combine(skill, "SKILL.md"));
         foreach (var playbook in Directory.GetFiles(Path.Combine(skill, "playbooks"), "*.md"))
             Assert.Contains($"(playbooks/{Path.GetFileName(playbook)})", router, StringComparison.Ordinal);
-    }
-
-    private static string Root()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JumpBag.slnx")))
-            dir = dir.Parent;
-        return dir!.FullName;
     }
 }
