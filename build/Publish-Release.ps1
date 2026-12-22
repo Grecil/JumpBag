@@ -10,7 +10,9 @@
     jumpbag-<version>-<runtime>.zip. SHA256SUMS.txt lists every zip's SHA-256.
 
     PowerShell's module manifests can't go inside a single file; they ship beside jumpbag.exe in
-    runtimes\win\lib\<tfm>\Modules, which is where the hosted PowerShell looks for them.
+    runtimes\win\lib\<tfm>\Modules, which is where the hosted PowerShell looks for them. PowerShell's four native
+    DLLs ship beside the programs too, not inside them: a single file would unpack them to TEMP, where another
+    account could put its own.
 
     The release workflow runs it in two steps (-Build, then signing, then -Package); locally, one run does both.
 
@@ -74,7 +76,7 @@ foreach ($rid in $Runtime) {
     if ($Build) {
         Write-Host "== $name"
         $singleFileArgs = if ($SharedRuntime) { @() } else {
-            @('-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true')
+            @('-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=true')
         }
         foreach ($project in $projects) {
             & dotnet publish (Join-Path $repo "src\$project") --configuration Release --runtime $rid --self-contained `
