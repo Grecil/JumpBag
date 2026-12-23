@@ -12,6 +12,24 @@ Describe 'backup folder names' {
     }
 }
 
+Describe 'Assert-TrustedBackup' {
+    BeforeAll {
+        # Stands in for JumpBag's own class, which SecurityTests checks: a path is its own answer here.
+        if (-not ('JumpBag.Core.Safety.OtherWriters' -as [type])) {
+            Add-Type -TypeDefinition 'namespace JumpBag.Core.Safety { public static class OtherWriters { public static string Check(string path) { return path; } } }'
+        }
+    }
+
+    It 'names a link that leads nowhere, not another account' {
+        { Assert-TrustedBackup -Path "C:\a is a link that can't be followed: C:\b doesn't exist or can't be reached." } |
+            Should -Throw "*can't be checked, so it isn't used: *Remove the link, or point it to a folder that exists."
+    }
+
+    It 'names another account that can change it' {
+        { Assert-TrustedBackup -Path 'C:\a can be changed by PC\other.' } | Should -Throw "*can be changed by another account, so it isn't used: *"
+    }
+}
+
 Describe 'Test-Rollback' {
     BeforeAll {
         function Get-DeviceDrivers { return , @([pscustomobject] @{ DriverName = 'oem46.inf'; ClassName = 'MEDIA' }) }

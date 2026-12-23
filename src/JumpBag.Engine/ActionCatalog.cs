@@ -64,10 +64,10 @@ public sealed class ActionCatalog
             if (!File.Exists(Path.Combine(packDir, "pack.yaml")))
                 continue;
 
-            // A pack that fails the safety checklist is never loaded, not even partly. Round-trip coverage is
-            // how a pack is tested, not whether it's safe to run: 'jumpbag pack validate' (CI) enforces it.
+            // A pack that fails the safety checklist is never loaded, not even partly. 'jumpbag pack validate' (CI)
+            // also enforces what doesn't keep a pack from loading.
             var report = PackValidator.Validate(packDir);
-            var errors = report.Issues.Count(i => i.Severity == Severity.Error && !i.Code.StartsWith("roundtrip.", StringComparison.Ordinal));
+            var errors = report.Issues.Count(PackValidator.KeepsFromLoading);
             if (errors > 0)
             {
                 problems.Add($"Pack '{report.PackName ?? Path.GetFileName(packDir)}' was skipped: it fails validation ({errors} errors). Run 'jumpbag pack validate'.");

@@ -48,7 +48,7 @@ internal static class RegistryWriter
 
         var kind = Enum.Parse<RegistryValueKind>(state["kind"]!.ToString());
         // A value of another Win32 type is written with its own type, or not at all: nothing changes before this throw.
-        if (kind == RegistryValueKind.Unknown && state["rawType"] is null)
+        if (LacksType(state))
             throw new EngineException($"{path}\\{rawName} was saved without its registry type, so it can't be put back.");
 
         using var target = root.CreateSubKey(subkey, writable: true);
@@ -78,6 +78,10 @@ internal static class RegistryWriter
 
         target.SetValue(name, data, kind);
     }
+
+    /// <summary>A saved value of a type .NET has no name for, from a version that didn't save which type it was.</summary>
+    internal static bool LacksType(JsonNode state) =>
+        state["valueExists"]?.GetValue<bool>() == true && state["kind"]?.ToString() == nameof(RegistryValueKind.Unknown) && state["rawType"] is null;
 
     private static byte[] ReadBytes(JsonNode? node) =>
         (node?.AsArray() ?? throw new EngineException("Saved state has no bytes."))
@@ -170,6 +174,9 @@ internal static class RegistryWriter
                 : $"{type} values must be decimal numbers that fit in {(type == "DWord" ? 32 : 64)} bits with a sign (got '{value}').");
         }
 
+        if (PackValidator.HasLeadingZero(type, value))
+            throw new EngineException($"Write {type} numbers without leading zeros, such as 7 and not 007 (got '{value}').");
+
         return type switch
         {
             "String" => (RegistryValueKind.String, value),
@@ -186,5 +193,5 @@ internal static class RegistryWriter
         ? value.GetValue<string>()
         : node?.ToJsonString() ?? throw new EngineException("Saved state has no value.");
 
-    private static string ValueName(string name) => name.Equals("(default)", StringComparison.OrdinalIgnoreCase) ? "" : name;
+    internal static string ValueName(string name) => name.Equals("(default)", StringComparison.OrdinalIgnoreCase) ? "" : name;
 }

@@ -14,7 +14,7 @@ elevation: required
 reboot: none
 applies: immediately
 touches: [registry]
-commands: [Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty]
+commands: [Get-ItemProperty, Set-ItemProperty]
 
 params:
   level:

@@ -200,12 +200,12 @@ public sealed partial class ExecRunner(Journal journal)
             return []; // the name is computed at run time
         var name = Path.GetFileNameWithoutExtension(program).ToLowerInvariant();
         var arguments = command.CommandElements.Skip(1).SelectMany(Texts).ToList();
-        return name switch
+        return ScriptHazards.CanonicalName(name).ToLowerInvariant() switch
         {
             "sc" or "reg" or "regedit" or "takeown" or "icacls" => Command(name, arguments, directory),
             "cmd" => CmdScript(arguments) is { } line ? Chained(line, directory) : [],
             "set-service" => SetService(arguments),
-            "remove-item" or "rm" or "ri" or "del" or "erase" or "rd" or "rmdir" => Deletions(DeletedPaths(command, arguments), directory),
+            "remove-item" => Deletions(DeletedPaths(command, arguments), directory),
             _ => [],
         };
     }

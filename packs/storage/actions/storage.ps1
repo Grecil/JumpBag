@@ -4,6 +4,7 @@
 # files a program held.
 $script:ClearCutoffUtc = $null
 $script:HeldFiles = @{}
+$script:DeniedFolders = @()
 
 function Assert-UserTempFolder {
     param([string] $Path)
@@ -17,10 +18,12 @@ function Assert-UserTempFolder {
 }
 
 # Files not changed since the cutoff. Both creation and write times count, in UTC, so unpacked files that keep old dates stay.
+# Folders that Windows denies access to are left out here, and Assert-NothingLeft reports them from $script:DeniedFolders.
 function Get-OldFiles {
     param([string] $Folder, [datetime] $CutoffUtc)
-    return Get-ChildItem -LiteralPath $Folder -Recurse -Force -File -ErrorAction SilentlyContinue |
+    Get-ChildItem -LiteralPath $Folder -Recurse -Force -File -ErrorAction SilentlyContinue -ErrorVariable errors |
         Where-Object { $_.CreationTimeUtc -lt $CutoffUtc -and $_.LastWriteTimeUtc -lt $CutoffUtc }
+    $script:DeniedFolders = @($errors | Where-Object { $_.Exception -is [UnauthorizedAccessException] } | ForEach-Object { $_.TargetObject })
 }
 
 # Deletes a folder's files (only those older than the cutoff, when one is given), then the folders left empty.
@@ -72,12 +75,17 @@ function Get-LeftReason {
 function Assert-NothingLeft {
     param([string[]] $Folders, [datetime] $CutoffUtc = [datetime]::MaxValue)
     $left = @{}
+    $denied = @()
     foreach ($folder in $Folders) {
         foreach ($file in @(Get-OldFiles -Folder $folder -CutoffUtc $CutoffUtc)) {
             if ($script:HeldFiles[$file.FullName]) { continue }
             $reason = Get-LeftReason -File $file
             if ($reason) { $left[$reason] += @($file.FullName) }
         }
+        $denied += $script:DeniedFolders
+    }
+    if ($denied.Count -gt 0) {
+        throw "$($denied.Count) folder(s) weren't checked, because Windows denies access to them, such as $($denied[0])."
     }
     if ($left.Count -gt 0) {
         throw (@($left.Keys | ForEach-Object { "$(@($left[$_]).Count) file(s) weren't deleted $_, such as $(@($left[$_])[0])." }) -join ' ')

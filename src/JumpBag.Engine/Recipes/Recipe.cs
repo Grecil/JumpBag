@@ -30,6 +30,7 @@ public sealed class Recipe
 
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
         .WithNamingConvention(UnderscoredNamingConvention.Instance)
+        .WithDuplicateKeyChecking()
         .Build();
 
     /// <summary>Reads and checks a recipe.yaml. Throws <see cref="RecipeException"/> with what's wrong and where.</summary>

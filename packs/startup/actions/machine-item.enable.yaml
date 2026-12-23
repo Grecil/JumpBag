@@ -8,7 +8,7 @@ tier: auto-undo
 elevation: required
 reboot: none
 touches: [registry]
-commands: [Test-Path, Join-Path, Get-ItemProperty, New-Item, Set-ItemProperty, Remove-ItemProperty, Out-Null]
+commands: [Test-Path, Join-Path, Get-ItemProperty, New-Item, Set-ItemProperty, Out-Null]
 params:
   name:
     type: string

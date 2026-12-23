@@ -269,6 +269,23 @@ public class PackValidatorTests
         Assert.Equal(error is null ? [] : new[] { error }, ErrorCodes(pack));
     }
 
+    // Earlier versions loaded a pack with one of these mistakes, so only 'jumpbag pack validate' reports it.
+    [Theory]
+    [InlineData("name: Flag", "name: Flag\n    name: Flag", "yaml.duplicate-key")]
+    [InlineData("value: '1'", "value: $other", "action.unknown-parameter")]
+    [InlineData("name: Flag", "name: 'a${other}'", "action.unknown-parameter")]
+    [InlineData("value: '1'", "value: '007'", "action.leading-zero")]
+    public void AMistakeEarlierVersionsDidntReportStillLoads(string from, string to, string code)
+    {
+        Assert.Contains(from, TweakYaml);
+        using var pack = WithTweak(TweakYaml.Replace(from, to));
+
+        Assert.Equal([code], ErrorCodes(pack));
+        var catalog = JumpBag.Engine.ActionCatalog.Load(Path.GetDirectoryName(pack.Dir)!);
+        Assert.Empty(catalog.Problems);
+        Assert.NotNull(catalog.Find("demo.flag.set"));
+    }
+
     [Fact]
     public void BootMenuAction_NeedsNoTrial() =>
         Assert.DoesNotContain("action.boot-trial", ErrorCodes(WithAction(TempPack.ActionYaml.Replace("touches: [registry]", "touches: [boot-menu]"))));

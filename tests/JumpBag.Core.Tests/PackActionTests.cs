@@ -258,14 +258,17 @@ public sealed class PackActionTests : IDisposable
     [InlineData("DWord", "+5", "decimal")]
     [InlineData("DWord", " 1", "decimal")]
     [InlineData("DWord", "", "decimal")]
-    [InlineData("DWord", "4294967295", "")] // more than a signed 32-bit number
+    [InlineData("DWord", "4294967295", "32 bits")] // more than a signed 32-bit number
     [InlineData("QWord", "0x10", "decimal")]
     [InlineData("QWord", "1.5", "decimal")]
     [InlineData("Binary", "3, 0", "3,0,0,0")]
     [InlineData("Binary", "+3", "3,0,0,0")]
     [InlineData("Binary", "3,", "3,0,0,0")]
     [InlineData("Binary", "", "3,0,0,0")]
-    [InlineData("Binary", "256", "")]
+    [InlineData("Binary", "256", "0 to 255")]
+    [InlineData("DWord", "007", "without leading zeros")]
+    [InlineData("QWord", "-0", "without leading zeros")]
+    [InlineData("Binary", "003,0", "without leading zeros")]
     public void AUserValueSetRefusesOtherNumberForms(string type, string value, string says)
     {
         var run = engine.Run("registry.user-value.set",
@@ -378,20 +381,24 @@ public sealed class PackActionTests : IDisposable
         Assert.Empty(kept!.GetSubKeyNames()); // Outer and Outer\Inner are both gone
     }
 
-    [Fact]
-    public void UndoOfARegistryEditPutsBackOnlyTheValueItsCaptureNames()
+    [Theory]
+    [InlineData("path")] // another key
+    [InlineData("split")] // the same text when the path and the name are joined with a backslash
+    public void UndoOfARegistryEditPutsBackOnlyTheValueItsCaptureNames(string edited)
     {
+        var name = edited == "split" ? @"Other\Flag" : "Flag";
         using (var key = Registry.CurrentUser.CreateSubKey(KeySubpath))
-            key.SetValue("Flag", "old"); // so the saved state is a value that a restore would write
+            key.SetValue(name, "old"); // so the saved state is a value that a restore would write
 
         var run = engine.Run("registry.user-value.set",
-            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Flag", ["type"] = "String", ["value"] = "x" }, Approved);
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = name, ["type"] = "String", ["value"] = "x" }, Approved);
         Assert.Equal(Outcomes.Committed, run.Outcome);
 
         // Someone edits the saved state to point at another key. The saved parameters still pass the guards.
         var journal = new Journal(Path.Combine(scratch, "journal"));
         var entry = journal.Load(run.Id)!;
         entry.Captured[0].Args!["path"] = $@"{KeyPath}\Other";
+        entry.Captured[0].Args!["name"] = "Flag";
         journal.Save(entry);
 
         var undo = engine.Undo(run.Id, Approved);
@@ -400,6 +407,26 @@ public sealed class PackActionTests : IDisposable
         Assert.Contains(undo.Steps, s => s.Detail.Contains("doesn't capture", StringComparison.Ordinal));
         using var other = Registry.CurrentUser.OpenSubKey($@"{KeySubpath}\Other");
         Assert.Null(other);
+    }
+
+    [Theory]
+    [InlineData(0u)] // REG_NONE
+    [InlineData(0x20000001u)] // a type .NET has no name for
+    public void UndoPutsBackAValueOfAnUnusualType(uint type)
+    {
+        byte[] bytes = [1, 2, 3];
+        using var key = Registry.CurrentUser.CreateSubKey(KeySubpath);
+        RegistryWriter.SetRawValue(key, "Flag", type, bytes);
+
+        var run = engine.Run("registry.user-value.set",
+            new Dictionary<string, string> { ["path"] = KeyPath, ["name"] = "Flag", ["type"] = "String", ["value"] = "x" }, Approved);
+        Assert.True(run.Outcome == Outcomes.Committed, run.Error);
+        Assert.Equal("x", key.GetValue("Flag"));
+
+        Assert.Equal(Outcomes.Undone, engine.Undo(run.Id, Approved).Outcome);
+        var (backType, back) = RegistryWriter.QueryRaw(key, "Flag")!.Value;
+        Assert.Equal(type, backType);
+        Assert.Equal(bytes, back);
     }
 
     [Fact]

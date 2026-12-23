@@ -142,6 +142,8 @@ public sealed class RecipeTests : IDisposable
     [InlineData("format: 1\nsteps:\n  - ps: x\n    check: [y]\n    check_ps: z\n", "not both")]
     [InlineData("format: 2\nsteps: []\n", "format 2")]
     [InlineData("format: 1\nstepz: []\n", "line")]
+    [InlineData("format: 1\nsteps:\n  - ps: x\n    ps: y\n", "recipe.yaml, line 4: Encountered duplicate key ps")]
+    [InlineData("format: 1\nsteps:\n  - action: a.b.c\n    params: { name: x, name: y }\n", "uplicate key")]
     public void RefusesBadRecipes(string yaml, string expected)
     {
         var error = Assert.Throws<RecipeException>(() => Recipe.Parse(yaml, "recipe.yaml"));
@@ -265,6 +267,18 @@ public sealed class RecipeTests : IDisposable
 
         Assert.Equal("test.flag.set", Assert.Single(result.Recipe.Steps).Action);
         Assert.Equal("rollback", Assert.Single(result.LeftOut).Entry.Id);
+    }
+
+    [Fact]
+    public void ExportLeavesOutACommandWhoseArgumentsTheJournalLacks()
+    {
+        var (catalog, _, _, _) = Setup();
+        var entry = Entry("old", 1, ExecRunner.ActionId, new() { ["command"] = "cmd /c echo x" }, irreversible: true);
+
+        var result = RecipeExport.Export([entry], catalog, new ExportOptions("t"));
+
+        Assert.Empty(result.Recipe.Steps);
+        Assert.Contains("doesn't say what it ran", Assert.Single(result.LeftOut).Why, StringComparison.Ordinal);
     }
 
     [Fact]

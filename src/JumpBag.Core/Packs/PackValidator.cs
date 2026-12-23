@@ -32,6 +32,18 @@ public static partial class PackValidator
     [GeneratedRegex(@"^(?<file>[A-Za-z0-9_.-]+\.ps1)#(?<function>[A-Za-z][A-Za-z0-9-]*)$")]
     private static partial Regex ScriptRefRegex();
 
+    internal const string DuplicateKeyCode = "yaml.duplicate-key";
+    private const string UnknownParameterCode = "action.unknown-parameter";
+    private const string LeadingZeroCode = "action.leading-zero";
+
+    /// <summary>
+    /// Whether this error keeps a pack from loading. Round-trip coverage is how a pack is tested, not whether it's
+    /// safe to run. The other three are mistakes that earlier versions didn't report, in packs that worked with them.
+    /// </summary>
+    public static bool KeepsFromLoading(ValidationIssue issue) =>
+        issue.Severity == Severity.Error && !issue.Code.StartsWith("roundtrip.", StringComparison.Ordinal)
+        && issue.Code is not (DuplicateKeyCode or UnknownParameterCode or LeadingZeroCode);
+
     public static ValidationReport Validate(string packDirectory)
     {
         var dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packDirectory));
@@ -351,7 +363,11 @@ public static partial class PackValidator
             // A parameter's value is known only when the action is planned.
             static bool HasParameter(string? text) => text is not null && (text.StartsWith('$') || text.Contains("${", StringComparison.Ordinal));
             foreach (var text in new[] { write.Path, write.Name, write.Type, write.Value })
+            {
                 ValidateParameterReferences(text ?? "", where, file, issues, action.Params.Keys);
+                foreach (var name in ParameterNames(text ?? "").Where(name => !action.Params.ContainsKey(name)))
+                    issues.Add(Error(UnknownParameterCode, file, $"{where}: '{text}' names '{name}', which isn't a parameter of this action."));
+            }
 
             if (RegistryPaths.Normalize(write.Path ?? "") is not { } path)
             {
@@ -370,8 +386,23 @@ public static partial class PackValidator
                 issues.Add(Error("action.set-registry", file, $"{where}: type must be one of: {Join(Vocabulary.RegistryTypes)}."));
             else if (!HasParameter(write.Value) && !RegistryValueMatchesType(write.Type!, write.Value ?? ""))
                 issues.Add(Error("action.set-registry", file, $"{where}: '{write.Value}' is not a valid {write.Type} value."));
+            else if (!HasParameter(write.Value) && HasLeadingZero(write.Type!, write.Value ?? ""))
+                issues.Add(Error(LeadingZeroCode, file, $"{where}: write '{write.Value}' without leading zeros."));
         }
     }
+
+    /// <summary>The parameters a set_registry text names, read as the engine reads them when it fills them in.</summary>
+    private static IEnumerable<string> ParameterNames(string text) =>
+        text.Length > 1 && text[0] == '$' && text[1] != '{' ? [text[1..]] : BracedParameter().Matches(text).Select(m => m.Groups[1].Value);
+
+    /// <summary>A number written as 007 or -0. It reads back as 7 or 0, so the check after the write would fail.</summary>
+    internal static bool HasLeadingZero(string type, string value) => type is "DWord" or "QWord" or "Binary" && LeadingZero().IsMatch(value);
+
+    [GeneratedRegex(@"(^|,)(-?0[0-9]|-0)")]
+    private static partial Regex LeadingZero();
+
+    [GeneratedRegex(@"\$\{([a-z][a-z0-9_]*)\}")]
+    private static partial Regex BracedParameter();
 
     /// <summary>Whether a value has the form its type is written in. A plus sign isn't one: the value reads back without it.</summary>
     internal static bool RegistryValueMatchesType(string type, string value) => type switch

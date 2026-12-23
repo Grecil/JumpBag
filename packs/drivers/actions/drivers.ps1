@@ -27,6 +27,9 @@ function Assert-TrustedBackup {
     param([string] $Path)
     $why = [JumpBag.Core.Safety.OtherWriters]::Check($Path)
     if ($why) {
+        if ($why -match "is a link that can't be followed") {
+            throw "The driver backup '$Path' can't be checked, so it isn't used: $why Remove the link, or point it to a folder that exists."
+        }
         throw "The driver backup '$Path' can be changed by another account, so it isn't used: $why"
     }
 }
