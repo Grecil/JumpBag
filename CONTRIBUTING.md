@@ -25,7 +25,7 @@ These are out of scope too:
 ## Development setup
 
 - Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
-- For pack tests, install PowerShell 7 and Pester 5: `Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser`
+- For pack tests, install PowerShell 7 and Pester 5.5 or later: `Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser`
 - Use a Windows VM for pack tests that change the system.
 - Windows blocks script files by default. Run the repository's scripts (`skill/install.ps1`, `build/*.ps1`, `tests/sandbox/*.ps1`) as `powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...`. That allows one run and leaves the policy alone.
 

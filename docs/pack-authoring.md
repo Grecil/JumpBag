@@ -17,7 +17,7 @@ packs/<name>/
   rules/                    watcher rules (see watcher.md)
   tests/
     roundtrip.yaml          parameters for running actions for real on a disposable machine
-    <script>.Tests.ps1      Pester 5 tests
+    <script>.Tests.ps1      Pester tests
 ```
 
 ## pack.yaml
@@ -278,7 +278,7 @@ A release build accepts only Windows Sandbox. So `Invoke-RoundTrips.ps1 -Release
 
 ### Pester
 
-A pack with scripts also has Pester 5 tests in `tests/`. They cover helper functions, such as parsing and validation, that are hard to reach through a whole action.
+A pack with scripts also has Pester tests in `tests/`. They cover helper functions, such as parsing and validation, that are hard to reach through a whole action.
 
 ## Check your pack
 

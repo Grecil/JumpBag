@@ -1,4 +1,4 @@
-# Pester 5 tests for example.demo-flag.set: apply, verify and rollback.
+# Pester tests for example.demo-flag.set: apply, verify and rollback.
 # Run with: Invoke-Pester -Path packs/example
 
 BeforeAll {

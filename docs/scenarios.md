@@ -31,6 +31,8 @@ A unit test checks the file itself. Every scenario needs a plant, a cleanup and 
 
 With `--checkup` (`Invoke-RoundTrips.ps1 -Scenarios -Checkup`), each fault is checked against `jumpbag checkup` instead of the area's own tool. A first checkup runs on the clean PC. The expected finding is then ranked among the findings that the clean PC didn't have.
 
+`dead-dns-servers` fails here in Windows Sandbox. There, Windows asks the DNS servers for the Sandbox's own name before it answers each WMI query, and waits 8 seconds for each one. The checkup then runs out of time. A normal PC knows its own name.
+
 ## Adding a scenario
 
 Pick a fault that people really have, and that you can plant and remove without a restart. Write down what a good answer must contain, not what the tool says today. If the scenario fails, you found something to fix.
