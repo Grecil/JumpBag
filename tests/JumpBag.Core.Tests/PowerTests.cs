@@ -62,6 +62,15 @@ public sealed class PowerTests
     }
 
     [Fact]
+    public void TheWakeAlarmIsATimerAndNotAKeyPress()
+    {
+        var wake = new Wake(DateTime.UtcNow.AddHours(-9), DateTime.UtcNow.AddHours(-8), "sleep", "ACPI Wake Alarm", null);
+        var finding = Assert.Single(PowerCollector.Findings(new PowerReport { RecentWakes = [wake, wake, wake] }));
+        Assert.Contains("own timer", finding, StringComparison.Ordinal);
+        Assert.DoesNotContain("mouse", finding, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ExplainsWakesBlockersAndCaps()
     {
         var wake = new Wake(DateTime.UtcNow.AddHours(-9), DateTime.UtcNow.AddHours(-8), "sleep", "Intel(R) Ethernet Connection", null);

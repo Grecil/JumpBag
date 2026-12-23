@@ -13,6 +13,8 @@
 - **A curly apostrophe in a path could end a PowerShell command early.** PowerShell reads it like a straight one. So a recipe in a folder such as `It’s mine` failed, and a crafted name could run a command. Rollback of a Store app had the same problem.
 - **`get_disk_usage` shows the space that files take on the disk.** It used to add up their lengths, so compressed and sparse files looked bigger than they are. It also names the action that empties the Recycle Bin.
 - **An action with missing parameters says what each one takes**, and lists them all at once.
+- **`jumpbag <command> --help` shows the help for that command.** Most commands used to call it an unknown option.
+- `get_power_status` explains the ACPI Wake Alarm as what it is: a timer that Windows or an app set. It used to say that someone pressed a key or moved the mouse.
 - `get_boot_performance` says when Windows didn't time the last start.
 - `get_system_overview` shows the name of the PC's product line, where the model is only a code.
 - `get_activity` no longer says that all reading and writing is on the disk. Network traffic and files in memory count too.

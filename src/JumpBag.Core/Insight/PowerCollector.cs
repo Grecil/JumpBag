@@ -336,6 +336,13 @@ public static class PowerCollector
 
         foreach (var group in r.RecentWakes.Where(w => w.Source is not null).GroupBy(w => w.Source!).Where(g => g.Count() >= 3).OrderByDescending(g => g.Count()))
         {
+            // The PC's own clock, as Windows names it in every language: not a key press.
+            if (group.Key.Contains("ACPI Wake Alarm", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add($"The PC's own timer (ACPI Wake Alarm) woke it {group.Count()} times in the last two weeks: Windows or an app asked to be woken at a set time, often for updates or maintenance. tasksThatCanWake lists the scheduled tasks that may do it, and powercfg /waketimers (administrator rights) the timers set now. Allow wake timers in the power plan (Sleep) turns them off.");
+                continue;
+            }
+
             findings.Add($"{group.Key} woke the PC {group.Count()} times in the last two weeks. That's normal when someone pressed a key or moved the mouse. If the PC wakes when no one touched it: a USB or Bluetooth controller means a mouse or keyboard nudged it, a network adapter means wake-on-LAN, and turning off \"Allow this device to wake the computer\" for that device (Device Manager, Power Management) stops it. devicesThatCanWake lists the ones allowed.");
         }
 

@@ -16,6 +16,10 @@ internal static class Cli
         if (args is not ["setup", ..] && JumpBag.Core.Setup.InstallLayout.UpgradeNote(Version) is { } note)
             stderr.WriteLine(note);
 
+        // Before anything runs. What follows exec's -- is another program's.
+        if (args is [var command, .., "--help" or "-h"] && (command != "exec" || args.Length == 2))
+            return HelpFor(command, stdout);
+
         // With a session open, commands that need administrator rights to see or change everything go through it:
         // the same command, run by the broker with its rights, in this folder.
         if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
@@ -27,6 +31,9 @@ internal static class Cli
             case []:
                 PrintHelp(stderr);
                 return 2;
+
+            case ["help", var topic]:
+                return HelpFor(topic, stdout);
 
             case ["help" or "--help" or "-h", ..]:
                 PrintHelp(stdout);
@@ -556,6 +563,19 @@ internal static class Cli
     {
         var relative = Path.GetRelativePath(Environment.CurrentDirectory, path);
         return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? path : relative;
+    }
+
+    /// <summary>One command's part of the help, or all of it for a command it doesn't have.</summary>
+    private static int HelpFor(string command, TextWriter stdout)
+    {
+        var all = new StringWriter();
+        PrintHelp(all);
+        var mine = false;
+        var lines = all.ToString().Split(Environment.NewLine)
+            .Where(line => line.StartsWith("  jumpbag ", StringComparison.Ordinal) ? mine = line[10..].Split(' ')[0] == command : mine = mine && line.StartsWith("   ", StringComparison.Ordinal))
+            .ToList();
+        stdout.WriteLine(lines.Count > 0 ? string.Join(Environment.NewLine, lines) : all.ToString().TrimEnd());
+        return 0;
     }
 
     private static void PrintHelp(TextWriter writer)

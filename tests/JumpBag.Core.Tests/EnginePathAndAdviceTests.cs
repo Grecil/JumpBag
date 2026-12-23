@@ -119,6 +119,16 @@ public sealed class EnginePathAndAdviceTests : IDisposable
         Assert.Contains("rel-1", result.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>The first thing anyone tries. It must never run the command.</summary>
+    [Fact]
+    public void HelpForACommandShowsItsPart()
+    {
+        var result = ProcessRunner.Run("dotnet", [JournalDurabilityTests.FindCliDll(), "undo", "--since", "x", "--help"], TimeSpan.FromSeconds(30), workingDirectory: root)!;
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("jumpbag undo --since <entry>", result.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("jumpbag checkup", result.Output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SuggestedCommandsKeepTheFoldersTheCommandWasGiven()
     {
