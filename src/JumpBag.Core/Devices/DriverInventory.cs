@@ -39,7 +39,7 @@ public static class DriverInventory
     private static string? PnpUtilXml(List<string> notes)
     {
         // Listing every connected device's drivers takes a few seconds; a minute means pnputil is stuck.
-        var result = ProcessRunner.RunSystem("pnputil.exe", ["/enum-devices", "/drivers", "/format", "xml", "/connected"], TimeSpan.FromMinutes(1), notes, System.Text.Encoding.UTF8);
+        var result = ProcessRunner.RunSystem("pnputil.exe", ["/enum-devices", "/drivers", "/format", "xml", "/connected"], TimeSpan.FromMinutes(1), notes);
         return result is { Succeeded: true } && result.Output.TrimStart().StartsWith("<?xml", StringComparison.Ordinal) ? result.Output : null;
     }
 

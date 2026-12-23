@@ -114,7 +114,7 @@ public static class AccountsCollector
 
         // Import both modules explicitly by path so a fresh profile doesn't trigger full-PSModulePath command discovery;
         // use plain hashtables so Constrained Language Mode works, and emit errors on a single unwrapped stderr line.
-        const string Script = "$ErrorActionPreference = 'Stop'; try { " +
+        const string Script = "$ErrorActionPreference = 'Stop'; " + ProcessRunner.PowerShellUtf8 + "try { " +
             "Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.Utility\", \"$PSHOME\\Modules\\Microsoft.PowerShell.LocalAccounts\" -ErrorAction Stop; " +
             "@(Get-LocalUser | ForEach-Object { @{ Name = $_.Name; Sid = \"$($_.SID)\"; Enabled = $_.Enabled; Source = \"$($_.PrincipalSource)\"; " +
             "PasswordRequired = $_.PasswordRequired; LastLogon = if ($_.LastLogon) { $_.LastLogon.ToString('o') } else { $null } } }) | ConvertTo-Json -Compress " +

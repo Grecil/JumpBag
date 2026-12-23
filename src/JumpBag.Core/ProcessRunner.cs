@@ -64,7 +64,6 @@ public static class ProcessRunner
         IEnumerable<string> arguments,
         TimeSpan timeout,
         List<string>? notes = null,
-        Encoding? outputEncoding = null,
         IReadOnlyDictionary<string, string>? environment = null,
         string? workingDirectory = null)
     {
@@ -77,8 +76,6 @@ public static class ProcessRunner
             RedirectStandardError = true,
             RedirectStandardInput = true, // closed below, so a program that prompts gets end-of-input, not a hang
         };
-        if (outputEncoding is not null)
-            start.StandardOutputEncoding = outputEncoding;
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         StripAddedCurrentDirectoryFlag(start);
@@ -131,9 +128,31 @@ public static class ProcessRunner
         }
     }
 
+    /// <summary>
+    /// Starts a Windows PowerShell script whose output keeps every letter: in the OEM code page, a name such as Łukasz
+    /// loses some. Constrained Language Mode doesn't allow it, and the script then runs without it.
+    /// </summary>
+    public const string PowerShellUtf8 = "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }; ";
+
     /// <summary>A program in System32, such as netsh.exe.</summary>
-    public static ProcessResult? RunSystem(string program, IEnumerable<string> arguments, TimeSpan timeout, List<string>? notes = null, Encoding? outputEncoding = null) =>
-        Run(Path.Combine(Environment.SystemDirectory, program), arguments, timeout, notes, outputEncoding);
+    public static ProcessResult? RunSystem(string program, IEnumerable<string> arguments, TimeSpan timeout, List<string>? notes = null) =>
+        Run(Path.Combine(Environment.SystemDirectory, program), arguments, timeout, notes);
+
+    /// <summary>
+    /// The text a program wrote. Newer programs write UTF-8, and Windows' own tools the PC's old OEM code page. .NET
+    /// decodes with the code page of this process's console, which is another one when an agent starts JumpBag.
+    /// </summary>
+    public static string Decode(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith(Encoding.UTF8.Preamble))
+            bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        return System.Text.Unicode.Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : Oem.GetString(bytes);
+    }
+
+    private static readonly Encoding Oem = CodePagesEncodingProvider.Instance.GetEncoding((int)GetOEMCP()) ?? Encoding.UTF8;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetOEMCP();
 
     /// <summary>
     /// For a process read with BeginOutputReadLine and BeginErrorReadLine: waits for it to exit and its output to
@@ -180,17 +199,17 @@ public static class ProcessRunner
     /// </summary>
     private sealed class PipeReader
     {
-        private readonly StreamReader reader;
+        private readonly Stream reader;
         private readonly SafeFileHandle? handle;
         private readonly StrongBox<int>? scope;
         private readonly Thread thread;
-        private readonly StringBuilder sb = new();
+        private readonly MemoryStream bytes = new();
         private readonly object gate = new();
         private volatile bool stop;
 
         public PipeReader(StreamReader reader)
         {
-            this.reader = reader;
+            this.reader = reader.BaseStream;
             handle = (reader.BaseStream as FileStream)?.SafeFileHandle;
             scope = scopedLiveReaders.Value;
             thread = new Thread(ReadAll) { IsBackground = true };
@@ -236,12 +255,12 @@ public static class ProcessRunner
         private string Snapshot()
         {
             lock (gate)
-                return sb.ToString();
+                return Decode(bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
         }
 
         private void ReadAll()
         {
-            var buffer = new char[4096];
+            var buffer = new byte[4096];
             try
             {
                 while (!stop)
@@ -250,7 +269,7 @@ public static class ProcessRunner
                     if (read == 0)
                         break;
                     lock (gate)
-                        sb.Append(buffer, 0, read);
+                        bytes.Write(buffer, 0, read);
                 }
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)

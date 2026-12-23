@@ -359,8 +359,8 @@ public static partial class RepairCollector
             if (!Directory.Exists(folder))
                 return null;
             long total = 0;
-            foreach (var file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
-                total += new FileInfo(file).Length;
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })) // a big update leaves 300,000 files here
+                total += file.Length;
             return Math.Round(total / 1e9, 2);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

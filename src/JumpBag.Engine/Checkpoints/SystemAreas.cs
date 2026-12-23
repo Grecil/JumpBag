@@ -32,7 +32,7 @@ internal static class AreaFile
         ProcessRunner.Run(
             Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(
-                $"$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try {{ {script} }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}"))],
+                $"{ProcessRunner.PowerShellUtf8}$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try {{ {script} }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}"))],
             TimeSpan.FromMinutes(5));
 
     /// <summary>A PowerShell string. PowerShell ends one at a curly quote too, so a path such as C:\It’s has to double those as well.</summary>
@@ -513,7 +513,7 @@ internal sealed class DefenderArea : ICheckpointArea
         if (AreaFile.Read<List<DefenderExclusion>>(folder, FileName) is { } old && Read(notes) is { } now)
             changes.AddRange(Compare(old, now));
 
-        // Checkpoints from before 0.1.0-beta.5 have no settings.
+        // Checkpoints from before 0.1.0 have no settings.
         if (AreaFile.Read<DefenderSettings>(folder, SettingsFile) is { } then && ReadSettings(notes) is { } current)
             changes.AddRange(Compare(then, current));
         return changes;

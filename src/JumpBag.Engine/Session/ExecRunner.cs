@@ -535,6 +535,8 @@ public sealed partial class ExecRunner(Journal journal)
             }
         }
 
+        static string? Text(string? line) => line is null ? null : ProcessRunner.Decode(Encoding.Latin1.GetBytes(line));
+
         int code;
         try
         {
@@ -547,14 +549,16 @@ public sealed partial class ExecRunner(Journal journal)
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     RedirectStandardInput = true,
+                    StandardOutputEncoding = Encoding.Latin1, // the bytes as they are, for Decode
+                    StandardErrorEncoding = Encoding.Latin1,
                     WorkingDirectory = request.Directory ?? Environment.CurrentDirectory,
                 },
             };
             ProcessRunner.StripAddedCurrentDirectoryFlag(process.StartInfo);
             foreach (var argument in request.Arguments)
                 process.StartInfo.ArgumentList.Add(argument);
-            process.OutputDataReceived += (_, e) => Emit("out", e.Data);
-            process.ErrorDataReceived += (_, e) => Emit("err", e.Data);
+            process.OutputDataReceived += (_, e) => Emit("out", Text(e.Data));
+            process.ErrorDataReceived += (_, e) => Emit("err", Text(e.Data));
             process.Start();
             process.StandardInput.Close(); // a command that asks for input gets end-of-input, not a hang
             process.BeginOutputReadLine();

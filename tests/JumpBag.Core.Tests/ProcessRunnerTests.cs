@@ -22,6 +22,19 @@ public sealed class ProcessRunnerTests
         Assert.Contains("hello", result.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>cmd writes the OEM code page, whatever the code page of the console the tests run in.</summary>
+    [Fact]
+    public void ReadsNamesWithAccentsFromOldAndNewPrograms()
+    {
+        var old = ProcessRunner.Run(Cmd, ["/c", "echo Zoë"], TimeSpan.FromSeconds(10))!;
+        var script = ProcessRunner.Run(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            ["-NoProfile", "-NonInteractive", "-Command", ProcessRunner.PowerShellUtf8 + "'Łukasz 山田'"], TimeSpan.FromSeconds(30))!;
+
+        Assert.Equal("Zoë", old.Output.Trim());
+        Assert.Equal("Łukasz 山田", script.Output.Trim());
+        Assert.Equal("Zoë", ProcessRunner.Decode([0xEF, 0xBB, 0xBF, .. "Zoë"u8]));
+    }
+
     [Fact]
     public void StopsAProgramThatRunsPastTheTimeout()
     {
