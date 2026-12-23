@@ -44,9 +44,10 @@ public static class BootCollector
 
         var boots = new List<BootRecord>();
         var slow = new List<(string Kind, string Name, double Delay)>();
+        var problems = notes.Count;
         ReadDiagnostics(boots, slow, notes);
 
-        if (Untimed(lastBoot, boots.Count > 0 ? boots[0].Time : null) is { } untimed)
+        if (notes.Count == problems && Untimed(lastBoot, boots.Count > 0 ? boots[0].Time : null, DateTime.Now) is { } untimed)
             notes.Add(untimed);
 
         var thirtyDays = "TimeCreated[timediff(@SystemTime) <= 2592000000]";
@@ -81,9 +82,15 @@ public static class BootCollector
     }
 
     /// <summary>Windows doesn't time every start, so the newest timed one can be weeks old and say nothing about the last.</summary>
-    internal static string? Untimed(DateTime? lastBoot, DateTime? newestTimed) => lastBoot > newestTimed
-        ? $"Windows didn't time the last start ({lastBoot:yyyy-MM-dd HH:mm}): the newest one that it timed is from {newestTimed:yyyy-MM-dd HH:mm}. The times here are from that start and earlier ones."
-        : null;
+    internal static string? Untimed(DateTime? lastBoot, DateTime? newestTimed, DateTime now)
+    {
+        if (newestTimed is null)
+            return "Windows timed no start in the last 90 days, so there are no times to show.";
+        if (lastBoot is not { } last || last <= newestTimed)
+            return null;
+        var missing = now - last < TimeSpan.FromMinutes(15) ? "hasn't timed the last start yet" : "didn't time the last start";
+        return $"Windows {missing} ({last:yyyy-MM-dd HH:mm}): the newest one that it timed is from {newestTimed:yyyy-MM-dd HH:mm}. The times here are from that start and earlier ones.";
+    }
 
     private static void ReadDiagnostics(List<BootRecord> boots, List<(string Kind, string Name, double Delay)> slow, List<string> notes)
     {

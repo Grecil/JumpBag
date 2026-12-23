@@ -261,6 +261,7 @@ public sealed class Journal(string directory)
         System.IO.Directory.CreateDirectory(Directory);
         var path = Path.Combine(Directory, "ENGINE.lock");
         var waited = System.Diagnostics.Stopwatch.StartNew();
+        System.Diagnostics.Stopwatch? refused = null;
         while (true)
         {
             try
@@ -269,13 +270,14 @@ public sealed class Journal(string directory)
             }
             catch (IOException) when (waited.Elapsed < wait)
             {
+                refused = null;
                 Thread.Sleep(25);
             }
             catch (IOException)
             {
                 throw new EngineException("Another change is in progress. Wait for it to finish, then try again.");
             }
-            catch (UnauthorizedAccessException) when (waited.Elapsed < wait || waited.Elapsed < TimeSpan.FromSeconds(1))
+            catch (UnauthorizedAccessException) when ((refused ??= System.Diagnostics.Stopwatch.StartNew()).Elapsed < TimeSpan.FromSeconds(1))
             {
                 Thread.Sleep(25); // Windows refuses access for the moment in which it deletes the last holder's file
             }

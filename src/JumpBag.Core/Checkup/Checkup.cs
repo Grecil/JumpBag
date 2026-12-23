@@ -83,7 +83,7 @@ public static partial class Checkup
         new("settings", "get_everyday_settings", TimeSpan.FromSeconds(8), () => EverydaySettingsCollector.Collect()),
         new("folders", "get_user_folders", TimeSpan.FromSeconds(12), UserFoldersCollector.Collect),
         new("watcher", "get_watcher_findings", TimeSpan.FromSeconds(10), () => WatcherScan.Read()),
-        new("JumpBag", "jumpbag version", TimeSpan.FromSeconds(6), UpdateCheck.Collect),
+        new("JumpBag", "https://github.com/Grecil/JumpBag/releases", TimeSpan.FromSeconds(6), UpdateCheck.Collect),
     ];
 
     /// <summary>Tools a broad question may still need, which the checkup leaves out on purpose.</summary>
@@ -113,7 +113,7 @@ public static partial class Checkup
         {
             if (Running.TryGetValue(source.Area, out var earlier) && !earlier.IsCompleted)
             {
-                notChecked.Add($"{Capitalize(source.Area)}: an earlier check is still running ({source.Tool} checks it on its own).");
+                notChecked.Add($"{Capitalize(source.Area)}: an earlier check is still running (for this alone: {source.Tool}).");
                 continue;
             }
 
@@ -133,7 +133,7 @@ public static partial class Checkup
                 if (task.Wait(wait))
                     results.Add((source, task.Result));
                 else
-                    notChecked.Add($"{Capitalize(source.Area)}: didn't finish within {Math.Round(Math.Min(source.Limit.TotalSeconds, overall.TotalSeconds))} seconds ({source.Tool} checks it on its own).");
+                    notChecked.Add($"{Capitalize(source.Area)}: didn't finish within {Math.Round(Math.Min(source.Limit.TotalSeconds, overall.TotalSeconds))} seconds (for this alone: {source.Tool}).");
             }
             catch (AggregateException ex)
             {
@@ -176,10 +176,13 @@ public static partial class Checkup
             causes.Add(new("changes", Problem, Clip($"A safety stop is active after a failed rollback ({stop}): JumpBag makes no changes until it's cleared. Check the system, then jumpbag safety-stop clear."), "jumpbag journal", []) { Cause = true });
         }
 
+        // The watcher keeps a failed update for a week. The repair status knows whether it has installed since.
+        var updatesInstalled = results.Any(r => r.Source.Area == "repair" && r.Json["updateFailures"] is JsonArray { Count: 0 });
+
         foreach (var (source, json) in results)
         {
             causes.AddRange(Causes(source, json));
-            findings.AddRange(FindingsOf(source, json));
+            findings.AddRange(FindingsOf(source, json, updatesInstalled));
             notChecked.AddRange(UncheckedNotes(source, json));
         }
 
@@ -278,7 +281,7 @@ public static partial class Checkup
 
     // ----- findings -----
 
-    private static IEnumerable<CheckupFinding> FindingsOf(Source source, JsonNode json)
+    private static IEnumerable<CheckupFinding> FindingsOf(Source source, JsonNode json, bool updatesInstalled)
     {
         if (source.Area == "network" && json["layers"] is JsonArray layers)
         {
@@ -308,6 +311,8 @@ public static partial class Checkup
                     continue;
                 if (item["rule"]?.GetValue<string>() == "repair.unexpected-shutdown" && item["time"]?.GetValue<DateTime>() is { } shutdown
                     && screens.Any(s => s >= shutdown && s - shutdown <= TimeSpan.FromMinutes(30)))
+                    continue;
+                if (updatesInstalled && item["rule"]?.GetValue<string>() == "repair.update-failures")
                     continue;
                 var severity = item["severity"]?.GetValue<string>() switch { "critical" => Problem, "info" => Info, _ => Warning };
                 var text = $"{item["title"]?.GetValue<string>()}: {item["explanation"]?.GetValue<string>()}";

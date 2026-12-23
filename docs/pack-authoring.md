@@ -237,7 +237,7 @@ A rollback puts back the saved registry values and runs the pack's `Rollback`, i
 
 ### Interrupted changes
 
-Only one change runs at a time. If you start a second one, it's refused and doesn't wait.
+Only one change runs at a time. If you start a second one, it waits up to 90 seconds for the first. After that, it's refused.
 
 If the process dies during a change, the entry stays at `applying`. The next `jumpbag run`, `jumpbag undo` or `jumpbag journal` marks it as **interrupted**. The engine then refuses new changes until a person undoes it (`jumpbag undo <entry>`), or checks it and keeps the state it left (`jumpbag journal resolve <entry>`).
 

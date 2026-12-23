@@ -134,6 +134,13 @@ public sealed class EnginePathAndAdviceTests : IDisposable
 
         var given = $" --journal \"{journal}\" --packs \"{Path.Combine(root, "packs")}\"";
         Assert.Contains($"'jumpbag journal{given}' lists them", Run("undo", "--since", "missing", "--journal", @"my journal\", "--packs", "packs"), StringComparison.Ordinal);
+
+        // A recipe's own text is shown as it runs. The commands to run next get the folders, the checkpoints' too.
+        var recipe = Directory.CreateDirectory(Path.Combine(root, "recipe")).FullName;
+        File.WriteAllText(Path.Combine(recipe, "recipe.yaml"), "title: Test\nsteps:\n  - ps: \"cmd /c 'jumpbag run a.b'\"\n");
+        var shown = Run("recipe", "show", recipe, "--journal", journal, "--packs", "packs", "--checkpoints", @"C:\");
+        Assert.Contains("| cmd /c 'jumpbag run a.b'", shown, StringComparison.Ordinal);
+        Assert.Contains($"'jumpbag recipe apply{given} --checkpoints \"C:\\\\\" ", shown, StringComparison.Ordinal);
     }
 }
 

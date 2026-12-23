@@ -36,6 +36,20 @@ public sealed class CheckupTests
         Assert.DoesNotContain(report.Findings, f => !f.Cause && f.Text.StartsWith("A restart is pending", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("[]", 0)]
+    [InlineData("""[{ "code": "0x80070002" }]""", 1)]
+    public void AFailedUpdateThatInstalledSinceIsHistory(string failures, int expected)
+    {
+        var results = new List<(Checkup.Checkup.Source, JsonNode)>
+        {
+            Report("watcher", $$"""{ "findings": [ { "rule": "repair.update-failures", "severity": "warning", "title": "Windows updates failed to install", "explanation": "x", "time": "{{DateTime.Now:O}}" } ] }"""),
+            Report("repair", $$"""{ "updateFailures": {{failures}} }"""),
+        };
+
+        Assert.Equal(expected, Checkup.Checkup.Build(results, [], [], DateTimeOffset.Now, 1).Findings.Count(f => f.Area == "watcher"));
+    }
+
     [Fact]
     public void UnknownDiskHealthIsNotAFailingDisk()
     {

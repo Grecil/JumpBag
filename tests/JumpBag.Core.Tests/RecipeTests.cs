@@ -69,6 +69,17 @@ public sealed class RecipeTests : IDisposable
         }
     }
 
+    /// <summary>PowerShell also ends a string at a curly quote, and would run what follows it.</summary>
+    [Theory]
+    [InlineData("C:\\It's")]
+    [InlineData("C:\\a\u2019; 'ran'; \u2018b")]
+    [InlineData("\u201Ax\u201By")]
+    public void AQuotedValueStaysOneValue(string value)
+    {
+        var result = JumpBag.Engine.Checkpoints.AreaFile.PowerShell($"$v = @({JumpBag.Engine.Checkpoints.AreaFile.Quote(value)}); [Console]::Write(\"$($v.Count) \" + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($v[0])))");
+        Assert.Equal($"1 {Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(value))}", result!.Output.Trim());
+    }
+
     [Theory]
     [InlineData("two\nlines")]
     [InlineData("ends with one\n")]

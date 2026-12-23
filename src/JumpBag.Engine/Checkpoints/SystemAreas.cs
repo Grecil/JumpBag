@@ -1,6 +1,7 @@
 using System.Management;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using JumpBag.Core;
 using JumpBag.Core.Insight;
 using JumpBag.Core.Safety;
@@ -28,7 +29,8 @@ internal static class AreaFile
             ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes("$ErrorActionPreference = 'Stop'; " + script))],
             TimeSpan.FromMinutes(5));
 
-    public static string Quote(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
+    /// <summary>A PowerShell string. PowerShell ends one at a curly quote too, so a path such as C:\It’s has to double those as well.</summary>
+    public static string Quote(string text) => "'" + Regex.Replace(text, "['\u2018-\u201B]", "$0$0") + "'";
 }
 
 /// <summary>

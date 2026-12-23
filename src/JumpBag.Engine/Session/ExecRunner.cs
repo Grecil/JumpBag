@@ -604,9 +604,9 @@ public sealed partial class ExecRunner(Journal journal)
             return $"A safety stop is active ({stop}): exec runs nothing until a person checks the system and runs 'jumpbag safety-stop clear'. Nothing was run.";
         try
         {
-            // Marking interrupted changes needs the lock, as run and undo do. Another command that starts at the same
-            // moment holds it only briefly, for this same check.
-            using var held = journal.AcquireLock(TimeSpan.FromSeconds(3));
+            // Marking interrupted changes needs the lock, as run and undo do. A change that is running
+            // is waited for, as those do.
+            using var held = journal.AcquireLock(journal.ChangeWait);
             if (journal.MarkInterrupted() is { Count: > 0 } interrupted)
                 return $"{Journal.WhyBlocked(interrupted)} Nothing was run.";
         }

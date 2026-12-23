@@ -5,9 +5,12 @@
 - **Suggested commands keep your folders.** If you use `--journal`, `--packs` or `--checkpoints`, the commands that JumpBag suggests now repeat them. So you can copy a command and run it as it is.
 - **`get_activity` leaves out JumpBag's own work.** It used to count its own checks, so the processor looked busier than it was. Now it shows JumpBag's share separately, and says so when that share is large.
 - **The checkup tells you about a new version.** It asks GitHub for the list of JumpBag's releases. The request says nothing about you or your PC, and JumpBag never updates by itself.
-- **A second change waits for the first.** An agent often starts several changes at once. All but the first failed right away. Now each one waits up to 90 seconds for its turn.
+- **A second change waits for the first.** An agent often starts several changes at once. All but the first failed right away. Now each one waits up to 90 seconds for its turn, and so does `jumpbag exec`.
 - **Leftover files no longer mean "restart first".** Printer drivers and some installers leave files that Windows replaces at the next restart. JumpBag used to call that a pending restart, and to put it before everything else. Now only Windows Update and changes to Windows itself count. The leftover files get a finding of their own.
 - **The watcher names the blue screen behind an unclean restart.** Some blue screens leave no crash dump, so the watcher only said that Windows restarted without shutting down. Now it adds the stop code that Windows recorded.
+- **Starting a VM no longer looks like a failing drive.** Windows can write disk errors when the virtual disk of a VM goes away. The watcher took them for errors of the PC's own drive. Now it skips those.
+- **The checkup leaves out failed updates that have installed since.**
+- **A curly apostrophe in a path could end a PowerShell command early.** PowerShell reads it like a straight one. So a recipe in a folder such as `It’s mine` failed, and a crafted name could run a command. Rollback of a Store app had the same problem.
 - **`get_disk_usage` shows the space that files take on the disk.** It used to add up their lengths, so compressed and sparse files looked bigger than they are. It also names the action that empties the Recycle Bin.
 - **An action with missing parameters says what each one takes**, and lists them all at once.
 - `get_boot_performance` says when Windows didn't time the last start.

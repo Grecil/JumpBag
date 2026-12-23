@@ -122,7 +122,7 @@ public static partial class ActivityCollector
         var own = processes.Where(p => p.Pid == self).Sum(p => p.CpuPercent);
         processes.RemoveAll(p => p.Pid == self);
         if (own >= 5)
-            notes.Add($"JumpBag itself used {own:0}% of the processor during this sample, because other checks were running. The numbers here leave that out, but WmiPrvSE and the disk can still be busy because of it. For a clean reading, run this again when no other check is running.");
+            notes.Add($"JumpBag itself used {own:0}% of the processor during this sample, for this check and any others running at the same time. The numbers here leave that out, but WmiPrvSE and the disk can still be busy because of it. For a clean reading, run this again when no other check is running.");
         return own;
     }
 

@@ -345,12 +345,12 @@ internal static class ActionCommands
         // An exec's argv repeats its command, split exactly, for recipes; command is the one to read.
         var shown = entry.Parameters.Where(p => !(entry.ActionId == JumpBag.Engine.Session.ExecRunner.ActionId && p.Key == "argv")).ToList();
         if (shown.Count > 0)
-            stdout.WriteLine($"  parameters: {string.Join(", ", shown.Select(p => $"{p.Key}={p.Value}"))}");
+            SuggestionWriter.AsIs(stdout).WriteLine($"  parameters: {string.Join(", ", shown.Select(p => $"{p.Key}={p.Value}"))}");
         foreach (var step in entry.Steps)
         {
             // A skipped restore point is information, not a failure of the change.
             var mark = step.Ok ? "ok  " : step.Phase == "restore-point" ? "note" : "FAIL";
-            stdout.WriteLine($"  {mark} {step.Phase,-15} {step.Name}: {step.Detail}");
+            SuggestionWriter.AsIs(stdout).WriteLine($"  {mark} {step.Phase,-15} {step.Name}: {step.Detail}");
         }
         if (entry.Error is { } error)
             stdout.WriteLine($"  {error}");

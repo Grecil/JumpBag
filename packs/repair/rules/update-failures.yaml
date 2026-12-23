@@ -1,5 +1,5 @@
 id: repair.update-failures
-title: Windows updates keep failing
+title: Windows updates failed to install
 kind: events
 severity: warning
 when:

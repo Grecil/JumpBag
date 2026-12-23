@@ -183,9 +183,10 @@ public class BootTimingTests
     public void SaysWhenTheLastStartWasNotTimed()
     {
         var boot = new DateTime(2026, 12, 20, 9, 0, 0);
-        Assert.Contains("2026-11-30", BootCollector.Untimed(boot, new DateTime(2026, 11, 30, 8, 0, 0)), StringComparison.Ordinal);
-        Assert.Null(BootCollector.Untimed(boot, boot.AddMinutes(2)));
-        Assert.Null(BootCollector.Untimed(boot, null)); // nothing was timed or could be read: another note says why
+        Assert.Contains("2026-11-30", BootCollector.Untimed(boot, new DateTime(2026, 11, 30, 8, 0, 0), boot.AddDays(1)), StringComparison.Ordinal);
+        Assert.Contains("yet", BootCollector.Untimed(boot, new DateTime(2026, 11, 30, 8, 0, 0), boot.AddMinutes(1)), StringComparison.Ordinal); // it writes that some minutes later
+        Assert.Null(BootCollector.Untimed(boot, boot.AddMinutes(2), boot.AddDays(1)));
+        Assert.Contains("no start", BootCollector.Untimed(boot, null, boot.AddDays(1)), StringComparison.Ordinal);
     }
 }
 

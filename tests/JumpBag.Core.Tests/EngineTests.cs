@@ -459,6 +459,10 @@ public sealed class EngineTests : IDisposable
         try
         {
             Assert.Contains("ENGINE.lock", Assert.Throws<EngineException>(() => journal.AcquireLock()).Message, StringComparison.Ordinal);
+
+            var waited = System.Diagnostics.Stopwatch.StartNew(); // a wait is for a change, not for permissions
+            Assert.Throws<EngineException>(() => journal.AcquireLock(TimeSpan.FromMinutes(2)));
+            Assert.InRange(waited.Elapsed.TotalSeconds, 0, 30);
         }
         finally
         {

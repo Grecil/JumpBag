@@ -18,7 +18,7 @@ It's off unless you ask for it:
 | `startup.boot-regression` | Diagnostics-Performance 100-110 |
 | `repair.unexpected-shutdown` | Kernel-Power 41 |
 | `repair.blue-screen` (critical) | WER-SystemErrorReporting 1001 |
-| `repair.disk-errors` (critical) | disk 7, 51, 153 |
+| `repair.disk-errors` (critical) | disk 7, 51, 153. It skips 51 from a virtual disk, or from one that isn't connected any more: starting a VM can write those |
 | `repair.ntfs-corruption` | Ntfs 55 |
 | `repair.hardware-error-fatal` (critical) | WHEA-Logger 18 |
 | `repair.hardware-errors-corrected` | WHEA-Logger 17, 19, 47, at 20 a day |

@@ -185,7 +185,7 @@ public sealed class RecipeRunner(ActionCatalog catalog, Journal journal, Transac
     private string RecipeVariable() => RecipeVariable(folder);
 
     /// <summary>The line put before a script so it sees <paramref name="recipeFolder"/> as $Recipe.</summary>
-    internal static string RecipeVariable(string recipeFolder) => $"$Recipe = '{recipeFolder.Replace("'", "''", StringComparison.Ordinal)}'\n";
+    internal static string RecipeVariable(string recipeFolder) => $"$Recipe = {Checkpoints.AreaFile.Quote(recipeFolder)}\n";
 
     /// <summary>
     /// A check: a command that exits 0, or a script whose last output is true, when the step is already done. Checks

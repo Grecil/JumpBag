@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using JumpBag.Core.Insight;
 
 namespace JumpBag.Core.Watcher;
@@ -7,7 +8,8 @@ namespace JumpBag.Core.Watcher;
 /// Turns stored events into findings. Deterministic and cheap: it runs only when a matching event arrives,
 /// looks at the store, and never calls the model or changes the PC.
 /// </summary>
-public sealed class RulesEngine(IReadOnlyList<WatchRule> rules, WatchStore store)
+/// <param name="physicalDisks">The numbers of the disks in the PC now, without virtual ones. Null when they can't be read.</param>
+public sealed partial class RulesEngine(IReadOnlyList<WatchRule> rules, WatchStore store, Func<IReadOnlySet<int>?>? physicalDisks = null)
 {
     /// <summary>How long after a boot's timing event the "what slowed it" events can still arrive.</summary>
     private static readonly TimeSpan BootDetailWindow = TimeSpan.FromMinutes(15);
@@ -27,7 +29,7 @@ public sealed class RulesEngine(IReadOnlyList<WatchRule> rules, WatchStore store
     public List<Finding> Process(WatchEvent e)
     {
         var matched = rules.Where(r => Matches(r, e)).ToList();
-        if (matched.Count == 0 || !store.Add(e))
+        if (matched.Count == 0 || FromVirtualDisk(e) || !store.Add(e))
             return [];
 
         var results = new List<Finding>();
@@ -47,6 +49,32 @@ public sealed class RulesEngine(IReadOnlyList<WatchRule> rules, WatchStore store
         }
 
         return results;
+    }
+
+    [GeneratedRegex(@"\\Device\\Harddisk(\d+)")]
+    private static partial Regex DiskNumber();
+
+    private (DateTime Until, IReadOnlySet<int>? Numbers) disks;
+
+    /// <summary>
+    /// Windows writes disk 51 (a paging error) when the virtual disk of a VM, Windows Sandbox or a mounted image goes
+    /// away. That says nothing about the PC's own drive. Bad blocks (7) and retries (153) always count.
+    /// </summary>
+    private bool FromVirtualDisk(WatchEvent e)
+    {
+        if (e.Id != 51 || !e.Provider.Equals("disk", StringComparison.OrdinalIgnoreCase) || DiskNumber().Match(e.Message ?? "") is not { Success: true } match)
+            return false;
+        if (disks.Until < DateTime.UtcNow) // a failing drive writes thousands of these
+            disks = (DateTime.UtcNow.AddSeconds(5), (physicalDisks ?? PhysicalDisks)());
+        return disks.Numbers is { } numbers && !numbers.Contains(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
+    }
+
+    private static HashSet<int>? PhysicalDisks()
+    {
+        var notes = new List<string>();
+        var found = Wmi.Query(Wmi.Storage, "SELECT Number, BusType FROM MSFT_Disk", notes, "Disks")
+            .Where(d => SystemCollector.BusTypeName(Wmi.Int(d, "BusType")) != "virtual").Select(d => Wmi.Int(d, "Number")).OfType<int>().ToHashSet();
+        return notes.Count > 0 || found.Count == 0 ? null : found;
     }
 
     private Finding? EvaluateEvents(WatchRule rule, WatchEvent e)

@@ -113,6 +113,20 @@ public sealed class WatcherTests : IDisposable
         Assert.Contains("(no blue screen)", power.Explanation, StringComparison.Ordinal);
     }
 
+    /// <summary>Starting a Hyper-V VM writes disk 51 for its virtual disk. The PC's own drive is fine then.</summary>
+    [Fact]
+    public void AVirtualDiskIsNotAFailingDrive()
+    {
+        var rule = WatchRule.LoadAll(Packs(), []).Single(r => r.Id == "repair.disk-errors");
+        List<Finding> Seen(int id, int disk, params int[]? physical) => new RulesEngine([rule], new WatchStore(Path.Combine(folder, Guid.NewGuid().ToString("N"))), () => physical?.ToHashSet())
+            .Process(Event("System", "disk", id, Start, $@"An error was detected on device \Device\Harddisk{disk}\DR2 during a paging operation."));
+
+        Assert.Empty(Seen(51, 1, 0));
+        Assert.Single(Seen(51, 0, 0));
+        Assert.Single(Seen(153, 1, 0)); // a drive that dropped out retries first
+        Assert.Single(Seen(51, 1, null)); // the disks can't be read: better a warning too many
+    }
+
     [Fact]
     public void ForgetsOldEventsWhileItRuns()
     {

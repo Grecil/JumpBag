@@ -62,9 +62,11 @@ internal static class RecipeCommands
             return 2;
         }
 
+        var quoted = SuggestionWriter.AsIs(stdout); // for the recipe's own text, which has to be shown as it runs
+
         // A recipe can be someone else's: nothing in its text may hide a line or write over one. JSON escapes for itself.
         if (!json)
-            stdout = new VisibleWriter(stdout);
+            (stdout, quoted) = (new VisibleWriter(stdout), new VisibleWriter(quoted));
         stderr = new VisibleWriter(stderr);
 
         packs ??= ActionCommands.DefaultPacksRoot();
@@ -79,7 +81,7 @@ internal static class RecipeCommands
             return verb switch
             {
                 "export" => Export(positional[0], since, title, force, execs, packs, journal, store, stdout, stderr),
-                "show" => Show(RecipeSource.Open(positional[0], fetch: true), packs, journal, stdout, stderr),
+                "show" => Show(RecipeSource.Open(positional[0], fetch: true), packs, journal, stdout, quoted, stderr),
                 "drift" => Drift(RecipeSource.Open(positional[0], fetch: false), packs, journal, json, stdout, stderr),
                 _ => Apply(RecipeSource.Open(positional[0], fetch: false), packs, journal, store, yes, keepGoing, checkpoint, stdout, stderr),
             };
@@ -182,36 +184,36 @@ internal static class RecipeCommands
 
     // ----- show -----
 
-    private static int Show(RecipeOrigin origin, string packs, Journal journal, TextWriter stdout, TextWriter stderr)
+    private static int Show(RecipeOrigin origin, string packs, Journal journal, TextWriter stdout, TextWriter quoted, TextWriter stderr)
     {
         var (catalog, engine, runner) = Load(origin.Folder, packs, journal, stderr);
         var recipe = origin.Recipe;
-        stdout.WriteLine($"Recipe: {recipe.Title}");
-        stdout.WriteLine($"From: {origin.Describe}");
+        quoted.WriteLine($"Recipe: {recipe.Title}");
+        quoted.WriteLine($"From: {origin.Describe}");
         if (!string.IsNullOrWhiteSpace(recipe.Description))
         {
             foreach (var line in recipe.Description.Trim().Split('\n'))
-                stdout.WriteLine(line.TrimEnd('\r'));
+                quoted.WriteLine(line.TrimEnd('\r'));
         }
 
-        stdout.WriteLine();
+        quoted.WriteLine();
 
         for (var i = 0; i < recipe.Steps.Count; i++)
         {
             var step = recipe.Steps[i];
-            stdout.WriteLine($"{i + 1}. {Kind(step)}");
+            quoted.WriteLine($"{i + 1}. {Kind(step)}");
             if (step.Action is { } id)
             {
                 if (catalog.Find(id) is null)
                 {
-                    stdout.WriteLine($"   This JumpBag has no action '{id}'.");
+                    quoted.WriteLine($"   This JumpBag has no action '{id}'.");
                 }
                 else
                 {
                     var plan = engine.Plan(id, step.Params);
-                    stdout.WriteLine($"   {plan.Action.Manifest.Title}");
+                    quoted.WriteLine($"   {plan.Action.Manifest.Title}");
                     foreach (var line in plan.Steps)
-                        stdout.WriteLine($"   {line}");
+                        quoted.WriteLine($"   {line}");
                     foreach (var problem in plan.Problems)
                         stdout.WriteLine($"   Can't run now: {problem}");
                 }
@@ -221,34 +223,34 @@ internal static class RecipeCommands
                 var (program, arguments) = runner.Command(step);
                 if (step.Ps is { } ps)
                 {
-                    stdout.WriteLine("   Runs this ($Recipe is the recipe's folder):");
+                    quoted.WriteLine("   Runs this ($Recipe is the recipe's folder):");
                     foreach (var line in ps.TrimEnd().Split('\n'))
-                        stdout.WriteLine($"   | {line.TrimEnd('\r')}");
+                        quoted.WriteLine($"   | {line.TrimEnd('\r')}");
                 }
                 else
                 {
-                    stdout.WriteLine($"   Runs: {string.Join(' ', new[] { program }.Concat(arguments).Select(RecipeStep.Quote))}");
+                    quoted.WriteLine($"   Runs: {string.Join(' ', new[] { program }.Concat(arguments).Select(RecipeStep.Quote))}");
                 }
 
-                stdout.WriteLine($"   In the recipe's folder; journaled like exec.{(Elevation.IsElevated() ? "" : " With administrator rights only from a session or an elevated terminal.")}");
+                quoted.WriteLine($"   In the recipe's folder; journaled like exec.{(Elevation.IsElevated() ? "" : " With administrator rights only from a session or an elevated terminal.")}");
                 if (step.Check is { } check)
-                    stdout.WriteLine($"   Skipped when this succeeds: {string.Join(' ', check.Select(runner.Expand).Select(RecipeStep.Quote))}");
+                    quoted.WriteLine($"   Skipped when this succeeds: {string.Join(' ', check.Select(runner.Expand).Select(RecipeStep.Quote))}");
                 else if (step.CheckPs is { } checkPs)
                 {
-                    stdout.WriteLine("   Skipped when this script's last output is true:");
+                    quoted.WriteLine("   Skipped when this script's last output is true:");
                     foreach (var line in checkPs.TrimEnd().Split('\n'))
-                        stdout.WriteLine($"   | {line.TrimEnd('\r')}");
+                        quoted.WriteLine($"   | {line.TrimEnd('\r')}");
                 }
                 else
                 {
-                    stdout.WriteLine("   No check: it runs every time the recipe is applied.");
+                    quoted.WriteLine("   No check: it runs every time the recipe is applied.");
                 }
             }
 
             foreach (var hazard in runner.Hazards(step))
-                stdout.WriteLine($"   HAZARD: {hazard}");
+                quoted.WriteLine($"   HAZARD: {hazard}");
             foreach (var hazard in runner.CheckHazards(step))
-                stdout.WriteLine($"   HAZARD in its check: {hazard} A check should only look: drift won't run this one, and apply runs it only with --yes.");
+                quoted.WriteLine($"   HAZARD in its check: {hazard} A check should only look: drift won't run this one, and apply runs it only with --yes.");
         }
 
         // Everything else in the folder: what a step may run, printed so it's read before it runs.
@@ -261,20 +263,20 @@ internal static class RecipeCommands
         {
             var relative = Path.GetRelativePath(origin.Folder, other);
             var info = new FileInfo(other);
-            stdout.WriteLine();
+            quoted.WriteLine();
             if (ScriptExtensions.Contains(info.Extension) && info.Length <= 256 * 1024)
             {
-                stdout.WriteLine($"--- {relative} ---");
+                quoted.WriteLine($"--- {relative} ---");
                 foreach (var line in File.ReadAllLines(other))
-                    stdout.WriteLine($"| {line}");
+                    quoted.WriteLine($"| {line}");
             }
             else
             {
-                stdout.WriteLine(string.Create(CultureInfo.InvariantCulture, $"--- {relative} ({info.Length:N0} bytes, not printed) ---"));
+                quoted.WriteLine(string.Create(CultureInfo.InvariantCulture, $"--- {relative} ({info.Length:N0} bytes, not printed) ---"));
             }
         }
 
-        stdout.WriteLine();
+        quoted.WriteLine();
         stdout.WriteLine($"Nothing has been changed. 'jumpbag recipe drift {Source(origin)}' says which steps this PC already has; 'jumpbag recipe apply {Source(origin)} --yes' runs the rest, after the person agreed.");
         return 0;
     }
