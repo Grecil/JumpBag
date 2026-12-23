@@ -631,6 +631,17 @@ public sealed class PackActionTests : IDisposable
     }
 
     [Fact]
+    public void WithoutAdminRightsShadowCopiesNeedThemAndArentCalledMissing()
+    {
+        if (JumpBag.Core.Insight.Elevation.IsElevated())
+            return;
+
+        var notes = new List<string>();
+        JumpBag.Core.Insight.Wmi.Query(JumpBag.Core.Insight.Wmi.Cimv2, "SELECT VolumeName FROM Win32_ShadowCopy", notes, "Shadow copies");
+        Assert.Equal("Shadow copies: needs administrator rights.", Assert.Single(notes));
+    }
+
+    [Fact]
     public void AShadowStoragesVolumeIsFoundInItsWmiPath()
     {
         Assert.Equal(@"\\?\Volume{0a1b-2c}\", JumpBag.Core.Insight.RecoveryCollector.VolumeIn(@"\\PC\root\cimv2:Win32_Volume.DeviceID=""\\\\?\\Volume{0a1b-2c}\\"""));

@@ -26,7 +26,8 @@ internal static class Wmi
             using var searcher = new ManagementObjectSearcher(scope, wql);
             return searcher.Get().Cast<ManagementBaseObject>().ToList();
         }
-        catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.AccessDenied)
+        // The shadow copy classes don't say "access denied" to a normal user: their provider just fails to start.
+        catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.AccessDenied || ex.ErrorCode == ManagementStatus.InitializationFailure && !Elevation.IsElevated())
         {
             notes.Add($"{what}: needs administrator rights.");
         }
