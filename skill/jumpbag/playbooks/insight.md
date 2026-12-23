@@ -22,7 +22,7 @@ The diagnostic tools from the `jumpbag` MCP server describe this PC and change n
 | "Why is boot slow", "what starts with Windows" | `get_boot_performance`, `get_startup_items`, `get_services` |
 | "Why is my PC slow", "what's using memory or CPU" | `get_memory_usage`, `get_system_overview` |
 | "Slower and slower until I restart", memory full with little open, error 1450 | `get_kernel_memory`: kernel pools, the pool tags and drivers using them, growth since a remembered sample (`remember=true` saves one), trace sessions near the limit, handle leaks |
-| "Disk at 100%", "fans loud", "game stutters", "what is busy right now" | `get_activity`: CPU, disk I/O, GPU and video memory per process, how busy each disk is, and Windows' own background work (updates, scans, indexing) |
+| "Disk at 100%", "fans loud", "game stutters", "what is busy right now" | `get_activity`: CPU, disk I/O, GPU and video memory per process, how busy each disk is, and Windows' own background work (updates, scans, indexing). Call it on its own: other JumpBag tools running at the same time load the PC too |
 | Sleep, wake-ups, battery drain in sleep, slow on battery, throttling | `get_power_status`, then the **power** playbook |
 | Crashes, freezes, battery, disk health | `get_hardware_health` |
 | Blue screens, unexpected shutdowns | `get_crash_history`, then the **bsod** playbook |

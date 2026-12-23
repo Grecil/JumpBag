@@ -20,6 +20,9 @@ public sealed record ActivityReport
 {
     public double SampleSeconds { get; init; }
     public double CpuPercent { get; init; }
+
+    /// <summary>What JumpBag itself used meanwhile (this report, and any other tool the agent runs at the same time). Not in CpuPercent or the lists.</summary>
+    public double JumpBagCpuPercent { get; init; }
     public List<ProcessActivity> TopCpu { get; init; } = [];
     public List<ProcessActivity> TopDisk { get; init; } = [];
     public List<DiskActivity> Disks { get; init; } = [];
@@ -95,10 +98,12 @@ public static partial class ActivityCollector
             .Select(m => m.Meaning)
             .ToList();
 
+        var own = TakeOut(processes, Environment.ProcessId, notes);
         var report = new ActivityReport
         {
             SampleSeconds = Math.Round(seconds, 1),
             CpuPercent = Math.Round(Math.Min(100, processes.Where(p => p.Pid != 0).Sum(p => p.CpuPercent)), 1),
+            JumpBagCpuPercent = own,
             TopCpu = processes.Where(p => p.Pid != 0 && p.CpuPercent >= 0.5).OrderByDescending(p => p.CpuPercent).Take(8).ToList(),
             TopDisk = processes.Where(p => p.ReadMBps + p.WriteMBps >= 0.1).OrderByDescending(p => p.ReadMBps + p.WriteMBps).Take(8).ToList(),
             Disks = disks,
@@ -109,6 +114,16 @@ public static partial class ActivityCollector
             Notes = notes,
         };
         return report with { Findings = Findings(report) };
+    }
+
+    /// <summary>Takes JumpBag's own process out of the list, and returns the processor time it used. Its other checks also load WMI, which only a note can say.</summary>
+    internal static double TakeOut(List<ProcessActivity> processes, int self, List<string> notes)
+    {
+        var own = processes.Where(p => p.Pid == self).Sum(p => p.CpuPercent);
+        processes.RemoveAll(p => p.Pid == self);
+        if (own >= 5)
+            notes.Add($"JumpBag itself used {own:0}% of the processor during this sample, because other checks were running. The numbers here leave that out, but WmiPrvSE and the disk can still be busy because of it. For a clean reading, run this again when no other check is running.");
+        return own;
     }
 
     // ----- processes -----

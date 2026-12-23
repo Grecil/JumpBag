@@ -35,6 +35,21 @@ public sealed class ActivityTests
         Assert.Empty(ActivityCollector.Findings(new ActivityReport { CpuPercent = 5, Disks = [new DiskActivity("0 C:", 2, 0, 0, 0)] }));
 
     [Fact]
+    public void JumpBagsOwnLoadIsLeftOutAndSaid()
+    {
+        var processes = new List<ProcessActivity> { new("jumpbag-mcp", 7, 19.2, 1, 0), new("game", 8, 40, 0, 0) };
+        var notes = new List<string>();
+
+        Assert.Equal(19.2, ActivityCollector.TakeOut(processes, 7, notes));
+        Assert.Equal("game", Assert.Single(processes).Name);
+        Assert.Contains("JumpBag itself used 19%", Assert.Single(notes), StringComparison.Ordinal);
+
+        notes.Clear();
+        Assert.Equal(1.4, ActivityCollector.TakeOut([new("jumpbag-mcp", 7, 1.4, 0, 0)], 7, notes)); // the sample's own cost
+        Assert.Empty(notes);
+    }
+
+    [Fact]
     public void SamplesThisPc()
     {
         var report = ActivityCollector.Collect(sampleMs: 300);
