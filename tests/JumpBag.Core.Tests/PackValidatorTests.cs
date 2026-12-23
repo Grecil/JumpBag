@@ -195,6 +195,8 @@ public class PackValidatorTests
 
     [Theory]
     [InlineData(@"HKLM:\SOFTWARE\Example", "Flag", "action.elevation")]
+    [InlineData(@"HKCU:\Software\Policies\Example", "Flag", "action.elevation")]
+    [InlineData(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "Flag", "action.elevation")]
     [InlineData(@"HKCR:\Example", "Flag", "action.set-registry")]
     public void DeclarativeTweak_RefusesMissingElevation(string path, string name, string code)
     {

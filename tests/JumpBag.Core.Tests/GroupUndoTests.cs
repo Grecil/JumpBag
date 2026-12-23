@@ -229,7 +229,7 @@ public sealed class GroupUndoTests : IDisposable
 
     private ProcessResult UndoSince(string since, params string[] more)
     {
-        Assert.False(JumpBag.Engine.Session.SessionClient.IsOpen(), "A JumpBag session is open: it would run this test's jumpbag command elevated and record it in your journal. End it ('jumpbag session end') and run the tests again.");
+        Assert.False(JumpBag.Engine.Session.SessionClient.Open() is { } session && session.WhyNotMine() is null, "A JumpBag session is open: it would run this test's jumpbag command elevated and record it in your journal. End it ('jumpbag session end') and run the tests again.");
         var dll = JournalDurabilityTests.FindCliDll();
         var run = ProcessRunner.Run("dotnet", [dll, "undo", "--since", since, .. more, "--packs", Path.Combine(root, "packs"), "--journal", Path.Combine(root, "journal")], TimeSpan.FromSeconds(30))!;
         Assert.False(run.Error.Contains("with administrator rights", StringComparison.Ordinal), run.Error);

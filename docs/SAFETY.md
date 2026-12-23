@@ -67,7 +67,7 @@ There are two ways to give the agent admin rights. Neither one asks you again fo
 
 - `jumpbag exec` runs commands through the broker. From a normal terminal, most of JumpBag's own commands use it by themselves. `jumpbag network`, `drivers fix`, `watcher scan` and `setup` don't. Run `jumpbag network capture` through `jumpbag exec`. The fixers and setup need an elevated terminal for admin changes. The read-only commands that use the session work even during a safety stop, so you can still look around.
 - The broker borrows no other account's rights. Commands get the rights of the broker itself.
-- Only your account can reach the broker, and never over the network. It runs commands only for the agent that started it, and for that agent's children. Your other programs can only see its status and end it, as the tray does.
+- Only your account can reach the broker, and never over the network. It runs commands only for the agent that started it, and for that agent's children. Your other programs can only see its status and end it, as the tray does. JumpBag still works in another agent or terminal meanwhile, but without administrator rights.
 - Claude Desktop, VS Code and Cursor are made of several processes with the same name. There, the agent is the app's main process, so its MCP server and its terminals share the session. In a terminal you opened yourself, the agent is that window's shell. A session needs an agent or a shell as its owner. If you start one straight from the Run box or a shortcut, it has neither, so it doesn't start.
 - The session takes a checkpoint first.
 - It ends when its time is up, when you run `jumpbag session end` or end it from the tray, or when the agent exits. A command that's still running can finish.

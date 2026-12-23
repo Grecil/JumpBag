@@ -376,6 +376,8 @@ public static partial class PackValidator
             }
             else if (path.StartsWith("HKLM", StringComparison.Ordinal) && action.Elevation != "required")
                 issues.Add(Error("action.elevation", file, $"{where} writes HKLM, so elevation must be required."));
+            else if ($@"{path}\".Contains(@"\Policies\", StringComparison.OrdinalIgnoreCase) && action.Elevation != "required")
+                issues.Add(Error("action.elevation", file, $"{where} writes a policy key, which only administrators can write under HKCU too, so elevation must be required."));
 
             if (string.IsNullOrEmpty(write.Name))
                 issues.Add(Error("action.set-registry", file, $"{where}: name is required (use (default) for a key's default value)."));

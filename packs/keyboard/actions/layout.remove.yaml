@@ -12,7 +12,7 @@ elevation: none
 reboot: none
 applies: immediately
 touches: [registry]
-commands: [Edit-KeyboardLayout, Where-Object, Out-Null]
+commands: [Get-WinUserLanguageList, Edit-KeyboardLayout, Where-Object, Out-Null]
 
 params:
   layout:

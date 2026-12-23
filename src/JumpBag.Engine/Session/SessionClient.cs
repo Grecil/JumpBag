@@ -12,15 +12,18 @@ public static class SessionClient
     /// Whether this account's broker answers, asked over its pipe rather than read from session.json: a packaged app
     /// (Claude Desktop from the Store) sees its own copy of %LOCALAPPDATA%, which the broker doesn't write.
     /// </summary>
-    public static bool IsOpen()
+    public static bool IsOpen() => Open() is not null;
+
+    /// <summary>The open session, as its broker describes it, or null.</summary>
+    public static SessionState? Open()
     {
         try
         {
-            return Send(new SessionRequest { Op = "status" }, connectMilliseconds: 300) is { Session.State: "ready" };
+            return Send(new SessionRequest { Op = "status" }, connectMilliseconds: 300) is { Session: { State: "ready" } session } ? session : null;
         }
         catch (EngineException)
         {
-            return false; // a pipe that isn't the broker's is no session
+            return null; // a pipe that isn't the broker's is no session
         }
     }
 

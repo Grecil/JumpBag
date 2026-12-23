@@ -172,6 +172,10 @@ public sealed class SessionStartTests : IDisposable
             // A request that calls itself a forwarded JumpBag command gets no further.
             Assert.Equal("refused", (await ExecThroughASessionOf(ProcessTree.Identify(stranger.Id)!, "forwarded", forwarded: true)).Type);
 
+            // The jumpbag command knows before it asks, so it can go on without the session.
+            Assert.Contains("takes commands only from it and its children", new SessionState { Agent = ProcessTree.Identify(stranger.Id) }.WhyNotMine(), StringComparison.Ordinal);
+            Assert.Null(new SessionState { Agent = ProcessTree.Identify(Environment.ProcessId) }.WhyNotMine());
+
             // The same command from the agent itself runs.
             var ran = await ExecThroughASessionOf(ProcessTree.Identify(Environment.ProcessId)!, "own");
             Assert.Equal("exit", ran.Type);

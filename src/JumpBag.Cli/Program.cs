@@ -21,9 +21,13 @@ internal static class Cli
             return HelpFor(command, stdout);
 
         // With a session open, commands that need administrator rights to see or change everything go through it:
-        // the same command, run by the broker with its rights, in this folder.
-        if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
-            return SessionCommands.Forward(args, stdout, stderr);
+        // the same command, run by the broker with its rights, in this folder. Another agent's session is no reason to stop.
+        if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.Open() is { } session)
+        {
+            if (session.WhyNotMine() is not { } why)
+                return SessionCommands.Forward(args, stdout, stderr);
+            stderr.WriteLine($"{why} So this command runs without administrator rights.");
+        }
 
         (stdout, stderr) = (SuggestionWriter.For(args, stdout), SuggestionWriter.For(args, stderr));
         switch (args)

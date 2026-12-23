@@ -5,7 +5,7 @@ description: >-
   Stops Recall from saving snapshots of the screen (Copilot+ PCs). Has no effect on PCs without Recall.
 
 tier: auto-undo
-elevation: none
+elevation: required
 reboot: suggested
 applies: sign-out
 touches: [registry]

@@ -177,11 +177,11 @@ public sealed class EverydaySettingsTests : IDisposable
     [Fact]
     public void CapturesEachLanguageSeparately()
     {
-        // The capture runs Windows' own language list command in Windows PowerShell; it must list
+        // The capture runs Windows' own language list command in the engine's session; it must list
         // languages one by one, as the registry does, or undo would put back a garbled list.
         using var session = new ScriptSession();
         var script = Path.Combine(Packs(), "keyboard", "actions", "keyboard.ps1");
-        var captured = ScriptHost.ToJson(Assert.Single(session.Invoke(script, "GetLayouts", new Dictionary<string, object?>(), ["Edit-KeyboardLayout"])))!;
+        var captured = ScriptHost.ToJson(Assert.Single(session.Invoke(script, "GetLayouts", new Dictionary<string, object?>(), ["Get-WinUserLanguageList", "Edit-KeyboardLayout"])))!;
 
         var tags = captured["languages"]!.AsArray().Select(l => l!["tag"]!.ToString()).ToList();
         Assert.Equal(EverydaySettingsCollector.Languages().Select(l => l.Tag), tags);

@@ -34,8 +34,14 @@ internal static class SessionCommands
                 return Usage(stderr);
         }
 
-        if (SessionClient.IsOpen() && SessionState.Load() is { } open)
+        if (SessionClient.Open() is { } open)
         {
+            if (open.WhyNotMine() is { } why)
+            {
+                stderr.WriteLine($"A session is already open, until {open.Expires.LocalDateTime:HH:mm}. {why} There can be only one: end it with 'jumpbag session end', or wait, then start yours.");
+                return 1;
+            }
+
             stdout.WriteLine($"A session is already open, until {open.Expires.LocalDateTime:HH:mm}.");
             return 0;
         }

@@ -201,7 +201,7 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
                         var client = ClientId(pipe);
                         if (client is null || !ProcessTree.Descends(client.Value, agent))
                         {
-                            Write(new SessionReply { Type = "refused", Text = WhyNotYours(agent, client is { } id ? ProcessTree.LostAt(id) : null) });
+                            Write(new SessionReply { Type = "refused", Text = WhyNotYours(agent, client is { } id ? ProcessTree.LostAt(id) : null) + " Nothing was run." });
                             break;
                         }
 
@@ -226,7 +226,7 @@ public sealed class SessionBroker(ProcessIdentity agent, TimeSpan length, Journa
         var script = lostAt?.Name.ToLowerInvariant() is "bash" or "sh"
             ? " This command seems to come from a script file that Git Bash runs, and that hides who started it. Run jumpbag outside the script, or load the script into your shell ('. script.sh')."
             : "";
-        return $"This session belongs to {agent.Name} (process {agent.Id}) and takes commands only from it and its children.{script} Nothing was run.";
+        return $"This session belongs to {agent.Name} (process {agent.Id}) and takes commands only from it and its children.{script}";
     }
 
     private static int? ClientId(NamedPipeServerStream pipe) =>

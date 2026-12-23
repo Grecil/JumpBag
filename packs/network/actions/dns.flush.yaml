@@ -8,7 +8,7 @@ description: >-
 tier: auto
 irreversible: true
 irreversible_reason: Only clears cached lookups, which Windows fetches again.
-elevation: none
+elevation: required
 reboot: none
 applies: immediately
 touches: [caches]

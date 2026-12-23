@@ -23,6 +23,8 @@ If something doesn't work, open a [GitHub issue](https://github.com/Grecil/JumpB
 - **Setup works with Codex when your user folder has an apostrophe**, as in `C:\Users\O'Neil`. It used to fail for Codex only.
 - **Removing Store apps works on Windows 10.** `debloat.app.remove` failed there every time, because it could not load Windows' own tools for Store apps.
 - **Adding and removing keyboards works on Windows 10**, where it failed for the same reason. On every version of Windows, you can now add languages that Windows renames, such as Japanese (`ja-JP` becomes `ja`) and Chinese.
+- **An admin session in one agent no longer blocks JumpBag elsewhere.** While it was open, most commands in your other agents and terminals failed. Now they run without administrator rights, and say so.
+- **Three more actions ask for administrator rights:** turning off Recall, turning off web results in Start, and clearing the DNS cache. Without a session, the first two always failed. The third fails since a recent Windows update.
 - **`get_repair_status` could take over a minute** after a large Windows update. Now it takes a few seconds.
 - **Suggested commands keep your folders.** If you use `--journal`, `--packs` or `--checkpoints`, the commands that JumpBag suggests now repeat them. So you can copy a command and run it as it is.
 - **`get_activity` leaves out JumpBag's own work.** It used to count its own checks, so the processor looked busier than it was. Now it shows JumpBag's share separately, and says so when that share is large.

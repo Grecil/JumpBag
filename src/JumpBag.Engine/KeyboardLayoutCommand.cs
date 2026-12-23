@@ -10,8 +10,8 @@ namespace JumpBag.Engine;
 
 /// <summary>
 /// Edit-KeyboardLayout: adds or removes one keyboard layout in the user's language list, or puts a saved
-/// list back; List returns the list as it is. Windows' International module does the reading and writing, in Windows
-/// PowerShell: on Windows 10 it doesn't work in PowerShell 7. The order of languages
+/// list back; List returns the list as it is. Windows' International module does the reading and writing. On Windows 10 it
+/// doesn't work in PowerShell 7, so Windows PowerShell runs it there, which is slower. The order of languages
 /// is never changed (the first is the preferred display language), and the last keyboard of the first
 /// language, or the last keyboard overall, is never removed.
 /// </summary>
@@ -134,14 +134,16 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
         return list;
     }
 
-    private static string WindowsPowerShell(string script)
+    private string RunScript(string script)
     {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            return string.Join('\n', InvokeCommand.InvokeScript(script));
         var result = AreaFile.PowerShell(script);
         return result is { Succeeded: true } ? result.Output : throw new InvalidOperationException($"Windows' language list couldn't be read or changed: {AreaFile.Failure(result)}");
     }
 
-    private static List<(string Tag, List<string> Layouts)> Current() =>
-        WindowsPowerShell("$list = Get-WinUserLanguageList; foreach ($l in $list) { \"$($l.LanguageTag)=$($l.InputMethodTips -join ',')\" }")
+    private List<(string Tag, List<string> Layouts)> Current() =>
+        RunScript("$list = Get-WinUserLanguageList; foreach ($l in $list) { \"$($l.LanguageTag)=$($l.InputMethodTips -join ',')\" }")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => line.Split('=', 2))
             .Select(parts => (parts[0], parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries).ToList()))
@@ -202,7 +204,7 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
             return;
         }
 
-        WindowsPowerShell(SetScript(wanted));
+        RunScript(SetScript(wanted));
         WriteObject(string.Join("; ", wanted.Select(w => $"{w.Tag}: {string.Join(", ", w.Layouts)}")));
     }
 

@@ -5,7 +5,7 @@ description: >-
   Start and taskbar search show only results from this PC, not Bing web suggestions.
 
 tier: auto-undo
-elevation: none
+elevation: required
 reboot: none
 applies: explorer-restart
 touches: [registry]

@@ -145,5 +145,13 @@ public sealed class SessionState
         }
     }
 
+    /// <summary>
+    /// Null when this program may use the session, or else the reason. The broker decides; asking first lets another
+    /// agent or terminal go on without the session instead of being refused.
+    /// </summary>
+    public string? WhyNotMine() => Agent is null || ProcessTree.Descends(Environment.ProcessId, Agent)
+        ? null
+        : SessionBroker.WhyNotYours(Agent, ProcessTree.LostAt(Environment.ProcessId));
+
     public TimeSpan Left => Expires - DateTimeOffset.Now;
 }
