@@ -71,7 +71,7 @@ Microsoft modules (`ntoskrnl.exe`, `hal.dll`) are rarely the real cause; they ar
 
 ## 4. Recommend, in order
 
-1. Update the blamed driver from the hardware vendor (GPU from NVIDIA, AMD or Intel; chipset, storage and Wi-Fi from the PC maker). If the crashes started after a driver update, roll it back instead.
+1. Update the blamed driver from the hardware vendor (GPU from NVIDIA, AMD or Intel; chipset, storage and Wi-Fi from the PC maker). If the crashes started after a driver update, roll it back instead. For 0x116, 0x117, 0x119 and 0x141, the [graphics](graphics.md) playbook has the full order.
 2. Undo overclocks and XMP/EXPO memory profiles when the code points at hardware.
 3. Test RAM: `mdsched.exe` (Windows Memory Diagnostic, at the next reboot); results appear in the System log (MemoryDiagnostics-Results).
 4. Check disk health and run the repair playbook's steps for 0xEF and 0x7B.

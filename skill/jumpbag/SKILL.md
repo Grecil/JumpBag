@@ -1,6 +1,6 @@
 ---
 name: jumpbag
-description: Diagnose, explain and fix this Windows PC with JumpBag's read-only tools and reversible actions - slowness, disk space, boot, crashes and blue screens, drivers and devices, network and Wi-Fi, sound, displays and printers, sleep, battery and power, Windows Update and repair, WSL and developer setup, file sharing and Remote Desktop, accounts, PIN and permissions, everyday settings, scheduled tasks, the registry, BitLocker, disks, file recovery and event logs. Use whenever the user asks about their PC or Windows, or wants something on it changed or fixed.
+description: Diagnose, explain and fix this Windows PC with JumpBag's read-only tools and reversible actions - slowness, disk space, boot, crashes and blue screens, graphics and DirectX, drivers and devices, network and Wi-Fi, sound, displays and printers, sleep, battery and power, Windows Update and repair, WSL and developer setup, file sharing and Remote Desktop, accounts, PIN and permissions, everyday settings, scheduled tasks, the registry, BitLocker, disks, file recovery and event logs. Use whenever the user asks about their PC or Windows, or wants something on it changed or fixed.
 ---
 
 # JumpBag
@@ -22,6 +22,7 @@ The `jumpbag` MCP server's tools describe this PC, nothing masked: names, addres
 | --- | --- |
 | Explain the PC, slow PC, disk space, boot time, health, security, check-ups, what's busy now | [insight](playbooks/insight.md) |
 | Blue screens, stop codes, crash dumps | [bsod](playbooks/bsod.md) |
+| Graphics driver resets, games that crash or go black, DirectX errors and missing files, GPU heat, which GPU an app uses | [graphics](playbooks/graphics.md) |
 | Problem devices, driver updates and rollback, a dead touchpad, keyboard key or backlight | [drivers](playbooks/drivers.md) |
 | Monitors, refresh rate, HDR, sound, microphones, cameras, Bluetooth, printers | [peripherals](playbooks/peripherals.md) |
 | Sleep, wake-ups, battery drain, power plans, throttling | [power](playbooks/power.md) |

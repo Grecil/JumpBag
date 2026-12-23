@@ -20,7 +20,7 @@
 | Below native resolution (blurry) | Native resolution in Settings, System, Display, then scaling for size |
 | HDR available but off | Optional: `display.hdr.set state=on` for HDR video and games; turn it off again if the desktop looks washed out |
 | A monitor connected but black, or "Display 2 isn't active" (`inactive`) | Windows sees it but isn't using it: Windows+P, Extend or Duplicate; or Settings, System, Display, "Extend desktop to this display". Still black: the monitor's input source |
-| Flicker, black screens, the GPU driver restarting | drivers playbook (driver age and rollback) and the bsod playbook (TDR crashes) |
+| Flicker, black screens, the GPU driver restarting | [graphics](graphics.md) playbook |
 
 ## Audio
 

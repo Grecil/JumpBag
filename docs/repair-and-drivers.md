@@ -7,7 +7,7 @@ JumpBag finds out whether Windows needs a repair, why it crashes, and which driv
 | MCP tool | Command | What it reports |
 | --- | --- | --- |
 | `get_repair_status` | `jumpbag repair-status` | The health of the component store (needs administrator rights). System files that SFC repaired or couldn't repair. Waiting restarts and why. The Windows Update services, failed updates that haven't installed since, with each error code explained, and the size of the download cache |
-| `get_crash_history` | `jumpbag crashes [--days N]` | Blue screens and unexpected shutdowns. Crash dumps and live kernel reports, with the stop code from each dump. Whether a kernel debugger is installed |
+| `get_crash_history` | `jumpbag crashes [--days N]` | Blue screens and unexpected shutdowns. Times when the graphics driver stopped responding, and NVIDIA's own driver errors. Crash dumps and live kernel reports, with the stop code from each dump. Whether a kernel debugger is installed |
 | `get_devices` | `jumpbag devices [--windows-update]` | Devices with a problem, with Device Manager's code explained. The installed driver and its age. Older versions still on the PC, and the one Windows would go back to. Newer versions that aren't in use. Optionally, the drivers that Windows Update offers |
 
 Some details:

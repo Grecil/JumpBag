@@ -25,6 +25,7 @@ The diagnostic tools from the `jumpbag` MCP server describe this PC and change n
 | "Disk at 100%", "fans loud", "game stutters", "what is busy right now" | `get_activity`: CPU, disk I/O, GPU and video memory per process, how busy each disk is, and Windows' own background work (updates, scans, indexing). Call it on its own: other JumpBag tools running at the same time load the PC too |
 | Sleep, wake-ups, battery drain in sleep, slow on battery, throttling | `get_power_status`, then the **power** playbook |
 | Crashes, freezes, battery, disk health | `get_hardware_health` |
+| Games crash, the screen goes black for a moment, DirectX errors | `get_crash_history`, then the **graphics** playbook |
 | Blue screens, unexpected shutdowns | `get_crash_history`, then the **bsod** playbook |
 | "Is my PC secure", "is it up to date" | `get_security_status` |
 | "Is X installed", "what version" | `get_installed_apps` with a filter |

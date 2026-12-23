@@ -32,10 +32,17 @@ public sealed record CrashEvent(DateTimeOffset Time, string Kind, string? BugChe
     public bool FromReport { get; init; }
 }
 
+/// <summary>
+/// The graphics driver got into trouble without a blue screen. Reset: Windows or the driver restarted it.
+/// One hang writes several events within seconds, so those are one entry, and Events counts them.
+/// </summary>
+public sealed record GraphicsError(DateTimeOffset Time, string Driver, bool Reset, int Events, List<string> Messages);
+
 public sealed record CrashReport
 {
     public int Days { get; init; }
     public List<CrashEvent> Events { get; init; } = [];
+    public List<GraphicsError> GraphicsErrors { get; init; } = [];
     public List<DumpFile> Dumps { get; init; } = [];
 
     /// <summary>A kernel debugger (kd.exe from WinDbg or the Windows SDK) for naming the driver behind a blue screen.</summary>
@@ -51,7 +58,7 @@ public static partial class CrashCollector
     public static CrashReport Collect(int days = 90)
     {
         var notes = new List<string>();
-        var events = Events(days, notes);
+        var (events, graphics) = Events(days, notes);
         var dumps = Dumps(notes);
         var debugger = FindDebugger();
         if (!Elevation.IsElevated() && dumps.Count == 0)
@@ -61,22 +68,24 @@ public static partial class CrashCollector
         {
             Days = days,
             Events = events,
+            GraphicsErrors = graphics,
             Dumps = dumps,
             Debugger = debugger,
-            Findings = Findings(events, dumps, debugger),
+            Findings = [.. Findings(events, dumps, debugger), .. GraphicsFindings(graphics)],
             Notes = notes,
         };
     }
 
     // ----- event log -----
 
-    private static List<CrashEvent> Events(int days, List<string> notes)
+    private static (List<CrashEvent> Crashes, List<GraphicsError> Graphics) Events(int days, List<string> notes)
     {
         var result = new List<(int Start, CrashEvent Event)>();
+        var graphics = new List<GraphicsError>();
         var starts = 0;
         var ms = ((long)TimeSpan.FromDays(days).TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
         var query = new EventLogQuery("System", PathType.LogName,
-            $"*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or (Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12)) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
+            $"*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or (Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12) or (Provider[@Name='Display'] and EventID=4101) or (Provider[@Name='nvlddmkm'] and (EventID=13 or EventID=14 or EventID=153))) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
         try
         {
             using var reader = new EventLogReader(query);
@@ -95,6 +104,12 @@ public static partial class CrashCollector
                     var data = XDocument.Parse(record.ToXml()).Descendants().Where(e => e.Name.LocalName == "Data")
                         .Select((e, i) => (Name: (string?)e.Attribute("Name") ?? $"param{i + 1}", e.Value))
                         .GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
+                    if (record.Id is not (41 or 1001))
+                    {
+                        graphics.Add(FromGraphicsEvent(time, record.Id, data));
+                        continue;
+                    }
+
                     result.Add((starts, record.Id == 41 ? FromKernelPower(time, data) : FromBugCheckEvent(time, data)));
                 }
             }
@@ -106,7 +121,47 @@ public static partial class CrashCollector
 
         if (LogStartNote(OldestEvent(), days, DateTime.Now) is { } note)
             notes.Add(note);
-        return OnePerRestart(result).OrderByDescending(e => e.Time).ToList();
+        return (OnePerRestart(result).OrderByDescending(e => e.Time).ToList(), OnePerHang(graphics));
+    }
+
+    /// <summary>
+    /// Display 4101 (Windows restarted the driver) names the driver in its first field. NVIDIA's driver also writes
+    /// its own 13, 14 and 153, often without a 4101 beside them: a device path, then the text ("Resetting TDR occurred on GPUID:100").
+    /// </summary>
+    internal static GraphicsError FromGraphicsEvent(DateTimeOffset time, int id, IReadOnlyDictionary<string, string> data)
+    {
+        if (id == 4101)
+            return new GraphicsError(time, data.GetValueOrDefault("param1") is { Length: > 0 } driver ? driver : "unknown", true, 1, []);
+
+        var text = string.Join(" ", data.Values.Select(v => v.Trim()).Where(v => v.Length > 0 && !v.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)));
+        return new GraphicsError(time, "nvlddmkm", text.Contains("TDR", StringComparison.Ordinal), 1, text.Length > 0 ? [text] : []);
+    }
+
+    /// <summary>Joins a driver's events that are at most a minute apart. Newest first.</summary>
+    internal static List<GraphicsError> OnePerHang(IEnumerable<GraphicsError> events)
+    {
+        var result = new List<GraphicsError>();
+        foreach (var driver in events.GroupBy(e => e.Driver, StringComparer.OrdinalIgnoreCase))
+        {
+            GraphicsError? hang = null;
+            var last = DateTimeOffset.MinValue;
+            foreach (var e in driver.OrderBy(e => e.Time))
+            {
+                if (hang is not null && e.Time - last <= TimeSpan.FromMinutes(1))
+                {
+                    hang = hang with { Reset = hang.Reset || e.Reset, Events = hang.Events + e.Events, Messages = [.. hang.Messages.Union(e.Messages)] };
+                    result[^1] = hang;
+                }
+                else
+                {
+                    result.Add(hang = e);
+                }
+
+                last = e.Time;
+            }
+        }
+
+        return [.. result.OrderByDescending(e => e.Time)];
     }
 
     private static DateTime? OldestEvent()
@@ -330,6 +385,7 @@ public static partial class CrashCollector
         0x139 => "KERNEL_SECURITY_CHECK_FAILURE",
         0x13A => "KERNEL_MODE_HEAP_CORRUPTION",
         0x141 => "VIDEO_ENGINE_TIMEOUT_DETECTED",
+        0x142 => "VIDEO_TDR_APPLICATION_BLOCKED",
         0x144 => "BUGCODE_USB3_DRIVER",
         0x154 => "UNEXPECTED_STORE_EXCEPTION",
         0x15F => "CONNECTED_STANDBY_WATCHDOG_TIMEOUT_LIVEDUMP",
@@ -357,6 +413,7 @@ public static partial class CrashCollector
         0x116 or 0x117 or 0x119 or 0x141 or 0x193 => "the graphics driver stopped responding: update or roll back the GPU driver; check temperatures and overclocks",
         0x133 => "a driver ran too long without yielding; often storage (SSD firmware) or network drivers",
         0x139 => "a driver corrupted a kernel structure",
+        0x142 => "an app hung the graphics card again and again, so Windows stopped it from using the card: update that app and the GPU driver",
         0x144 => "the USB 3 driver failed: a USB device, hub or the USB controller driver",
         0x154 => "the memory compression store failed: often the disk or storage driver",
         0x15F => "a device didn't settle during Modern Standby sleep",
@@ -416,6 +473,23 @@ public static partial class CrashCollector
         var unexplained = dumps.Any(d => d.Kind == "minidump" && d.Analysis?.ProbableCause is null);
         if (screens.Count > 0 && debugger is null && (unexplained || !dumps.Any(d => d.Kind == "minidump")))
             findings.Add("For a fuller analysis of a blue screen (the exact function and a debugger's verdict), install WinDbg (winget install Microsoft.WinDbg) and open the dump with !analyze -v; the bsod playbook walks through it.");
+        return findings;
+    }
+
+    /// <summary>One or two driver errors without a reset stay in the list only: they often have no effect that anyone sees.</summary>
+    internal static List<string> GraphicsFindings(List<GraphicsError> errors)
+    {
+        var findings = new List<string>();
+        foreach (var driver in errors.GroupBy(e => e.Driver, StringComparer.OrdinalIgnoreCase))
+        {
+            var resets = driver.Where(e => e.Reset).ToList();
+            var others = driver.Where(e => !e.Reset).ToList();
+            if (resets.Count > 0)
+                findings.Add($"The graphics driver ({driver.Key}) stopped responding and was restarted {resets.Count} time(s), last on {resets[0].Time:yyyy-MM-dd HH:mm}. The screen freezes or goes black for a moment, and a game or app can close. Undo any GPU overclock, check for overheating, and update the driver, or roll it back if this began with an update; the graphics playbook has the steps.");
+            if (others.Count >= 3)
+                findings.Add($"The graphics driver ({driver.Key}) logged errors {others.Count} time(s) without a restart, last on {others[0].Time:yyyy-MM-dd HH:mm}. If games crashed or the screen went black at those times, follow the graphics playbook. If nothing happened then, they need no action.");
+        }
+
         return findings;
     }
 

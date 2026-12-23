@@ -72,6 +72,7 @@ Startup programs (the Run keys and `StartupApproved`): **use the startup pack**,
 | `HKCU\System\GameConfigStore` | `GameDVR_Enabled` | DWord | 0 turns off background game recording | Next game launch |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR` | `AppCaptureEnabled` | DWord | 0 turns off Game Bar capture | Next game launch |
 | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers` | `HwSchMode` | DWord | Hardware-accelerated GPU scheduling: 2 on, 1 off. Needs GPU and driver support | Reboot |
+| `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` | the app's full path | String | Which GPU an app uses: `GpuPreference=1;` power saving, `2;` high performance, `0;` Windows chooses. Keep the other parts of an existing value | Next start of the app |
 
 VBS and Memory Integrity (`...\Control\DeviceGuard`) are hazard keys: the plan names them and asks first. Memory Integrity also has its own Confirm-tier actions in the compatibility pack.
 

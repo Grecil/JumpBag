@@ -46,7 +46,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | MCP tool | What it reports |
 | --- | --- |
 | `get_repair_status` | The health of the component store, SFC results, waiting restarts and why. Failed updates that haven't installed since, with each code explained. Boot partitions and WinRE |
-| `get_crash_history` | Blue screens, told apart from power loss and sleep failures. Dumps and live kernel reports, and the driver that a small dump points to |
+| `get_crash_history` | Blue screens, told apart from power loss and sleep failures. Graphics driver resets, and errors that NVIDIA's driver logged. Dumps and live kernel reports, and the driver that a small dump points to |
 | `get_devices` | Devices with a problem, with the code explained. The age of each driver, and older and newer versions on the PC |
 | `get_recovery_options` | For lost files: SSD or HDD, TRIM, free space, shadow copies (admin), File History, OneDrive, and whether winfr is installed |
 | `get_user_folders` | Where Desktop, Documents and Pictures really are, and whether OneDrive backs them up |

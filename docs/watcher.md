@@ -24,6 +24,8 @@ It's off unless you ask for it:
 | `repair.hardware-errors-corrected` | WHEA-Logger 17, 19, 47, at 20 a day |
 | `repair.update-failures` | WindowsUpdateClient 20, at two a week. It skips 0x80073D02, a Store app that was open, because the Store tries again |
 | `services.service-crashes` | Service Control Manager 7031, 7034, at three a day |
+| `drivers.graphics-reset` | Display 4101, at two a week |
+| `drivers.nvidia-errors` | nvlddmkm 13, 14, 153, at ten a week |
 | Changes | WindowsUpdateClient 19, Servicing 9 (Windows features, in the Setup log), Service Control Manager 7045, UserPnp 20001, MsiInstaller 1033 and 1034 |
 
 ## Writing a rule

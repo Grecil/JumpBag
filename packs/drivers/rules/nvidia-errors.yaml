@@ -1,0 +1,17 @@
+id: drivers.nvidia-errors
+title: The NVIDIA driver keeps logging errors
+kind: events
+severity: warning
+when:
+  log: System
+  provider: nvlddmkm
+  ids: [13, 14, 153]
+  count: 10
+  within_hours: 168
+explain: >-
+  NVIDIA's graphics driver logged {count} errors in the last {window} (latest {last}). One crash or hang
+  can write several. If games crashed or the screen went black at that time, the driver, a GPU overclock
+  or the card is the likely cause. If nothing happened then, they need no action.
+next: >-
+  get_crash_history groups them by time and shows what the driver wrote. The jumpbag skill's graphics
+  playbook has the steps.

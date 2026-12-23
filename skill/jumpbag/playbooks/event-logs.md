@@ -39,6 +39,7 @@ Filter by `ProviderName` when IDs are reused by different sources. Use `-MaxEven
 | File system corruption | System | Ntfs | 55, 98 |
 | Hardware errors (CPU, RAM, PCIe) | System | Microsoft-Windows-WHEA-Logger | 17, 18, 19, 47 (17 and 47 are corrected; 18 is fatal) |
 | GPU driver crashed and recovered | System | Display | 4101 |
+| NVIDIA driver errors, often with no 4101 beside them | System | nvlddmkm | 13, 14, 153 |
 | A service failed | System | Service Control Manager | 7000, 7001, 7009, 7023, 7031, 7034 |
 | A driver failed to load | System | Microsoft-Windows-Kernel-PnP | 219 |
 | Windows Update results | System | Microsoft-Windows-WindowsUpdateClient | 19 (installed), 20 (failed) |
@@ -51,7 +52,7 @@ Filter by `ProviderName` when IDs are reused by different sources. Use `-MaxEven
 - **Kernel-Power 41 with no blue screen (1001)** usually means power loss, a held power button, a drained battery, or overheating. If they repeat under load, suspect the power supply or cooling.
 - **WHEA 18, or many 17/19** points at hardware: CPU, RAM, an overclock, or a motherboard problem. Suggest undoing overclocks and running a memory test (`mdsched`).
 - **Disk 7, 51 or 153, or Ntfs 55** means back up now, then check disk health.
-- **Display 4101** repeating means GPU driver problems or an unstable GPU; update the driver from the vendor.
+- **Display 4101 or nvlddmkm 13, 14, 153** repeating means GPU driver problems or an unstable GPU. `get_crash_history` groups them by hang; follow the graphics playbook. Provider `disk` also has a 153, which is something else.
 - **Many Service Control Manager 7031 or 7034 for one service** means it keeps crashing; check its app's updates.
 
 ## Exporting for someone else

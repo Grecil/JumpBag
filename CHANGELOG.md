@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **`get_crash_history` shows graphics driver resets.** Sometimes the graphics driver stops responding, and Windows restarts it without a blue screen. A game closes or the screen goes black for a moment. JumpBag now lists each time, and the errors that NVIDIA's driver logs itself.
+- **The watcher tells you when that keeps happening.** It has two new rules, one for Windows' event and one for NVIDIA's.
+- **A graphics playbook for the agent.** It covers driver resets, games that crash or go black, DirectX error codes, missing files such as `d3dx9_43.dll`, a hot GPU, and which GPU an app uses.
+
 ## 0.1.0
 
 This is the first full release of JumpBag. It gives an AI agent 39 tools that find out what's wrong with a Windows PC, and 117 actions that fix things. Most of the actions can be undone. The [README](https://github.com/Grecil/JumpBag#readme) explains what it does.

@@ -1,0 +1,17 @@
+id: drivers.graphics-reset
+title: The graphics driver stopped responding
+kind: events
+severity: warning
+when:
+  log: System
+  provider: Display
+  ids: [4101]
+  count: 2
+  within_hours: 168
+explain: >-
+  The graphics driver stopped responding and Windows restarted it {count} time(s) in the last {window}
+  (latest {last}). The screen freezes or goes black for a moment, and a game or app can close. The usual
+  causes are the driver, a GPU overclock and overheating.
+next: >-
+  get_crash_history names the driver and lists each time. The jumpbag skill's graphics playbook has the
+  steps, and drivers.rollback-display goes back to the previous driver.
