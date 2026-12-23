@@ -249,13 +249,24 @@ public static class InstallLayout
     {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from).OrderByDescending(f => Path.GetFileName(f) == SkillMarker))
-            File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
+            CopyFile(file, to);
         foreach (var folder in Directory.GetDirectories(from))
             Mirror(folder, Path.Combine(to, Path.GetFileName(folder)));
         foreach (var file in Directory.GetFiles(to).Where(f => !File.Exists(Path.Combine(from, Path.GetFileName(f)))))
             File.Delete(file);
         foreach (var folder in Directory.GetDirectories(to).Where(f => !Directory.Exists(Path.Combine(from, Path.GetFileName(f)))))
             Directory.Delete(folder, recursive: true);
+    }
+
+    /// <summary>
+    /// Copies a file without its "downloaded from the internet" mark, as an installer does. File.Copy keeps the mark,
+    /// and with it SmartScreen can stop every admin session and the tray icon.
+    /// </summary>
+    public static void CopyFile(string file, string folder)
+    {
+        var copy = Path.Combine(folder, Path.GetFileName(file));
+        File.Copy(file, copy, overwrite: true);
+        File.Delete(copy + ":Zone.Identifier");
     }
 
     /// <summary>Removes JumpBag's skill. The marker goes last, so a file that a program holds leaves a folder that the next run still recognizes.</summary>

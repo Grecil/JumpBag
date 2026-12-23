@@ -149,9 +149,6 @@ public static class McpClients
 
     private static string EditToml(string? existing, string? command)
     {
-        if (command is not null && command.Contains('\'', StringComparison.Ordinal))
-            throw new InvalidDataException("The server's path contains a quote, which Codex's settings can't hold as written.");
-
         var lines = Lines(existing ?? "").ToList();
         var ours = new List<int>(); // every line of our table and its sub-tables
         var tables = new List<int>(); // where our table itself starts: more than one, and Codex can't load the file
@@ -204,8 +201,9 @@ public static class McpClients
         return lines.Count == 0 ? "" : string.Join(Environment.NewLine, lines) + Environment.NewLine;
     }
 
-    // A TOML literal string: backslashes stay as they are.
-    private static string[] TomlEntry(string command) => [$"[mcp_servers.{ServerName}]", $"command = '{command}'", "args = []"];
+    // A TOML literal string: backslashes stay as they are. It can't hold an apostrophe (C:\Users\O'Neil), a basic string can.
+    private static string[] TomlEntry(string command) =>
+        [$"[mcp_servers.{ServerName}]", command.Contains('\'', StringComparison.Ordinal) ? $"command = \"{command.Replace(@"\", @"\\", StringComparison.Ordinal)}\"" : $"command = '{command}'", "args = []"];
 
     private static InvalidDataException CantEditToml(string? command) => new(
         "This file already names jumpbag in a way that setup can't change safely, so it was left as it is. " +

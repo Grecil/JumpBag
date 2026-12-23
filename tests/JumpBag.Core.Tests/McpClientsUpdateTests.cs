@@ -121,6 +121,20 @@ public sealed class McpClientsUpdateTests
     }
 
     [Fact]
+    public void CodexTakesAPathWithAnApostrophe()
+    {
+        const string Server = @"C:\Users\Zoë O'Neil\AppData\Local\JumpBag\current\jumpbag-mcp.exe";
+
+        var added = McpClients.Edit(McpConfigFormat.CodexToml, "", Server);
+        var again = McpClients.Edit(McpConfigFormat.CodexToml, added, Server);
+
+        Assert.Contains(@"command = ""C:\\Users\\Zoë O'Neil\\AppData\\Local\\JumpBag\\current\\jumpbag-mcp.exe""", added, StringComparison.Ordinal);
+        Assert.Equal(Server, McpClients.RegisteredCommand(McpConfigFormat.CodexToml, added));
+        Assert.Equal(added, again);
+        Assert.Equal("", McpClients.Edit(McpConfigFormat.CodexToml, added, null));
+    }
+
+    [Fact]
     public void KeepsUserOptionsInMcpServersJson()
     {
         var existing = $$"""

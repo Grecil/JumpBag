@@ -231,7 +231,7 @@ internal static class SetupCommand
             stdout.WriteLine($"Installing JumpBag {version} to {folder}");
             try
             {
-                CopyFolder(source, folder);
+                InstallLayout.Mirror(source, folder);
             }
             catch
             {
@@ -259,17 +259,6 @@ internal static class SetupCommand
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-
-    private static void CopyFolder(string from, string to)
-    {
-        if (!Directory.Exists(from))
-            return;
-        Directory.CreateDirectory(to);
-        foreach (var file in Directory.GetFiles(from))
-            File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
-        foreach (var folder in Directory.GetDirectories(from))
-            CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));
-    }
 
     private static void TryDelete(string folder)
     {
@@ -642,7 +631,7 @@ internal static class SetupCommand
             InstallLayout.Mirror(Path.Combine(source, "packs"), Path.Combine(root, "packs"));
             var serviceDir = Path.Combine(root, "service");
             Directory.CreateDirectory(serviceDir);
-            File.Copy(Path.Combine(source, "jumpbag-service.exe"), Path.Combine(serviceDir, "jumpbag-service.exe"), overwrite: true);
+            InstallLayout.CopyFile(Path.Combine(source, "jumpbag-service.exe"), serviceDir);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

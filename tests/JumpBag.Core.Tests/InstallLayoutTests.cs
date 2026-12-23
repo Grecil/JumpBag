@@ -204,6 +204,22 @@ public sealed class InstallLayoutTests : IDisposable
     }
 
     [Fact]
+    public void InstalledFilesLoseTheDownloadedMark()
+    {
+        var from = Directory.CreateDirectory(Path.Combine(root, "from")).FullName;
+        File.WriteAllText(Path.Combine(from, "a.exe"), "x");
+        File.WriteAllText(Path.Combine(from, "a.exe:Zone.Identifier"), "[ZoneTransfer]\r\nZoneId=3");
+        File.WriteAllText(Path.Combine(from, "b.exe"), "x"); // never had a mark
+
+        InstallLayout.Mirror(from, Path.Combine(root, "to"));
+
+        Assert.True(File.Exists(Path.Combine(root, "to", "b.exe")));
+        Assert.Equal("x", File.ReadAllText(Path.Combine(root, "to", "a.exe")));
+        Assert.False(File.Exists(Path.Combine(root, "to", "a.exe:Zone.Identifier")));
+        Assert.True(File.Exists(Path.Combine(from, "a.exe:Zone.Identifier")));
+    }
+
+    [Fact]
     public void ASkillWithAnOpenFileIsStillOursOnTheNextRemoval()
     {
         var skill = Directory.CreateDirectory(Path.Combine(root, "skill", "playbooks")).Parent!.FullName;
