@@ -100,7 +100,7 @@ public static class AccountsCollector
 
     internal sealed record RawAccount(string Sid, LocalAccount Account);
 
-    private static readonly TimeSpan AccountsTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan AccountsTimeout = TimeSpan.FromSeconds(60); // takes under a second, but a fresh or busy PC needed more than 15
 
     /// <summary>Local accounts with their source (local or Microsoft account) through Windows PowerShell's LocalAccounts module, which reads them from Windows' account database.</summary>
     internal static List<RawAccount> Accounts(List<string> notes, IReadOnlyCollection<string>? administrators, string? powerShellHome = null)

@@ -69,7 +69,7 @@ public sealed class AccountsTests : IDisposable
         var report = AccountsCollector.Collect();
 
         Assert.NotNull(report.Uac);
-        Assert.Contains(report.Accounts, a => a.Name.Equals(Environment.UserName, StringComparison.OrdinalIgnoreCase));
+        Assert.True(report.Accounts.Exists(a => a.Name.Equals(Environment.UserName, StringComparison.OrdinalIgnoreCase)), string.Join(" ", report.Notes));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class AccountsTests : IDisposable
     {
         var timeoutNotes = new List<string>();
         Assert.Empty(AccountsCollector.ParseAccounts(new ProcessResult(-1, "", "", TimedOut: true), timeoutNotes));
-        Assert.Contains(timeoutNotes, n => n.Contains("timed out after 15 s", StringComparison.Ordinal));
+        Assert.Contains(timeoutNotes, n => n.Contains("timed out after 60 s", StringComparison.Ordinal));
 
         var stderrNotes = new List<string>();
         var err = "The specified module 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Microsoft.PowerShell.LocalAccounts' was not loaded because no valid module file was found in any module directory.\r\n";
