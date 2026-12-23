@@ -18,6 +18,18 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
     steps:
+      # The tests start JumpBag, and the runner is elevated. JumpBag refuses to run elevated from a folder that
+      # another account can change, and the runner's drive lets other accounts change its folders.
+      - name: Close the workspace to other accounts
+        shell: pwsh
+        run: |
+          $folder = Split-Path $env:RUNNER_WORKSPACE
+          icacls ([IO.Path]::GetPathRoot($folder))
+          icacls $folder
+          icacls $folder /reset
+          icacls $folder /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${env:USERNAME}:(OI)(CI)F"
+          icacls $folder
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
