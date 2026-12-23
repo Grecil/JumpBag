@@ -16,17 +16,15 @@ jobs:
 
     steps:
       # The tests start JumpBag, and the runner is elevated. JumpBag refuses to run elevated from a folder that
-      # another account can change, and the runner's drive lets other accounts change its folders.
+      # another account can change. On the runner, NETWORK SERVICE owns the drive, and Users can add files to its folders.
       - name: Close the workspace to other accounts
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $folder = Split-Path $env:RUNNER_WORKSPACE
-          icacls ([IO.Path]::GetPathRoot($folder))
-          icacls $folder
+          icacls ([IO.Path]::GetPathRoot($folder)) /setowner '*S-1-5-32-544'
           icacls $folder /reset
           icacls $folder /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${env:USERNAME}:(OI)(CI)F"
-          icacls $folder
-          Get-Acl ([IO.Path]::GetPathRoot($folder)), $folder, $env:RUNNER_WORKSPACE, $env:GITHUB_WORKSPACE | Format-List Path, Owner, AccessToString
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
