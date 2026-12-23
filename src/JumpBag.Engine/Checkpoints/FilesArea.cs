@@ -194,8 +194,9 @@ internal sealed class FilesArea : ICheckpointArea
                 {
                     attributes = File.GetAttributes(file.Path);
                     File.SetAttributes(file.Path, FileAttributes.Normal); // a read-only or hidden file can't be overwritten
-                    // Moved, not deleted or overwritten, unless there's a copy of it: it may be someone's work.
-                    if (file.Old is null || !copies.Contains((file.Path.ToUpperInvariant(), HashOf(file.Path))))
+                    // Moved, not deleted or overwritten, unless there's a copy of it: it may be someone's work. A link always
+                    // is: writing to it would overwrite the file that it leads to.
+                    if (file.Old is null || new FileInfo(file.Path).LinkTarget is not null || !copies.Contains((file.Path.ToUpperInvariant(), HashOf(file.Path))))
                         aside = MoveAside(folder, file.Path);
                 }
 

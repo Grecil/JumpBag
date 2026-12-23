@@ -197,6 +197,35 @@ public sealed class FilesAreaSafetyTests : IDisposable
     }
 
     [Fact]
+    public void RollbackDoesntWriteThroughALinkThatReplacedAFile()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(scratch, "replaced")).FullName;
+        var file = Path.Combine(root, "settings.txt");
+        var target = Path.Combine(scratch, "dotfile.txt");
+        File.WriteAllText(file, "old");
+        File.WriteAllText(target, "newer");
+        var checkpoint = CaptureFiles(root);
+        File.Delete(file);
+        try
+        {
+            File.CreateSymbolicLink(file, target);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return; // Creating a symbolic link needs Developer Mode or administrator rights on Windows.
+        }
+
+        // The state before the rollback holds the content, as a real rollback's does.
+        var log = new RestoreLog { Before = machine.Store.FolderOf(CaptureFiles(root).Id) };
+        new FilesArea().Restore(checkpoint, machine.Store.FolderOf(checkpoint.Id), machine.Diff(checkpoint).Changes, log);
+
+        Assert.True(Assert.Single(log.Results).Ok);
+        Assert.Equal("newer", File.ReadAllText(target));
+        Assert.Equal("old", File.ReadAllText(file));
+        Assert.Null(new FileInfo(file).LinkTarget);
+    }
+
+    [Fact]
     public void RollbackLeavesNewerFileAloneWhenMovingAsideFails()
     {
         var root = Path.Combine(scratch, "locked-newer");

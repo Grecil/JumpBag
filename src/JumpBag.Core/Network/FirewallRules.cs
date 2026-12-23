@@ -125,6 +125,7 @@ public static class FirewallRules
         return new FirewallReport
         {
             Enabled = enabled,
+            OtherFirewall = SecurityCollector.OtherFirewall(enabled, notes),
             ActiveProfiles = active,
             BlockOutboundByDefault = blockByDefault,
             OutboundBlockRules = WithLocalIds(outboundBlocks, notes),

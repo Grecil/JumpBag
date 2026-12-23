@@ -39,6 +39,7 @@
 - `diff` no longer names an undone action as the cause of a change.
 - **Rollback didn't put back the proxy settings that Windows uses.** It put back only a copy of them, and `diff` didn't show the rest. Now both cover all of them. Checkpoints from earlier versions don't hold these settings, and rollback leaves them alone.
 - **A file that rollback set aside could block later commands with administrator rights.** The file kept its old permissions, so another account could sometimes change it. Now it gets the permissions of the checkpoint's folder. Rollback removes a link that was added since, and names what it leads to. It doesn't touch that file.
+- **Rollback could overwrite the wrong file through a link.** If a link had replaced a saved file since the checkpoint, rollback wrote the old content to the file that the link leads to. Now it removes the link and puts the saved file back in its place.
 - **Rollback could leave hibernation off when it was on before.** This happened when Windows had no saved value for it at the checkpoint. Now rollback works out what Windows used then.
 - **Rollback of the firewall could drop a rule that an app needs.** When an app update made its rule again for the new version, importing the old policy removed it. Now rollback writes the saved rules to the registry instead, and they apply after a restart.
 - JumpBag skips a checkpoint whose record names another folder. So a damaged or changed record can't make it delete the wrong folder.
