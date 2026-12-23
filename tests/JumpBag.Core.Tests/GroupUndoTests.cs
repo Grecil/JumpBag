@@ -263,6 +263,9 @@ public sealed class GroupUndoTests : IDisposable
         Assert.Contains("Stopped there. 1 undone", run.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>What UndoSince passes, as the commands it suggests repeat it.</summary>
+    private string Folders => $" --journal \"{Path.Combine(root, "journal")}\" --packs \"{Path.Combine(root, "packs")}\"";
+
     [Fact]
     public void UndoSinceStopsBeforeAnythingWhenAnOlderVersionOfTheActionMadeOne()
     {
@@ -278,7 +281,7 @@ public sealed class GroupUndoTests : IDisposable
 
         Assert.Equal(1, run.ExitCode);
         Assert.Contains($"{first.Id} can't be undone: test.flag.set changed from 0.9.0 to 1.0.0", run.Output, StringComparison.Ordinal);
-        Assert.Contains("'jumpbag undo <id>'", run.Output, StringComparison.Ordinal);
+        Assert.Contains($"'jumpbag undo{Folders} <id>'", run.Output, StringComparison.Ordinal);
         Assert.EndsWith("Nothing was changed.", run.Output.TrimEnd(), StringComparison.Ordinal);
         Assert.Equal("two", Flag());
     }
@@ -387,7 +390,7 @@ public sealed class GroupUndoTests : IDisposable
         var run = UndoSince(a.Id, "--only", $"{a.Id},{b.Id}");
 
         Assert.Equal(1, run.ExitCode);
-        Assert.Contains($"'jumpbag undo --since {a.Id} --only {a.Id},{b.Id} --yes'", run.Output, StringComparison.Ordinal);
+        Assert.Contains($"'jumpbag undo{Folders} --since {a.Id} --only {a.Id},{b.Id} --yes'", run.Output, StringComparison.Ordinal);
     }
 
     [Fact]

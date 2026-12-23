@@ -118,6 +118,23 @@ public sealed class EnginePathAndAdviceTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("rel-1", result.Output, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SuggestedCommandsKeepTheFoldersTheCommandWasGiven()
+    {
+        string Run(params string[] args)
+        {
+            var result = ProcessRunner.Run("dotnet", [JournalDurabilityTests.FindCliDll(), .. args], TimeSpan.FromSeconds(30), workingDirectory: root)!;
+            return result.Output + result.Error;
+        }
+
+        Directory.CreateDirectory(Path.Combine(root, "packs"));
+        var journal = Path.Combine(root, "my journal");
+        new Journal(journal).Save(Entry("rel-1", 1, Outcomes.Committed));
+
+        var given = $" --journal \"{journal}\" --packs \"{Path.Combine(root, "packs")}\"";
+        Assert.Contains($"'jumpbag journal{given}' lists them", Run("undo", "--since", "missing", "--journal", @"my journal\", "--packs", "packs"), StringComparison.Ordinal);
+    }
 }
 
 /// <summary>Tests that set JUMPBAG_JOURNAL run alone: other tests start programs that inherit it.</summary>

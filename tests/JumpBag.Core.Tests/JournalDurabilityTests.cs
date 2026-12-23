@@ -195,13 +195,13 @@ public sealed class JournalDurabilityTests : IDisposable
         var listed = ProcessRunner.Run("dotnet", [dll, "journal", "--journal", JournalDir], TimeSpan.FromSeconds(30))!;
         Assert.Equal(0, listed.ExitCode);
         Assert.Contains("damaged", listed.Output, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("jumpbag journal resolve bad-cli", listed.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("jumpbag undo bad-cli", listed.Output, StringComparison.Ordinal);
+        Assert.Contains($"jumpbag journal --journal \"{JournalDir}\" resolve bad-cli", listed.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("jumpbag undo", listed.Output, StringComparison.Ordinal);
 
         var shown = ProcessRunner.Run("dotnet", [dll, "journal", "bad-cli", "--journal", JournalDir], TimeSpan.FromSeconds(30))!;
         Assert.Equal(1, shown.ExitCode);
         Assert.Contains("damaged", shown.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("jumpbag journal resolve bad-cli", shown.Error, StringComparison.Ordinal);
+        Assert.Contains($"jumpbag journal --journal \"{JournalDir}\" resolve bad-cli", shown.Error, StringComparison.Ordinal);
 
         var resolved = ProcessRunner.Run("dotnet", [dll, "journal", "resolve", "bad-cli", "--journal", JournalDir], TimeSpan.FromSeconds(30))!;
         Assert.Equal(0, resolved.ExitCode);

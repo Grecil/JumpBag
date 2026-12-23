@@ -21,6 +21,7 @@ internal static class Cli
         if (JumpBag.Engine.Session.SessionRequest.IsForwarded(args) && !Elevation.IsElevated() && JumpBag.Engine.Session.SessionClient.IsOpen())
             return SessionCommands.Forward(args, stdout, stderr);
 
+        (stdout, stderr) = (SuggestionWriter.For(args, stdout), SuggestionWriter.For(args, stderr));
         switch (args)
         {
             case []:
