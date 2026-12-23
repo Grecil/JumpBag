@@ -47,6 +47,9 @@ public sealed record SharingReport
     /// <summary>Whether the firewall is on at all, for each kind of network. Where it's off, the rules block nothing.</summary>
     public Dictionary<string, bool?> FirewallOn { get; init; } = [];
 
+    /// <summary>Another firewall app that's on, read only when Windows Firewall is off for some kind of network.</summary>
+    public string? OtherFirewall { get; init; }
+
     public List<FirewallGroup> Firewall { get; init; } = [];
     public Dictionary<string, ServiceStatus> Services { get; init; } = [];
     public List<ShareInfo> Shares { get; init; } = [];
@@ -127,10 +130,12 @@ public static class SharingCollector
             CredentialGuard = guard is null ? null : Wmi.Value(guard, "SecurityServicesRunning") is Array a && a.Cast<object>().Select(Convert.ToInt32).Contains(1),
         };
 
+        var firewallOn = FirewallRules.State(notes).On;
         var report = new SharingReport
         {
             Networks = networks,
-            FirewallOn = FirewallRules.State(notes).On,
+            FirewallOn = firewallOn,
+            OtherFirewall = SecurityCollector.OtherFirewall(firewallOn, notes),
             Firewall = groups,
             Services = services,
             Shares = shares,
@@ -213,7 +218,7 @@ public static class SharingCollector
 
         var unfiltered = r.Networks.Where(n => !Filtered(n.Category)).ToList();
         var reachable = new[] { r.RemoteDesktop.Enabled ? "Remote Desktop" : null, r.Shares.Count > 0 ? $"the shared folders ({string.Join(", ", r.Shares.Select(s => s.Name))})" : null }.OfType<string>().ToList();
-        if (unfiltered.Count > 0 && reachable.Count > 0)
+        if (unfiltered.Count > 0 && reachable.Count > 0 && r.OtherFirewall is null)
             findings.Add($"Windows Firewall is off for {string.Join(" and ", unfiltered.Select(n => n.Category).Distinct())} networks, so other PCs on {string.Join(" and ", unfiltered.Select(n => n.Adapter))} can reach {string.Join(" and ", reachable)}, whatever the firewall's rules say. Windows Security > Firewall & network protection turns it on.");
 
         foreach (var network in r.Networks.Where(n => n.Category == "Public" && r.Shares.Count > 0 && !OnFor(Find("File and Printer Sharing"), "Public")))

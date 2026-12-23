@@ -487,6 +487,16 @@ public class NetworkLadderTests
         Assert.Equal("agent-test-block", fix.Parameters["rule"]);
     }
 
+    [Theory]
+    [InlineData(null, "warning")] // none, or not known
+    [InlineData("Another Firewall", "ok")]
+    public void WindowsFirewallOffIsFineWhenAnotherOneIsOn(string? other, string status)
+    {
+        var o = Healthy() with { Firewall = new FirewallReport { Enabled = new() { ["private"] = false }, OtherFirewall = other } };
+
+        Assert.Equal(status, NetworkDiagnoser.Evaluate(o)[^1].Status);
+    }
+
     [Fact]
     public void ABrokenProxyIsFoundWhenDirectConnectionsWork()
     {

@@ -57,7 +57,7 @@ public static partial class SecurityCollector
             UserIsAdministrator = Elevation.UserIsAdministrator(),
             Antivirus = [.. Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM AntiVirusProduct", notes, "Antivirus products").Select(Product).Select(p => new AntivirusProduct(p.Name, p.Enabled, p.UpToDate))],
             Defender = Defender(notes),
-            FirewallProducts = [.. Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM FirewallProduct", notes, "Firewall products").Select(Product).Select(p => new FirewallProduct(p.Name, p.Enabled))],
+            FirewallProducts = ReadFirewallProducts(notes),
             FirewallService = firewall.Service,
             FirewallEnabled = firewall.On,
             SecureBoot = Reg.Int(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") switch
@@ -98,9 +98,18 @@ public static partial class SecurityCollector
         return problems;
     }
 
+    private static List<FirewallProduct> ReadFirewallProducts(List<string> notes) =>
+        [.. Wmi.Query(Wmi.SecurityCenter, "SELECT displayName, productState FROM FirewallProduct", notes, "Firewall products").Select(Product).Select(p => new FirewallProduct(p.Name, p.Enabled))];
+
+    /// <summary>The other firewall app that's on, when Windows Firewall is off for some kind of network. Null when there's none, or when it can't be told.</summary>
+    internal static string? OtherFirewall(IReadOnlyDictionary<string, bool?> windowsFirewall, List<string> notes) =>
+        windowsFirewall.Values.Contains(false) ? OtherFirewall(ReadFirewallProducts(notes)) : null;
+
+    private static bool AnotherFirewallIsOn(SecurityReport r) => OtherFirewall(r.FirewallProducts) is not null;
+
     /// <summary>Windows Firewall isn't another firewall, should Security Center list it too.</summary>
-    private static bool AnotherFirewallIsOn(SecurityReport r) =>
-        r.FirewallProducts.Any(p => p.Enabled == true && !p.Name.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase) && !p.Name.StartsWith("Microsoft Defender", StringComparison.OrdinalIgnoreCase));
+    internal static string? OtherFirewall(List<FirewallProduct> products) =>
+        products.FirstOrDefault(p => p.Enabled == true && !p.Name.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase) && !p.Name.StartsWith("Microsoft Defender", StringComparison.OrdinalIgnoreCase))?.Name;
 
     private static string? FirewallServiceOff(SecurityReport r) => r.FirewallService is "stopped" or "disabled"
         ? $"Windows Firewall's service (mpssvc) {(r.FirewallService == "disabled" ? "is disabled" : "isn't running")}, so the firewall blocks nothing, although its settings can still say that it's on. Often a tuning tool did this. Set Start to 2 under HKLM\\SYSTEM\\CurrentControlSet\\Services\\mpssvc with registry.machine-value.set (it asks for a yes first), then restart."

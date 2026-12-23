@@ -177,6 +177,16 @@ public class WslTests
         Assert.Equal("The WSL service is disabled (WSLService: stopped, start disabled), so WSL fails with 0x80070422: services.start-type.set name=WSLService start_type=Automatic.", Assert.Single(WslCollector.Problems(disabled)));
     }
 
+    [Theory]
+    [InlineData(null, "Service: not found.")]
+    [InlineData("WSLService", "Service: WSLService: stopped, start disabled.")]
+    public void TheDisabledServiceErrorSaysHowTheServiceIsNow(string? service, string expected)
+    {
+        var report = Report(wsl: new WslInfo { Kind = "store", ServiceName = service, Service = service is null ? null : new("Stopped", "Disabled") });
+
+        Assert.Contains(expected, WslCollector.Relate(Assert.Single(WslErrors.Match("0x80070422")), report));
+    }
+
     [Fact]
     public void OffersTheFeatureWhenVirtualMachinePlatformIsOff()
     {

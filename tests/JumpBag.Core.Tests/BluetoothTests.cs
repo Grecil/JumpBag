@@ -53,6 +53,15 @@ public sealed class BluetoothTests
     }
 
     [Fact]
+    public void ASupportServiceThatIsntRunningIsAFindingNotAProblem()
+    {
+        var report = Report(service: new ServiceStatus("Stopped", "Manual"), devices: new BluetoothDevice("Mouse", "classic", false, null, null));
+
+        Assert.Empty(BluetoothCollector.Problems(report));
+        Assert.StartsWith("The Bluetooth Support Service isn't running", Assert.Single(BluetoothCollector.Findings(report)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void FlagsLowBatteryAndDevicesNeedingRePairing()
     {
         var findings = BluetoothCollector.Findings(Report(devices:

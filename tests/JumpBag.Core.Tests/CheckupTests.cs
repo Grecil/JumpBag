@@ -87,14 +87,16 @@ public sealed class CheckupTests
             ["findings"] = new JsonArray(
                 Finding("repair.unexpected-shutdown", "warning", shutdown),
                 Finding("repair.blue-screen", "critical", shutdown.AddMinutes(2)),
+                Finding("repair.unexpected-shutdown", "warning", shutdown.AddMinutes(6)), // the PC lost power again, soon after
                 Finding("repair.unexpected-shutdown", "warning", shutdown.AddHours(-3))), // another one, without a blue screen
         };
 
         var report = Checkup.Checkup.Build([Report("watcher", watcher.ToJsonString())], [], [], DateTimeOffset.Now, 1);
 
-        Assert.Equal(2, report.Findings.Count);
+        Assert.Equal(3, report.Findings.Count);
         Assert.StartsWith("repair.blue-screen", report.Findings[0].Text, StringComparison.Ordinal);
-        Assert.Contains($"{shutdown.AddHours(-3):O}", report.Findings[1].Text, StringComparison.Ordinal);
+        Assert.Contains($"{shutdown.AddMinutes(6):O}", report.Findings[1].Text, StringComparison.Ordinal);
+        Assert.Contains($"{shutdown.AddHours(-3):O}", report.Findings[2].Text, StringComparison.Ordinal);
     }
 
     [Fact]

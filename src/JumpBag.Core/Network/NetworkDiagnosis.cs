@@ -550,7 +550,7 @@ public static partial class NetworkDiagnoser
         LocalConfig(apps, o);
 
         var off = o.Firewall.Enabled.Where(p => p.Value == false).Select(p => p.Key).ToList();
-        if (off.Count > 0)
+        if (off.Count > 0 && o.Firewall.OtherFirewall is null)
             apps.Warn($"Windows Firewall is off for the {string.Join(" and ", off)} profile. Turn it back on in Windows Security, Firewall & network protection.");
 
         if (!internetFailed)

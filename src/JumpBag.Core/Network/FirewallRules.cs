@@ -25,6 +25,10 @@ public sealed record FirewallRule(
 public sealed record FirewallReport
 {
     public Dictionary<string, bool?> Enabled { get; init; } = [];
+
+    /// <summary>Another firewall app that's on, read only when Windows Firewall is off for some kind of network.</summary>
+    public string? OtherFirewall { get; init; }
+
     public List<string> ActiveProfiles { get; init; } = [];
 
     /// <summary>Active profiles that block outgoing connections unless a rule allows them.</summary>

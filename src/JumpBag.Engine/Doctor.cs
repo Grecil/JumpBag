@@ -79,7 +79,7 @@ public sealed class Doctor(
         if (WhatElseChanged() is { } differences)
         {
             output.WriteLine(differences);
-            if (Ask("Putting them back overwrites those changes (the journal keeps what it replaces). Type yes to go ahead: ") != "yes")
+            if (Ask("Putting them back overwrites any such changes (the journal keeps what it replaces). Type yes to go ahead: ") != "yes")
             {
                 output.WriteLine($"Nothing was changed. To put them back anyway: jumpbag undo --since {fixesKept[0]} --only {string.Join(',', fixesKept)} --yes");
                 return;

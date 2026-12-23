@@ -115,6 +115,16 @@ public sealed class SharingTests : IDisposable
         Assert.Contains(findings, f => f.Contains("open on Public networks", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(null, true)] // none, or not known
+    [InlineData("Another Firewall", false)]
+    public void WindowsFirewallOffIsFineWhenAnotherOneIsOn(string? other, bool warns)
+    {
+        var report = Healthy(r => r with { FirewallOn = new() { ["private"] = false }, OtherFirewall = other, RemoteDesktop = r.RemoteDesktop with { Enabled = true } });
+
+        Assert.Equal(warns, SharingCollector.Findings(report).Any(f => f.StartsWith("Windows Firewall is off", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void HomeEditionCantHostRemoteDesktop()
     {

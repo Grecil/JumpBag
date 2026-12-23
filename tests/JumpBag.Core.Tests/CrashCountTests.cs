@@ -105,6 +105,15 @@ public sealed class CrashCountTests
     }
 
     [Fact]
+    public void SaysWhenTheLogStartsLaterThanAsked()
+    {
+        var now = new DateTime(2026, 12, 20);
+        Assert.Contains("starts on 2026-12-01", CrashCollector.LogStartNote(new DateTime(2026, 12, 1), 90, now), StringComparison.Ordinal);
+        Assert.Null(CrashCollector.LogStartNote(new DateTime(2026, 1, 1), 90, now));
+        Assert.Null(CrashCollector.LogStartNote(null, 90, now));
+    }
+
+    [Fact]
     public void FindsTheMakersOfThisPcsDrivers()
     {
         Assert.Contains("Microsoft", TriageDump.CompanyOf("ntfs.sys"), StringComparison.Ordinal);

@@ -104,8 +104,28 @@ public static partial class CrashCollector
             notes.Add("The System event log could not be read.");
         }
 
+        if (LogStartNote(OldestEvent(), days, DateTime.Now) is { } note)
+            notes.Add(note);
         return OnePerRestart(result).OrderByDescending(e => e.Time).ToList();
     }
+
+    private static DateTime? OldestEvent()
+    {
+        try
+        {
+            using var reader = new EventLogReader(new EventLogQuery("System", PathType.LogName));
+            using var oldest = reader.ReadEvent();
+            return oldest?.TimeCreated;
+        }
+        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException)
+        {
+            return null; // Events already says that the log can't be read
+        }
+    }
+
+    internal static string? LogStartNote(DateTime? oldest, int days, DateTime now) => oldest > now.AddDays(-days)
+        ? $"The System event log starts on {oldest:yyyy-MM-dd}, so blue screens and shutdowns before that aren't listed here."
+        : null;
 
     /// <summary>
     /// After a blue screen, Windows writes Kernel-Power 41 and WER 1001 at the same start. They're one crash, and
