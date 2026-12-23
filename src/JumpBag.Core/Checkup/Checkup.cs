@@ -83,6 +83,7 @@ public static partial class Checkup
         new("settings", "get_everyday_settings", TimeSpan.FromSeconds(8), () => EverydaySettingsCollector.Collect()),
         new("folders", "get_user_folders", TimeSpan.FromSeconds(12), UserFoldersCollector.Collect),
         new("watcher", "get_watcher_findings", TimeSpan.FromSeconds(10), () => WatcherScan.Read()),
+        new("JumpBag", "jumpbag version", TimeSpan.FromSeconds(6), UpdateCheck.Collect),
     ];
 
     /// <summary>Tools a broad question may still need, which the checkup leaves out on purpose.</summary>

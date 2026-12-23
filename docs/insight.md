@@ -26,7 +26,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_boot_performance` | Boot times and what slowed them (admin), the last boot, Fast Startup, and the boots of the last 30 days |
 | `get_memory_usage` | RAM and commit charge, and the processes that use the most memory and CPU |
 | `get_kernel_memory` | The nonpaged and paged pools compared with RAM and uptime, the pool tags that use the most, and the driver behind each. For a PC that gets slower until you restart it |
-| `get_activity` | What's busy now: CPU and disk I/O for each process, how active each disk is, GPU use for each process, and Windows' own background work |
+| `get_activity` | What's busy now: CPU and disk I/O for each process, how active each disk is, GPU use for each process, and Windows' own background work. It shows JumpBag's own load separately, so run it when no other tool is running |
 | `get_power_status` | Sleep states, the plan's processor limits and wake timers, processor speed, two weeks of wakes and what caused them, and what blocks sleep now (admin) |
 | `get_installed_apps` | Desktop and Store apps with version, publisher, date and size |
 | `get_services` | Services with state, start mode and publisher |
@@ -107,7 +107,7 @@ To get them, the agent opens a session: `jumpbag session start` and the `start_s
 
 ## Privacy
 
-JumpBag itself sends nothing anywhere. The MCP server answers only the client that started it.
+JumpBag sends nothing about you or your PC anywhere. The MCP server answers only the client that started it. The network tools and the checkup send [test traffic](network.md#tools-and-commands), and the checkup asks GitHub for the list of JumpBag's releases.
 
 Nothing is masked or left out. The model client gets user and computer names, email addresses, serial numbers and Wi-Fi names as they are. It also gets MAC and Bluetooth addresses, environment variables and process command lines.
 
