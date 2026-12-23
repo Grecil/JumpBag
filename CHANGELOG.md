@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Rollback puts Defender's settings back.** It used to write them to the registry, where only Defender can write, so Windows refused. Now a checkpoint saves the settings through Defender, and rollback sets them the same way. It covers exclusions, attack surface reduction rules and controlled folder access too. Tamper Protection still has to be changed by hand, in the Windows Security app. While it's on, it can block a setting that lowers protection, and rollback names that setting. This needs a checkpoint taken with this version.
 - **Suggested commands keep your folders.** If you use `--journal`, `--packs` or `--checkpoints`, the commands that JumpBag suggests now repeat them. So you can copy a command and run it as it is.
 - **`get_activity` leaves out JumpBag's own work.** It used to count its own checks, so the processor looked busier than it was. Now it shows JumpBag's share separately, and says so when that share is large.
 - **The checkup tells you about a new version.** It asks GitHub for the list of JumpBag's releases. The request says nothing about you or your PC, and JumpBag never updates by itself.

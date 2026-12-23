@@ -221,6 +221,15 @@ public class CheckpointUpdatesTests
     }
 
     [Fact]
+    public void RollbackNeverWritesToDefendersOwnKey()
+    {
+        const string spynet = @"HKLM\SOFTWARE\Microsoft\Windows Defender\Spynet";
+        Assert.NotNull(Assert.Single(Compare(spynet, "SubmitSamplesConsent", DWord(1), DWord(2))).CantPutBack);
+        Assert.NotNull(Assert.Single(Compare(Snap((spynet, Values(("SubmitSamplesConsent", DWord(1))))), Snap())).CantPutBack);
+        Assert.Null(Assert.Single(Compare(@"HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet", "SubmitSamplesConsent", DWord(1), DWord(2))).CantPutBack);
+    }
+
+    [Fact]
     public void WindowsStartsItsInstallerByItselfWhileAnUpdateWaits()
     {
         const string installer = Set + @"\Services\TrustedInstaller";

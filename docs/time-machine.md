@@ -25,7 +25,7 @@ Before you run a tweak tool such as WinUtil, Win11Debloat or Sophia Script, read
 | `boot` | The boot configuration (BCD), elevated only | It copies each changed entry back from the saved copy, which is a boot hazard. Unlike the boot actions, it isn't tried once, and BitLocker isn't suspended. Have the BitLocker recovery key at hand first |
 | `features` | Optional Windows features, on or off, elevated only | DISM. It applies after a restart |
 | `apps` | Installed programs, your Store apps, and the Store apps installed for everyone | It registers a Store app again if its files are still on disk. It reinstalls nothing else, and uninstalls nothing |
-| `defender` | Microsoft Defender's exclusions, elevated only | `Add-MpPreference` and `Remove-MpPreference` |
+| `defender` | Microsoft Defender's exclusions and other lists (elevated only), and the settings that `Set-MpPreference` can change. Not the exclusions for one attack surface reduction rule, nor the proxy bypass list | `Set-MpPreference`, `Add-MpPreference` and `Remove-MpPreference`. Tamper Protection can block a setting that lowers protection. Rollback then names it. Only the Windows Security app can change Tamper Protection itself |
 
 The `registry` area covers:
 
@@ -35,7 +35,7 @@ The `registry` area covers:
 - **Privacy:** privacy and content delivery, speech and typing
 - **Policies:** in HKCU and HKLM
 - **Startup and sign-in:** Run keys, Winlogon, Image File Execution Options
-- **System:** the environment, Defender settings, Windows Update and System Restore settings, `HKCU\Software\Classes`, and all of `HKLM\SYSTEM\CurrentControlSet\Control` and `\Services`
+- **System:** the environment, Defender's Tamper Protection, Windows Update and System Restore settings, `HKCU\Software\Classes`, and all of `HKLM\SYSTEM\CurrentControlSet\Control` and `\Services`
 
 Group Policy files are there for a reason. Some tools write `Registry.pol` files. If those stayed, Windows would apply their policies again after a rollback.
 

@@ -371,6 +371,53 @@ public sealed class RegistryAreaRestoreTests : IDisposable
     }
 
     [Fact]
+    public void DefenderSettingsArePutBackThroughDefender()
+    {
+        const string rules = "AttackSurfaceReductionRules_Ids", folders = "ControlledFolderAccessProtectedFolders";
+        var old = new DefenderSettings
+        {
+            Values = { ["SubmitSamplesConsent"] = "1", ["DisableRealtimeMonitoring"] = "True", ["ProxyServer"] = null, ["ScanScheduleTime"] = "02:00:00", ["GoneInAnUpdate"] = "1" },
+            Lists = { [rules] = ["aa=1", "bb=2"], [folders] = [] },
+        };
+        var now = new DefenderSettings
+        {
+            Values = { ["SubmitSamplesConsent"] = "2", ["DisableRealtimeMonitoring"] = "False", ["ProxyServer"] = "p:80", ["ScanScheduleTime"] = "02:00:00", ["NewInAnUpdate"] = "1" },
+            Lists = { [rules] = ["aa=0", "bb=2"], [folders] = [@"C:\It's"] },
+        };
+
+        // As a checkpoint saves it: a setting without a value has to survive the file.
+        AreaFile.Write(tempDir, "settings.json", old);
+        var changes = DefenderArea.Compare(AreaFile.Read<DefenderSettings>(tempDir, "settings.json")!, now);
+
+        Assert.Equal(
+            [
+                "Set-MpPreference -SubmitSamplesConsent '1'",
+                "Set-MpPreference -DisableRealtimeMonitoring $true",
+                "Remove-MpPreference -ProxyServer",
+                "Add-MpPreference -AttackSurfaceReductionRules_Ids 'aa' -AttackSurfaceReductionRules_Actions '1'",
+                "Remove-MpPreference -AttackSurfaceReductionRules_Ids 'aa'",
+                "Remove-MpPreference -ControlledFolderAccessProtectedFolders 'C:\\It''s'",
+            ],
+            changes.Select(c => c.Key is DefenderSetting s ? DefenderArea.PutBack(s) : DefenderArea.PutBack((DefenderExclusion)c.Key!, c.What == "added")));
+        Assert.All(changes.Where(c => c.Hazard is not null), c => Assert.Equal("security", c.Hazard!.Kind));
+        // Not the rule that blocks again, nor the one that did nothing.
+        Assert.Equal(["SubmitSamplesConsent", "DisableRealtimeMonitoring", "ProxyServer", @$"{folders}: C:\It's"], changes.Where(c => c.Hazard is not null).Select(c => c.Item));
+    }
+
+    /// <summary>Rolling back to a weaker state has to say so, whatever form Defender gives the setting.</summary>
+    [Theory]
+    [InlineData("EnableNetworkProtection", "0", "1", true)]
+    [InlineData("MAPSReporting", "0", "2", true)]
+    [InlineData("DisableRealtimeMonitoring", "True", "False", true)]
+    [InlineData("DisableRealtimeMonitoring", "False", "True", false)]
+    public void PuttingBackAWeakerDefenderSettingIsAHazard(string name, string then, string now, bool hazard) =>
+        Assert.Equal(hazard, Assert.Single(DefenderArea.Compare(new DefenderSettings { Values = { [name] = then } }, new DefenderSettings { Values = { [name] = now } })).Hazard is not null);
+
+    [Fact]
+    public void AThreatActionWithoutAValueIsRemoved() => // Set-MpPreference refuses 0
+        Assert.Equal("Remove-MpPreference -SevereThreatDefaultAction", DefenderArea.PutBack(new DefenderSetting("SevereThreatDefaultAction", "0")));
+
+    [Fact]
     public void PerUserAppFallbackToDisplayIconAndUninstallStringWorks()
     {
         var appDir = Path.Combine(tempDir, "IconApp");
@@ -386,6 +433,22 @@ public sealed class RegistryAreaRestoreTests : IDisposable
 
         var changes = RegistryArea.Compare(old, now, new CheckpointInfo());
         Assert.NotNull(changes.Single(c => c.Item == classes + @"\IconApp.File").CantPutBack);
+    }
+
+    [Fact]
+    public void DefendersOwnQuirksAreWorkedAround()
+    {
+        // Removing an action for one threat works and still answers with an error, and a number can read back reversed.
+        Assert.EndsWith("-ErrorAction SilentlyContinue; exit 0", DefenderArea.PutBack(new DefenderExclusion("ThreatIDDefaultAction_Ids", "1605=6"), remove: true), StringComparison.Ordinal);
+        Assert.EndsWith("-ne '1') { Set-MpPreference -PerformanceModeStatus 0 }", DefenderArea.PutBack(new DefenderSetting("PerformanceModeStatus", "1")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFailedPowerShellCommandGivesItsMessageAndNoXml()
+    {
+        var result = AreaFile.PowerShell("throw 'no such setting'");
+        Assert.False(result!.Succeeded);
+        Assert.Equal("no such setting", AreaFile.Failure(result));
     }
 
     [Fact]

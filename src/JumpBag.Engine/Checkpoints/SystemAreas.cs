@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -22,11 +24,15 @@ internal static class AreaFile
     public static string Failure(ProcessResult? result) =>
         result is null ? "it couldn't be started" : (result.Error + " " + result.Output).Trim() is { Length: > 0 } text ? text : $"exit code {result.ExitCode}";
 
-    /// <summary>Runs a Windows PowerShell command line (for modules PowerShell 7 lacks: Defender, Appx).</summary>
+    /// <summary>
+    /// Runs a Windows PowerShell command line (for modules PowerShell 7 lacks: Defender, Appx). An error is its message
+    /// only: left to itself, Windows PowerShell writes errors and progress as XML when nobody sits at its console.
+    /// </summary>
     public static ProcessResult? PowerShell(string script) =>
         ProcessRunner.Run(
             Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes("$ErrorActionPreference = 'Stop'; " + script))],
+            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(
+                $"$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try {{ {script} }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}"))],
             TimeSpan.FromMinutes(5));
 
     /// <summary>A PowerShell string. PowerShell ends one at a curly quote too, so a path such as C:\It’s has to double those as well.</summary>
@@ -464,65 +470,176 @@ internal sealed class AppsArea : ICheckpointArea
     }
 }
 
+/// <summary>One item of a list that Defender keeps: an exclusion, or a rule and its action as "id=action".</summary>
 internal sealed record DefenderExclusion(string Kind, string Value);
 
-/// <summary>Microsoft Defender's exclusions (paths, extensions, processes, addresses). Reading them needs administrator rights.</summary>
+/// <summary>A Defender setting with one value, as the checkpoint saved it. Null when it had none.</summary>
+internal sealed record DefenderSetting(string Name, string? Value);
+
+/// <summary>
+/// Microsoft Defender's exclusions and settings, read and written through Defender itself: administrators can only read
+/// its registry key. Reading the exclusions needs administrator rights.
+/// </summary>
 internal sealed class DefenderArea : ICheckpointArea
 {
     public string Name => "defender";
 
     private const string FileName = "defender.json";
+    private const string SettingsFile = "defender-settings.json";
     private static readonly string[] Kinds = ["ExclusionPath", "ExclusionExtension", "ExclusionProcess", "ExclusionIpAddress"];
+
+    /// <summary>Two lists that belong together: the ids, and what to do for each.</summary>
+    private static readonly Dictionary<string, string> Actions = new(StringComparer.Ordinal)
+    {
+        ["AttackSurfaceReductionRules_Ids"] = "AttackSurfaceReductionRules_Actions",
+        ["ThreatIDDefaultAction_Ids"] = "ThreatIDDefaultAction_Actions",
+    };
+
+    /// <summary>Left out: Tamper Protection (the registry area shows it), lists that can only be replaced whole, and a switch of the command itself.</summary>
+    private static readonly string[] LeftOut =
+        ["DisableTamperProtection", "ProxyBypass", "AttackSurfaceReductionRules_RuleSpecificExclusions", "AttackSurfaceReductionRules_RuleSpecificExclusions_Id", "Force", .. Kinds, .. Actions.Values];
 
     public void Capture(CheckpointInfo info, string folder, List<string> notes)
     {
         if (Read(notes) is { } exclusions)
             AreaFile.Write(folder, FileName, exclusions);
+        if (ReadSettings(notes) is { } settings)
+            AreaFile.Write(folder, SettingsFile, settings);
     }
 
     public List<Change> Diff(CheckpointInfo info, string folder, List<string> notes)
     {
-        if (AreaFile.Read<List<DefenderExclusion>>(folder, FileName) is not { } old || Read(notes) is not { } now)
-            return [];
-        return Compare(old, now);
+        var changes = new List<Change>();
+        if (AreaFile.Read<List<DefenderExclusion>>(folder, FileName) is { } old && Read(notes) is { } now)
+            changes.AddRange(Compare(old, now));
+
+        // Checkpoints from before 0.1.0-beta.5 have no settings.
+        if (AreaFile.Read<DefenderSettings>(folder, SettingsFile) is { } then && ReadSettings(notes) is { } current)
+            changes.AddRange(Compare(then, current));
+        return changes;
     }
 
     internal static List<Change> Compare(List<DefenderExclusion> old, List<DefenderExclusion> now)
     {
         var changes = new List<Change>();
         foreach (var gone in old.Except(now))
-            changes.Add(Make("removed", gone, gone.Value, null));
+            changes.Add(Make("removed", gone));
         foreach (var added in now.Except(old))
-            changes.Add(Make("added", added, null, added.Value));
+            changes.Add(Make("added", added));
         return changes;
     }
 
-    private static Change Make(string what, DefenderExclusion exclusion, string? before, string? after) => new()
+    /// <summary>What differs, for the settings that both have: an update of Defender adds and drops some.</summary>
+    internal static List<Change> Compare(DefenderSettings old, DefenderSettings now)
+    {
+        var changes = new List<Change>();
+        foreach (var (name, value) in old.Values)
+        {
+            if (now.Values.TryGetValue(name, out var current) && current != value)
+            {
+                changes.Add(new Change
+                {
+                    Area = "defender",
+                    Item = name,
+                    What = "changed",
+                    Before = value ?? "(not set)",
+                    After = current ?? "(not set)",
+                    NeedsAdmin = true,
+                    Hazard = Lowers("changed", new DefenderSetting(name, value)),
+                    Key = new DefenderSetting(name, value),
+                });
+            }
+        }
+
+        foreach (var (kind, items) in old.Lists)
+        {
+            if (now.Lists.TryGetValue(kind, out var current))
+                changes.AddRange(Compare(items.ConvertAll(i => new DefenderExclusion(kind, i)), current.ConvertAll(i => new DefenderExclusion(kind, i))));
+        }
+
+        return changes;
+    }
+
+    /// <summary>
+    /// The hazard of putting a change back: any setting can take a protection away, except where it's plain that this
+    /// one doesn't (a protection turned on again, an exclusion dropped, a rule that blocks or a protected folder back).
+    /// </summary>
+    private static Hazard? Lowers(string what, object key)
+    {
+        var raises = key switch
+        {
+            DefenderSetting { Value: "False" } setting => setting.Name.StartsWith("Disable", StringComparison.Ordinal),
+            DefenderExclusion { Kind: "AttackSurfaceReductionRules_Ids" } rule => what == "added" ? rule.Value.EndsWith("=0", StringComparison.Ordinal) : rule.Value.EndsWith("=1", StringComparison.Ordinal),
+            DefenderExclusion { Kind: "ControlledFolderAccessProtectedFolders" } => what == "removed",
+            DefenderExclusion { Kind: "ControlledFolderAccessAllowedApplications" or "AttackSurfaceReductionOnlyExclusions" } => what == "added",
+            DefenderExclusion exclusion => what == "added" && Kinds.Contains(exclusion.Kind),
+            _ => false,
+        };
+        return raises ? null : Hazards.Registry(@"HKLM\SOFTWARE\Microsoft\Windows Defender", null, null);
+    }
+
+    private static Change Make(string what, DefenderExclusion exclusion) => new()
     {
         Area = "defender",
         Item = $"{exclusion.Kind}: {exclusion.Value}",
         What = what,
-        Before = before,
-        After = after,
         NeedsAdmin = true,
-        Hazard = what == "removed" ? Hazards.Script($"Add-MpPreference -{exclusion.Kind}").FirstOrDefault() : null,
+        Hazard = Lowers(what, exclusion),
         Key = exclusion,
     };
 
     public void Restore(CheckpointInfo info, string folder, IReadOnlyList<Change> changes, RestoreLog log)
     {
-        foreach (var change in changes)
+        // What was added goes first: a rule whose action changed is one of each, and has to end with its old action.
+        var done = new List<(Change Change, string Command)>();
+        foreach (var change in changes.OrderBy(c => c.What != "added"))
         {
-            var exclusion = (DefenderExclusion)change.Key!;
-            var verb = change.What == "added" ? "Remove-MpPreference" : "Add-MpPreference";
-            var result = AreaFile.PowerShell($"{verb} -{exclusion.Kind} {AreaFile.Quote(exclusion.Value)}");
-            log.Record(change, result is { Succeeded: true }, result is { Succeeded: true } ? $"{verb} -{exclusion.Kind}" : $"{verb} failed: {AreaFile.Failure(result)}");
+            var command = change.Key is DefenderSetting setting ? PutBack(setting) : PutBack((DefenderExclusion)change.Key!, change.What == "added");
+            var result = AreaFile.PowerShell(command);
+            if (result is { Succeeded: true })
+                done.Add((change, command));
+            else
+                log.Record(change, false, $"{command} failed: {AreaFile.Failure(result)}");
         }
+
+        // Defender can accept a change and then ignore it, without an error: Tamper Protection does that.
+        var unread = new List<string>();
+        var left = done.Count > 0 ? Diff(info, folder, unread) : [];
+        foreach (var (change, command) in done)
+        {
+            var ignored = left.Any(l => l.Item == change.Item && l.What == change.What);
+            log.Record(change, !ignored && unread.Count == 0, ignored
+                ? $"Defender ignored it. Most often Tamper Protection or a policy keeps {change.Item}: turn Tamper Protection off in Windows Security, then roll back again"
+                : unread.Count > 0 ? $"{command} ran, but Defender's settings couldn't be read back ({unread[0]})" : command);
+        }
+    }
+
+    internal static string PutBack(DefenderSetting setting) => setting.Value switch
+    {
+        null => $"Remove-MpPreference -{setting.Name}",
+        "0" when setting.Name.EndsWith("ThreatDefaultAction", StringComparison.Ordinal) => $"Remove-MpPreference -{setting.Name}", // 0 is "none set", and Set-MpPreference refuses it
+
+        // Some versions of Defender read back the opposite of the number they were given.
+        _ when setting.Name == "PerformanceModeStatus" =>
+            $"Set-MpPreference -{setting.Name} {AreaFile.Quote(setting.Value)}; if ((Get-MpPreference).{setting.Name} -ne {AreaFile.Quote(setting.Value)}) {{ Set-MpPreference -{setting.Name} {(setting.Value == "0" ? "1" : "0")} }}",
+        "True" or "False" => $"Set-MpPreference -{setting.Name} ${setting.Value.ToLowerInvariant()}",
+        _ => $"Set-MpPreference -{setting.Name} {AreaFile.Quote(setting.Value)}",
+    };
+
+    internal static string PutBack(DefenderExclusion item, bool remove)
+    {
+        var verb = remove ? "Remove-MpPreference" : "Add-MpPreference";
+        if (!Actions.TryGetValue(item.Kind, out var actions))
+            return $"{verb} -{item.Kind} {AreaFile.Quote(item.Value)}";
+        var parts = item.Value.Split('=');
+        if (remove && item.Kind == "ThreatIDDefaultAction_Ids")
+            return $"{verb} -{item.Kind} {AreaFile.Quote(parts[0])} -ErrorAction SilentlyContinue; exit 0"; // Defender removes it and still answers with error 0x57. Restore reads it back.
+        return $"{verb} -{item.Kind} {AreaFile.Quote(parts[0])}{(remove ? "" : $" -{actions} {AreaFile.Quote(parts[1])}")}";
     }
 
     private static List<DefenderExclusion>? Read(List<string> notes)
     {
-        var rows = Wmi.Query(@"root\Microsoft\Windows\Defender", "SELECT " + string.Join(", ", Kinds) + " FROM MSFT_MpPreference", notes, "defender");
+        var rows = Wmi.Query(Wmi.Defender, "SELECT " + string.Join(", ", Kinds) + " FROM MSFT_MpPreference", notes, "defender");
         if (rows.Count == 0)
             return null;
         var exclusions = new List<DefenderExclusion>();
@@ -542,4 +659,61 @@ internal sealed class DefenderArea : ICheckpointArea
 
         return exclusions;
     }
+
+    /// <summary>Every setting that Set-MpPreference takes, so a new version of Defender needs no change here. Null when they can't be read.</summary>
+    private static DefenderSettings? ReadSettings(List<string> notes)
+    {
+        var problems = new List<string>();
+        var row = Wmi.Query(Wmi.Defender, "SELECT * FROM MSFT_MpPreference", problems, "defender").FirstOrDefault();
+        notes.AddRange(problems.Except(notes)); // reading the exclusions can say the same
+        if (row is null)
+            return null;
+        try
+        {
+            using var definition = new ManagementClass(Wmi.Defender, "MSFT_MpPreference", null);
+            using var parameters = definition.GetMethodParameters("Set");
+            var settable = parameters.Properties.Cast<PropertyData>().Select(p => p.Name).Except(LeftOut).ToHashSet(StringComparer.Ordinal);
+            var settings = new DefenderSettings();
+            foreach (var property in row.Properties.Cast<PropertyData>().Where(p => settable.Contains(p.Name)))
+            {
+                if (!property.IsArray)
+                {
+                    settings.Values[property.Name] = property.Value switch
+                    {
+                        null => null,
+                        string time when property.Type == CimType.DateTime => ManagementDateTimeConverter.ToTimeSpan(time).ToString("c", CultureInfo.InvariantCulture),
+                        var value => Convert.ToString(value, CultureInfo.InvariantCulture) is { Length: > 0 } text ? text : null,
+                    };
+                    continue;
+                }
+
+                // Without administrator rights, Defender shows some lists as empty instead of saying that it hides them.
+                if (!Elevation.IsElevated())
+                    continue;
+                var items = Texts(property.Value);
+                if (items.Any(i => i.StartsWith("N/A", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                if (Actions.TryGetValue(property.Name, out var actions))
+                    items = items.Zip(Texts(row[actions]), (id, action) => $"{id}={action}").ToList();
+                settings.Lists[property.Name] = items;
+            }
+
+            return settings;
+        }
+        catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException)
+        {
+            notes.Add($"defender: its settings couldn't be read ({ex.Message.Trim()}).");
+            return null;
+        }
+    }
+
+    private static List<string> Texts(object? array) =>
+        (array as Array)?.Cast<object>().Select(i => Convert.ToString(i, CultureInfo.InvariantCulture)!).ToList() ?? [];
+}
+
+/// <summary>Defender's settings by the name Set-MpPreference gives them: those with one value, and the lists.</summary>
+internal sealed class DefenderSettings
+{
+    public Dictionary<string, string?> Values { get; set; } = [];
+    public Dictionary<string, List<string>> Lists { get; set; } = [];
 }

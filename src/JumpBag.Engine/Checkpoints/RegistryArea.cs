@@ -105,7 +105,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\SOFTWARE\Microsoft\Windows\Dwm",
         @"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
         @"HKLM\SOFTWARE\Microsoft\Windows Search",
-        @"HKLM\SOFTWARE\Microsoft\Windows Defender",
+        @"HKLM\SOFTWARE\Microsoft\Windows Defender\Features", // Tamper Protection. The defender area saves the settings.
         @"HKLM\SOFTWARE\Microsoft\PolicyManager\current",
         @"HKLM\SYSTEM\CurrentControlSet\Control",
         @"HKLM\SYSTEM\CurrentControlSet\Services",
@@ -445,6 +445,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
             if (values <= 0 || IsAppRegistration(key, old) || IsRollout(key, old.Keys[key], null, sameBuild) || devices.CameOrWent(key))
                 continue;
             var leftAlone = RunOnceLeftAlone(RegChangeKind.RemovedKey, key)
+                ?? DefenderLeftAlone(key)
                 ?? (DeviceInstance().IsMatch(key) ? "a device removed since the checkpoint. Rollback doesn't bring it back" : null)
                 ?? devices.DriverUpdated(key)
                 ?? (PerUserUninstallKey().IsMatch(key) ? "an app uninstalled since the checkpoint. Rollback doesn't install it again" : null)
@@ -457,7 +458,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
             var values = now.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
             if (values == 0 || IsAppRegistration(key, now) || IsRollout(key, null, now.Keys[key], sameBuild) || devices.CameOrWent(key))
                 continue;
-            var leftAlone = ProxyNotSaved(key, now) ?? InstalledSince(key, perUserApps) ?? devices.DriverUpdated(key);
+            var leftAlone = DefenderLeftAlone(key) ?? ProxyNotSaved(key, now) ?? InstalledSince(key, perUserApps) ?? devices.DriverUpdated(key);
             Add(new RegChange(RegChangeKind.AddedKey, key, null, null, null), null, $"key with {values} value(s)", leftAlone);
         }
 
@@ -481,7 +482,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
                     // Windows' rules for a Store app come and go with the app; one changed since still shows.
                     if (!IsStoreAppRuleValue(key, name) && !SecureBootRequestsOnlyCleared(key, name, value, null))
                     {
-                        var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name)
+                        var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? DefenderLeftAlone(key, name)
                             ?? RunOnceLeftAlone(RegChangeKind.RemovedValue, key)
                             ?? MissingFilterReasonIfFilter(key, name, value, null, old, now, env);
                         Add(new RegChange(RegChangeKind.RemovedValue, key, name, value, null), Show(value), null, leftAlone);
@@ -490,7 +491,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
                 else if (current != value && !SameText(key, value, current) && !SameProxy(key, name, value, current) && !SecureBootRequestsOnlyCleared(key, name, value, current)
                     && !devices.SameBindings(key, value, current) && !IsInstallerWaiting(key, name, value, current) && !IsCloudAddressList(key, name, value, current))
                 {
-                    var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name)
+                    var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? DefenderLeftAlone(key, name)
                         ?? RunOnceLeftAlone(RegChangeKind.ChangedValue, key)
                         ?? FileReplacedSince(key, name, value, current, env)
                         ?? MissingFilterReasonIfFilter(key, name, value, current, old, now, env);
@@ -500,7 +501,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
 
             foreach (var (name, value) in newValues.Where(v => !oldValues.ContainsKey(v.Key) && !Skip(v.Key) && !IsStoreAppRuleValue(key, v.Key)).OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase))
             {
-                var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? TamperProtectionLeftAlone(key, name) ?? perUserApps.OpenWithLeftAlone(key, name);
+                var leftAlone = updated ?? SecureBootLeftAlone(key, name) ?? DefenderLeftAlone(key, name) ?? perUserApps.OpenWithLeftAlone(key, name);
                 Add(new RegChange(RegChangeKind.AddedValue, key, name, null, value), null, Show(value), leftAlone);
             }
         }
@@ -1003,10 +1004,16 @@ internal sealed partial class RegistryArea : ICheckpointArea
     private static string? SecureBootLeftAlone(string key, string name) =>
         IsSecureBootRequests(key, name) ? "Secure Boot update requests are Windows' own; rollback leaves them alone" : null;
 
-    private static string? TamperProtectionLeftAlone(string key, string name) =>
-        name.Equals("TamperProtection", StringComparison.OrdinalIgnoreCase) && key.Equals(@"HKLM\SOFTWARE\Microsoft\Windows Defender\Features", StringComparison.OrdinalIgnoreCase)
+    /// <summary>Administrators can only read Defender's own key: its settings go through the defender area, and Tamper Protection through its app.</summary>
+    private static string? DefenderLeftAlone(string key, string? name = null)
+    {
+        const string root = @"HKLM\SOFTWARE\Microsoft\Windows Defender";
+        if (!Under(key, root))
+            return null;
+        return "TamperProtection".Equals(name, StringComparison.OrdinalIgnoreCase) && key.Equals(root + @"\Features", StringComparison.OrdinalIgnoreCase)
             ? "only the Windows Security app can change Tamper Protection"
-            : null;
+            : "only Defender can write its own registry key. Set-MpPreference changes its settings";
+    }
 
     /// <summary>
     /// A firewall rule Windows makes for a Store app as it registers it for a user: named by the package family,
