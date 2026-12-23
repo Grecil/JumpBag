@@ -67,8 +67,8 @@ jobs:
         env:
           JUMPBAG_RUN_DEBLOAT_TEST: '1'
         run: |
-          Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
-          Import-Module Pester -MinimumVersion 5.5.0
+          Install-Module Pester -RequiredVersion 6.3.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -RequiredVersion 6.3.0
           Invoke-Pester -Path packs -CI
 
       - name: Build (x64 and ARM64, self-contained single files)
@@ -76,6 +76,18 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: ./build/Publish-Release.ps1 -Build -Version $env:VERSION -Out artifacts/release
+
+      # Inside the single file, these would be unpacked to TEMP, where another account could put its own.
+      - name: Check that PowerShell's native DLLs are beside the programs
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          foreach ($rid in 'win-x64', 'win-arm64') {
+            foreach ($dll in 'getfilesiginforedist.dll', 'microsoft.management.infrastructure.native.unmanaged.dll', 'PowerShell.Core.Instrumentation.dll', 'pwrshplugin.dll') {
+              if (-not (Test-Path -LiteralPath "artifacts/release/jumpbag-$env:VERSION-$rid/$dll")) { throw "$dll is missing from the $rid folder." }
+            }
+          }
 
       # The zip holds the single-file programs just built, not what the tests ran: start one once. It runs from
       # Program Files, as installed programs do, so the elevated runner's check of who can change it passes as on a PC.

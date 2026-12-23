@@ -38,8 +38,8 @@ jobs:
         env:
           JUMPBAG_RUN_DEBLOAT_TEST: '1'
         run: |
-          Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
-          Import-Module Pester -MinimumVersion 5.5.0
+          Install-Module Pester -RequiredVersion 6.3.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -RequiredVersion 6.3.0
           Invoke-Pester -Path packs -CI
 
       - name: Pack round trips (run each action for real, then undo it)

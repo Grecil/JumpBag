@@ -72,8 +72,8 @@ foreach ($f in $files.Values) { New-Item -ItemType Directory -Force -Path (Split
 # An existing Cursor file with another server, which setup must keep.
 '{ "mcpServers": { "other": { "command": "other.exe" } } }' | Out-File $files.cursor -Encoding ascii
 
-# The tray was turned on before, so setup keeps it on.
-Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name JumpBagTray -Value ('"' + (Join-Path $current 'jumpbag-tray.exe') + '"')
+# The tray was turned on before, from another folder, so setup keeps it on and points it to current.
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name JumpBagTray -Value ('"' + (Join-Path $release 'jumpbag-tray.exe') + '"')
 
 Log '== jumpbag version, before setup'
 $note = & $exe version 2>&1 | Out-String
