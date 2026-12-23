@@ -7,7 +7,6 @@ tier: confirm
 elevation: none
 reboot: none
 touches: [registry]
-commands: [Test-Path, New-Item, Get-Item, Get-ItemProperty, Set-ItemProperty, Remove-ItemProperty, Remove-Item, Out-Null, Where-Object, Split-Path]
 params:
   path:
     type: string

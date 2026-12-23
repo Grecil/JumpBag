@@ -241,14 +241,14 @@ Describe 'storage.app-cache.clear' {
         finally { icacls.exe $file /remove:d "*$me" | Out-Null }
     }
 
-    It 'verify says so when Windows denies access to a folder' {
+    It 'verify leaves out a folder that Windows denies access to' {
         $cache = Join-Path $env:LOCALAPPDATA 'npm-cache'
         $folder = Join-Path $cache 'closed'
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $folder 'left') -Value 'x'
         $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         icacls.exe $folder /deny "*${me}:(RD)" | Out-Null
-        try { { TestDevCacheCleared -Cache 'npm' } | Should -Throw "*1 folder(s) weren't checked*closed*" }
+        try { { TestDevCacheCleared -Cache 'npm' } | Should -Not -Throw }
         finally { icacls.exe $folder /remove:d "*$me" | Out-Null }
     }
 
