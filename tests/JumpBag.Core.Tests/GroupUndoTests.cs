@@ -232,7 +232,7 @@ public sealed class GroupUndoTests : IDisposable
         Assert.False(JumpBag.Engine.Session.SessionClient.IsOpen(), "A JumpBag session is open: it would run this test's jumpbag command elevated and record it in your journal. End it ('jumpbag session end') and run the tests again.");
         var dll = JournalDurabilityTests.FindCliDll();
         var run = ProcessRunner.Run("dotnet", [dll, "undo", "--since", since, .. more, "--packs", Path.Combine(root, "packs"), "--journal", Path.Combine(root, "journal")], TimeSpan.FromSeconds(30))!;
-        Assert.DoesNotContain("can be changed by another account", run.Error, StringComparison.Ordinal);
+        Assert.False(run.Error.Contains("with administrator rights", StringComparison.Ordinal), run.Error);
         return run;
     }
 

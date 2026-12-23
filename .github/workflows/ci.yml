@@ -26,6 +26,7 @@ jobs:
           icacls $folder /reset
           icacls $folder /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${env:USERNAME}:(OI)(CI)F"
           icacls $folder
+          Get-Acl ([IO.Path]::GetPathRoot($folder)), $folder, $env:RUNNER_WORKSPACE, $env:GITHUB_WORKSPACE | Format-List Path, Owner, AccessToString
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
