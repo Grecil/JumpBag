@@ -1,8 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
+
+This is the first full release of JumpBag. It gives an AI agent 39 tools that find out what's wrong with a Windows PC, and 117 actions that fix things. Most of the actions can be undone. The [README](https://github.com/Grecil/JumpBag#readme) explains what it does.
+
+**To install or update:** download the zip for your PC, unzip it, and run `.\jumpbag.exe setup` from a normal terminal. Most PCs need `win-x64`. Setup keeps your settings, the list of changes and their undo. If you installed the watcher, also run `jumpbag setup --service` from an admin terminal.
+
+### Known issues
+
+- **JumpBag isn't code-signed yet.** SmartScreen may show a warning, and Smart App Control blocks it.
+- **The ARM64 version is untested.** It hasn't run on an ARM PC yet. If you try it, tell us how it went.
+- **We haven't tested JumpBag with another firewall app.** If you use one and a report still says that your firewall is off, tell us which one it is.
+- **You may see more than one UAC prompt.** An admin session belongs to the agent process that opened it. Some apps restart that process between messages, which ends the session early. We saw this in T3 Code.
+
+If something doesn't work, open a [GitHub issue](https://github.com/Grecil/JumpBag/issues).
+
+### Changes since 0.1.0-beta.4
 
 - **Rollback puts Defender's settings back.** It used to write them to the registry, where only Defender can write, so Windows refused. Now a checkpoint saves the settings through Defender, and rollback sets them the same way. It covers exclusions, attack surface reduction rules and controlled folder access too. Tamper Protection still has to be changed by hand, in the Windows Security app. While it's on, it can block a setting that lowers protection, and rollback names that setting. This needs a checkpoint taken with this version.
+- **Admin sessions and the tray icon start without a security warning each time.** Windows marks files that you download, and setup used to copy that mark. So Windows stopped the installed programs with an "unknown publisher" window. Now the installed copy has no mark, as with other installers.
+- **Names with accents are read correctly.** An account name such as `Zoë` came back with a broken letter when an agent ran JumpBag. The output of older Windows tools had the same problem.
+- **Setup works with Codex when your user folder has an apostrophe**, as in `C:\Users\O'Neil`. It used to fail for Codex only.
+- **`get_repair_status` could take over a minute** after a large Windows update. Now it takes a few seconds.
 - **Suggested commands keep your folders.** If you use `--journal`, `--packs` or `--checkpoints`, the commands that JumpBag suggests now repeat them. So you can copy a command and run it as it is.
 - **`get_activity` leaves out JumpBag's own work.** It used to count its own checks, so the processor looked busier than it was. Now it shows JumpBag's share separately, and says so when that share is large.
 - **The checkup tells you about a new version.** It asks GitHub for the list of JumpBag's releases. The request says nothing about you or your PC, and JumpBag never updates by itself.
