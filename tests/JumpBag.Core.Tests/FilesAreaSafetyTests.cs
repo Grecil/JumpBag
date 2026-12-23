@@ -141,6 +141,61 @@ public sealed class FilesAreaSafetyTests : IDisposable
         Assert.Contains(log.Notes, n => n.Contains(setAsideDir, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>A file moved within a drive keeps its own permissions. In the checkpoints folder that would stop every later elevated command.</summary>
+    [Fact]
+    public void ASetAsideFileGetsTheFoldersPermissions()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(scratch, "shared")).FullName;
+        var checkpoint = CaptureFiles(root);
+        var file = Path.Combine(root, "added.txt");
+        File.WriteAllText(file, "mine");
+        var security = new FileInfo(file).GetAccessControl();
+        foreach (var other in new[] { new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), new SecurityIdentifier(WellKnownSidType.BuiltinGuestsSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(other, FileSystemRights.Modify, AccessControlType.Allow));
+        new FileInfo(file).SetAccessControl(security);
+        Assert.NotNull(JumpBag.Core.Safety.OtherWriters.Check(file));
+
+        var log = new RestoreLog();
+        new FilesArea().Restore(checkpoint, machine.Store.FolderOf(checkpoint.Id), machine.Diff(checkpoint).Changes, log);
+
+        var setAside = Path.Combine(machine.Store.FolderOf(checkpoint.Id), FilesArea.SetAsideFolder);
+        var kept = Assert.Single(Directory.GetFiles(setAside));
+        Assert.Equal("mine", File.ReadAllText(kept));
+        Assert.Contains(kept, Assert.Single(log.Results).Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(JumpBag.Core.Safety.OtherWriters.Check(setAside));
+        Assert.Contains("1 file(s)", Assert.Single(log.Notes), StringComparison.Ordinal);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void ALinkAddedSinceIsRemovedAndItsTargetNamed()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(scratch, "links")).FullName;
+        var target = Path.Combine(scratch, "target.txt");
+        File.WriteAllText(target, "content");
+        var checkpoint = CaptureFiles(root);
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(root, "link.txt"), @"..\target.txt"); // relative, so it would lead nowhere from the set-aside folder
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return; // Creating a symbolic link needs Developer Mode or administrator rights on Windows.
+        }
+
+        var changes = machine.Diff(checkpoint).Changes;
+        var log = new RestoreLog();
+        new FilesArea().Restore(checkpoint, machine.Store.FolderOf(checkpoint.Id), changes, log);
+
+        var result = Assert.Single(log.Results);
+        Assert.True(result.Ok);
+        Assert.Contains($"link to {target} was removed", result.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(log.Notes); // no file was moved
+        Assert.Equal("content", File.ReadAllText(target));
+        Assert.Empty(Directory.GetFileSystemEntries(root));
+        Assert.Null(JumpBag.Core.Safety.OtherWriters.Check(Path.Combine(machine.Store.FolderOf(checkpoint.Id), FilesArea.SetAsideFolder)));
+    }
+
     [Fact]
     public void RollbackLeavesNewerFileAloneWhenMovingAsideFails()
     {

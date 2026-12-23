@@ -100,6 +100,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
         @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options",
         @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit",
         @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows",
+        @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows",
         @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
         @"HKLM\SOFTWARE\Microsoft\Windows\Dwm",
         @"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
@@ -350,7 +351,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
             if (IsLeftOut(root))
                 notes.Add($"registry: {root} isn't saved: Windows changes it by itself, so JumpBag leaves it out.");
             else if (info.Kind == CheckpointKinds.Capture)
-                notes.Add($"registry: {root} isn't there now. If it appears later, {(InstalledSince(root, PerUserAppState.Empty) is { } stays ? $"it counts as {stays}" : "rollback removes it")}.");
+                notes.Add($"registry: {root} isn't there now. If it appears later, {(InstalledSince(root, PerUserAppState.Empty) is { } stays ? $"it counts as {stays}" : Under(ProxyKey, root) ? "rollback leaves it" : "rollback removes it")}.");
         }
 
         CheckpointStore.WriteGzip(Path.Combine(folder, FileName), snapshot);
@@ -456,7 +457,7 @@ internal sealed partial class RegistryArea : ICheckpointArea
             var values = now.Keys.Where(k => Under(k.Key, key)).Sum(k => k.Value.Count);
             if (values == 0 || IsAppRegistration(key, now) || IsRollout(key, null, now.Keys[key], sameBuild) || devices.CameOrWent(key))
                 continue;
-            var leftAlone = InstalledSince(key, perUserApps) ?? devices.DriverUpdated(key);
+            var leftAlone = ProxyNotSaved(key, now) ?? InstalledSince(key, perUserApps) ?? devices.DriverUpdated(key);
             Add(new RegChange(RegChangeKind.AddedKey, key, null, null, null), null, $"key with {values} value(s)", leftAlone);
         }
 
@@ -517,6 +518,17 @@ internal sealed partial class RegistryArea : ICheckpointArea
     }
 
     private static readonly StringPairIgnoreCaseComparer ValueRefComparer = new();
+
+    private const string ProxyKey = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections";
+
+    /// <summary>
+    /// 0.1.0-beta.1 to beta.3 left the proxy key out of their checkpoints, so it looks added since. Deleting it, or a key
+    /// that holds it, would take every proxy setting away, those of VPN connections too.
+    /// </summary>
+    private static string? ProxyNotSaved(string key, RegistrySnapshot now) =>
+        Under(ProxyKey, key) && now.Keys.ContainsKey(ProxyKey)
+            ? "this checkpoint doesn't hold the proxy settings Windows uses. Rollback leaves them"
+            : null;
 
     /// <summary>A service, driver, device or per-user app key that appeared: something was installed. Rollback leaves it, as it leaves the program.</summary>
     private static string? InstalledSince(string key, PerUserAppState perUserApps)

@@ -454,19 +454,30 @@ public sealed class BootTrialTests : IDisposable
     [Fact]
     public void SaysWhenItsTaskCouldNotBeDeleted()
     {
-        const string stays = " The task \\JumpBag\\boot-trial couldn't be deleted (denied): it runs again at the next start and tries once more.";
+        const string stays = " The task \\JumpBag\\boot-trial couldn't be deleted (denied): if it's still there, it runs again at the next start and tries once more.";
         BootTrial.Hooks.RemoveTask = () => stays;
 
-        Arm();
+        // Nobody reads what the settle task prints, so the journal entry of the change says it too.
+        void Recorded(string id, string outcome)
+        {
+            var saved = new Journal(journal).Load(id)!;
+            Assert.Equal(outcome, saved.Outcome);
+            Assert.Contains(saved.Steps, s => s is { Phase: "boot-trial", Name: "task", Ok: true } && s.Detail == stays.Trim());
+        }
+
+        var kept = SaveTheChangeAroundArm();
         store.Restart();
         BootTrial.Settle(journal); // kept: the task stays on purpose, for the copy
         store.Restart();
         Assert.EndsWith(stays, BootTrial.Settle(journal), StringComparison.Ordinal);
+        Recorded(kept.Id, Outcomes.Committed);
 
-        Arm();
+        store.Entries[FakeBootStore.Windows]["hypervisorlaunchtype"] = "Auto";
+        var dropped = SaveTheChangeAroundArm(); // under the same id, over the first
         store.Restart();
         store.Restart(); // back in the old entry: dropped
         Assert.EndsWith(stays, BootTrial.Settle(journal), StringComparison.Ordinal);
+        Recorded(dropped.Id, Outcomes.RolledBack);
 
         var state = Arm();
         Assert.EndsWith(stays, BootTrial.Undo(journal, state.Original, state.Previous), StringComparison.Ordinal);

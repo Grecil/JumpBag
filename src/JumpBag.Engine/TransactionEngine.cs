@@ -510,8 +510,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
         var action = catalog.Find(original.ActionId)
             ?? throw new EngineException($"Action {original.ActionId} is no longer installed, so it can't be undone automatically.");
-        if (Major(action.Manifest.Version) != Major(original.ActionVersion))
-            throw new EngineException($"{original.ActionId} changed from {original.ActionVersion} to {action.Manifest.Version}, and undo needs the same major version. A checkpoint that holds the old values can put them back: 'jumpbag rollback <checkpoint>'. Nothing was changed.");
+        if (WhyNotUndoable(original) is { } why)
+            throw new EngineException($"{why} A checkpoint that holds the old values can put them back: 'jumpbag rollback <checkpoint>'. Nothing was changed.");
 
         // Refused before anything runs: a rollback without the rights it needs fails partway and sets the safety stop.
         if (action.Manifest.Elevation == "required" && !options.IsElevated())
@@ -546,9 +546,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         entry.RequestedBy = request.RequestedBy;
         entry.Reason = request.Reason;
 
-        // Going back writes the same places the approved hazard did. It's named, but needs no new yes.
-        foreach (var hazard in original.Steps.Where(s => s.Phase == "hazard"))
-            entry.Record("hazard", hazard.Name, true, $"undo writes back where this hazard was approved: {hazard.Detail["approved: ".Length..]}");
+        RecordUndoHazards(entry, original);
 
         if (original.Tier == "confirm" && !request.Approved)
             return Finish(entry, Outcomes.Refused, "Undoing a Confirm-tier change needs approval.");
@@ -577,7 +575,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             journal.Save(entry);
         }
 
-        var restored = Restore(entry, original.Captured, action, runner, parameters, "undo");
+        var restored = Restore(entry, original.Captured, action, runner, parameters, "undo", out var scriptError);
         if (restored)
         {
             // An earlier try at this undo that was cut short is finished by this one, and stops blocking other changes.
@@ -589,11 +587,54 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
             if (journal.SafetyStop is { } stop && stop.Contains(original.Id, StringComparison.Ordinal))
                 entry.Record("safety-stop", "still active", true, "This change is undone now. Once the person has checked the PC, 'jumpbag safety-stop clear' lifts the stop.");
-            return Finish(entry, Outcomes.Undone, null);
+            return Finish(entry, Outcomes.Undone, scriptError);
         }
 
         journal.SetSafetyStop($"{entry.Id}: undo of {original.Id} ({original.ActionId}) did not restore the saved state");
         return Finish(entry, Outcomes.RollbackFailed, "The earlier state could not be fully restored.");
+    }
+
+    /// <summary>
+    /// Why this version can't put back what an entry saved, known before anything is written; null when it can try. Undo
+    /// refuses such an entry, and undo --since asks for the whole group first.
+    /// </summary>
+    public string? WhyNotUndoable(JournalEntry original)
+    {
+        if (catalog.Find(original.ActionId) is not { Manifest: { } manifest })
+            return null; // no longer installed: its undo says so
+        if (Major(manifest.Version) != Major(original.ActionVersion))
+            return $"{original.ActionId} changed from {original.ActionVersion} to {manifest.Version}, and undo needs the same major version.";
+        return original.Captured.FirstOrDefault(c => c.Provider == "registry_value" && RegistryWriter.LacksType(c.State)) is { } untyped
+            ? $"{DescribeTarget(untyped)} was saved without its registry type, so it can't be put back."
+            : null;
+    }
+
+    /// <summary>
+    /// Names the hazards of an undo, which need no new yes. A saved registry value is judged by what undo writes back, as
+    /// a checkpoint rollback does: turning a protection back on isn't a hazard, and turning it off again is. For the
+    /// rest, undo writes the same places the approved hazard did.
+    /// </summary>
+    private static void RecordUndoHazards(JournalEntry undo, JournalEntry original)
+    {
+        static bool Names(StepRecord step, string what) => step.Detail.StartsWith($"approved: {what}.", StringComparison.OrdinalIgnoreCase);
+
+        var approved = original.Steps.Where(s => s.Phase == "hazard").ToList();
+        var values = original.Captured.Where(c => c.Provider == "registry_value").Select(c =>
+        {
+            var (path, name) = (c.Args?["path"]?.ToString() ?? "", c.Args?["name"]?.ToString() ?? "");
+            var saved = c.State["kind"]?.ToString() == "DWord" ? c.State["value"]?.ToString() : null;
+            return (Name: name, AnyWrite: Hazards.Registry(path, name), Undo: Hazards.Registry(path, name, saved));
+        }).ToList();
+
+        var kept = approved.Where(s => !values.Any(v => v.AnyWrite is { } any && Names(s, any.What))).ToList();
+        foreach (var hazard in kept)
+            undo.Record("hazard", hazard.Name, true, $"undo writes back where this hazard was approved: {hazard.Detail["approved: ".Length..]}");
+        foreach (var (name, _, hazard) in values)
+        {
+            // Not when the whole key was named already.
+            if (hazard is not null && !kept.Any(s => Names(s, hazard.What[..^(name.Length + 1)])))
+                undo.Record("hazard", hazard.Kind, true, $"undo writes this value back: {hazard}");
+        }
     }
 
     /// <summary>
@@ -629,11 +670,14 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         return found;
     }
 
-    /// <summary>The registry value a registry_value capture names, spelled one way: the normalized key, then the value's name.</summary>
+    /// <summary>
+    /// The registry value a registry_value capture names, spelled one way: the normalized key, then the value's name (empty
+    /// for the default value). NUL, which neither can hold, keeps a name with a backslash apart from a deeper key.
+    /// </summary>
     internal static string RegistryTarget(JsonNode? args)
     {
         var path = args?["path"]?.ToString() ?? "";
-        return $"{RegistryPaths.Normalize(path) ?? path}\\{args?["name"]?.ToString() ?? ""}";
+        return $"{RegistryPaths.Normalize(path) ?? path}\0{RegistryWriter.ValueName(args?["name"]?.ToString() ?? "")}";
     }
 
     private sealed record ExternalChange(CapturedState Before, CapturedState After, JsonNode? Now, string? Error);
@@ -720,18 +764,21 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         if (action.Manifest.Irreversible || (action.Manifest.Rollback is null && !action.Manifest.RestoredByEngine))
             return Finish(entry, Outcomes.Failed, $"{reason} The action is irreversible, so it could not be rolled back.");
 
-        var restored = Restore(entry, entry.Captured, action, runner, parameters, "rollback");
+        var restored = Restore(entry, entry.Captured, action, runner, parameters, "rollback", out var scriptError);
         if (!restored)
             journal.SetSafetyStop($"{entry.Id}: rollback of {entry.ActionId} did not restore the saved state");
 
-        return Finish(entry, restored ? Outcomes.RolledBack : Outcomes.RollbackFailed, reason);
+        return Finish(entry, restored ? Outcomes.RolledBack : Outcomes.RollbackFailed, scriptError is null ? reason : $"{reason} {scriptError}");
     }
 
+    /// <param name="scriptError">What the restore threw though the saved state is back: what it does beyond that state may be missing.</param>
     private static bool Restore(JournalEntry record, IReadOnlyList<CapturedState> captured, CatalogAction action, StepRunner runner,
-        IReadOnlyDictionary<string, object> parameters, string phase)
+        IReadOnlyDictionary<string, object> parameters, string phase, out string? scriptError)
     {
+        scriptError = null;
+        var done = "done";
         var rollback = action.Manifest.DeclarativeName ?? action.Manifest.Rollback ?? "registry_value";
-        var rollbackThrew = false;
+        string? thrown = null;
         try
         {
             if (action.Manifest.SetWslConfig is not null)
@@ -753,11 +800,11 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             {
                 // The engine puts back every registry value it saved, newest first. The journal is data, so it puts back
                 // only values that this action's own capture steps name with these parameters, and checks them all first.
-                var allowed = CaptureSteps(action.Manifest, parameters).Where(s => s.Name == "registry_value").Select(s => RegistryTarget(s.Args)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var allowed = RegistryCaptures(action.Manifest, parameters).Select(s => RegistryTarget(s.Args)).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var values = captured.Where(s => s.Provider == "registry_value").Reverse().ToList();
                 if (values.FirstOrDefault(s => !allowed.Contains(RegistryTarget(s.Args))) is { } stray)
                 {
-                    record.Record(phase, rollback, false, $"The saved state names a registry value that {action.Manifest.Id} doesn't capture ({RegistryTarget(stray.Args)}), so nothing is restored.");
+                    record.Record(phase, rollback, false, $"The saved state names a registry value that {action.Manifest.Id} doesn't capture ({DescribeTarget(stray)}), so nothing is restored.");
                     return false;
                 }
                 foreach (var state in values)
@@ -769,21 +816,24 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
                     object? argument = captured.Count == 1
                         ? ScriptHost.ToPowerShell(captured[0].State)
                         : captured.Select(c => ScriptHost.ToPowerShell(c.State)).ToArray();
-                    runner.RunScript(script, new Dictionary<string, object?> { ["Captured"] = argument });
+                    // A sentence it returns last goes into the journal (a boot trial's task that couldn't be deleted).
+                    var output = runner.RunScript(script, new Dictionary<string, object?> { ["Captured"] = argument });
+                    if (output.Count > 0 && ScriptHost.ToJson(output[^1]) is JsonValue last && last.TryGetValue<string>(out var said) && said.Length > 0)
+                        done = said;
                 }
             }
 
-            record.Record(phase, rollback, true, "done");
+            record.Record(phase, rollback, true, done);
         }
         catch (Exception ex)
         {
-            record.Record(phase, rollback, false, EngineException.Describe(ex));
-            rollbackThrew = true;
+            thrown = EngineException.Describe(ex);
+            record.Record(phase, rollback, false, thrown);
         }
 
         // If the rollback threw and there is nothing to verify against, keep it as a failure.
         if (captured.Count == 0)
-            return !rollbackThrew;
+            return thrown is null;
 
         var allRestored = true;
         foreach (var state in captured)
@@ -805,6 +855,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             allRestored &= matches;
         }
 
+        if (allRestored && thrown is not null)
+            scriptError = $"The saved state is back, but {rollback} failed, so something else it does may be missing: {thrown}";
         return allRestored;
     }
 
@@ -877,10 +929,17 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
             return [("audio_defaults", new JsonObject { ["direction"] = AudioTarget(audio, parameters).Direction })];
         if (manifest.SetDisplay is { } display)
             return [("display_mode", new JsonObject { ["display"] = DisplayTarget(display, parameters).Display })];
-        return manifest.SetRegistry.Count > 0
-            ? RegistryWrites(manifest, parameters).Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
-            : Steps(manifest.Capture, parameters);
+        return manifest.SetRegistry.Count > 0 ? RegistryCaptures(manifest, parameters) : Steps(manifest.Capture, parameters);
     }
+
+    /// <summary>
+    /// The registry values an action captures. Only these steps get their parameters filled in, so an action that
+    /// captures none doesn't need saved parameters that still pass its checks.
+    /// </summary>
+    private static IEnumerable<(string Name, JsonNode? Args)> RegistryCaptures(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters) =>
+        manifest.SetRegistry.Count > 0
+            ? RegistryWrites(manifest, parameters).Select(w => ("registry_value", (JsonNode?)new JsonObject { ["path"] = w.Path, ["name"] = w.Name }))
+            : Steps(manifest.Capture.Where(step => step.ContainsKey("registry_value")).ToList(), parameters);
 
     /// <summary>Declarative tweaks verify that every value reads back as written.</summary>
     private static IEnumerable<(string Name, JsonNode? Args)> VerifySteps(ActionManifest manifest, IReadOnlyDictionary<string, object> parameters)

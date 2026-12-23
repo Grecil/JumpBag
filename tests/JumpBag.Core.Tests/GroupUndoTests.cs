@@ -229,6 +229,7 @@ public sealed class GroupUndoTests : IDisposable
 
     private ProcessResult UndoSince(string since, params string[] more)
     {
+        Assert.False(JumpBag.Engine.Session.SessionClient.IsOpen(), "A JumpBag session is open: it would run this test's jumpbag command elevated and record it in your journal. End it ('jumpbag session end') and run the tests again.");
         var dll = JournalDurabilityTests.FindCliDll();
         return ProcessRunner.Run("dotnet", [dll, "undo", "--since", since, .. more, "--packs", Path.Combine(root, "packs"), "--journal", Path.Combine(root, "journal")], TimeSpan.FromSeconds(30))!;
     }
@@ -258,6 +259,41 @@ public sealed class GroupUndoTests : IDisposable
         Assert.Contains($"undone  {second.Id}", run.Output, StringComparison.Ordinal);
         Assert.Contains($"FAILED  {first.Id}", run.Output, StringComparison.Ordinal);
         Assert.Contains("Stopped there. 1 undone", run.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UndoSinceStopsBeforeAnythingWhenAnOlderVersionOfTheActionMadeOne()
+    {
+        var (engine, journal) = Setup();
+        var first = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
+        Thread.Sleep(20);
+        engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "two" }, new RunRequest());
+        var old = journal.Load(first.Id)!;
+        old.ActionVersion = "0.9.0";
+        journal.Save(old);
+
+        var run = UndoSince(first.Id, "--yes");
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"{first.Id} can't be undone: test.flag.set changed from 0.9.0 to 1.0.0", run.Output, StringComparison.Ordinal);
+        Assert.Contains("'jumpbag undo <id>'", run.Output, StringComparison.Ordinal);
+        Assert.EndsWith("Nothing was changed.", run.Output.TrimEnd(), StringComparison.Ordinal);
+        Assert.Equal("two", Flag());
+    }
+
+    [Fact]
+    public void UndoSinceSaysWhenARollbackScriptFailedThoughTheStateIsBack()
+    {
+        var (engine, _) = Setup();
+        var change = engine.Run("test.flag.set", new Dictionary<string, string> { ["value"] = "one" }, new RunRequest());
+        File.AppendAllText(Path.Combine(root, "packs", "test", "actions", "flag.ps1"), "\nfunction Rollback { param([hashtable] $Captured) throw 'no such thing' }\n");
+
+        var run = UndoSince(change.Id);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains($"undone  {change.Id}", run.Output, StringComparison.Ordinal);
+        Assert.Contains("no such thing", run.Output, StringComparison.Ordinal);
+        Assert.Null(Flag());
     }
 
     /// <summary>A sets the flag, something else changes it, then B (Confirm-tier) sets it again.</summary>
@@ -319,6 +355,15 @@ public sealed class GroupUndoTests : IDisposable
         Assert.Equal(Outcomes.Committed, b.Outcome);
 
         Assert.Empty(engine.GroupDifferences([b, a]));
+    }
+
+    [Fact]
+    public void TheDefaultValueHasOneSpelling()
+    {
+        static System.Text.Json.Nodes.JsonObject Named(string name) => new() { ["path"] = @"HKCU:\Software\X", ["name"] = name };
+
+        Assert.Equal(TransactionEngine.RegistryTarget(Named("")), TransactionEngine.RegistryTarget(Named("(Default)")));
+        Assert.NotEqual(TransactionEngine.RegistryTarget(Named("")), TransactionEngine.RegistryTarget(Named("Flag")));
     }
 
     [Fact]

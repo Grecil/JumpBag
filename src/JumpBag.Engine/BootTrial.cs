@@ -247,7 +247,9 @@ public static partial class BootTrial
         if (state.Kept)
         {
             TryBcdedit("/delete", state.Trial, "/f");
-            return $"The trial entry left from {state.Description} was removed.{Finish(journalDirectory)}";
+            var left = Finish(journalDirectory);
+            RecordTaskLeft(journal, ArmedBy(journal, state), left);
+            return $"The trial entry left from {state.Description} was removed.{left}";
         }
 
         var current = CurrentEntry();
@@ -260,7 +262,8 @@ public static partial class BootTrial
         {
             var dropped = $"Windows didn't start from the trial entry ({state.Description}), so the change was dropped: the original entry is as it was.";
             TryBcdedit("/delete", state.Trial, "/f");
-            if (ArmedBy(journal, state) is { } entry)
+            var entry = ArmedBy(journal, state);
+            if (entry is not null)
             {
                 entry.Record("boot-trial", "settle", false, dropped);
                 entry.Outcome = Outcomes.RolledBack;
@@ -268,7 +271,9 @@ public static partial class BootTrial
                 journal.Save(entry);
             }
 
-            return dropped + Finish(journalDirectory);
+            var stays = Finish(journalDirectory);
+            RecordTaskLeft(journal, entry, stays);
+            return dropped + stays;
         }
 
         // Windows is running from the copy: the change worked. The original (still the default) gets it, and the copy
@@ -290,6 +295,15 @@ public static partial class BootTrial
         state.Kept = true;
         AtomicFile.Write(StatePath(journalDirectory), JsonSerializer.Serialize(state, Json));
         return kept;
+    }
+
+    /// <summary>Settle's own output goes nowhere when the task runs it, so the journal says that the task is still there.</summary>
+    private static void RecordTaskLeft(Journal journal, JournalEntry? entry, string? sentence)
+    {
+        if (entry is null || sentence is null)
+            return;
+        entry.Record("boot-trial", "task", true, sentence.Trim());
+        journal.Save(entry);
     }
 
     /// <summary>
@@ -429,7 +443,7 @@ public static partial class BootTrial
     }
 
     private static string? RemoveSettleTask() => ScheduledTasks.Delete(TaskName) is (false, var error)
-        ? $" The task {TaskName} couldn't be deleted ({error.TrimEnd('.')}): it runs again at the next start and tries once more."
+        ? $" The task {TaskName} couldn't be deleted ({error.TrimEnd('.')}): if it's still there, it runs again at the next start and tries once more."
         : null;
 
     // ---- bcdedit --------------------------------------------------------------------------------------------

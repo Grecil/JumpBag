@@ -114,7 +114,15 @@ public sealed class Journal(string directory)
         {
             // The entry never reached the disk (a full disk), so nothing can have changed under it yet.
             // A marker from an earlier save stays: then the change may have happened.
-            File.Delete(marker);
+            try
+            {
+                File.Delete(marker);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The marker blocks changes until someone resolves it. Why the entry wasn't written matters more.
+            }
+
             throw;
         }
 

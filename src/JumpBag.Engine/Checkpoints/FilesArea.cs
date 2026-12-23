@@ -207,7 +207,18 @@ internal sealed class FilesArea : ICheckpointArea
                         File.SetAttributes(file.Path, kept); // Group Policy's files are hidden
                 }
 
-                moved += aside is null ? 0 : 1;
+                if (aside is not null && RemoveLink(aside, file.Path) is { } target)
+                {
+                    log.Record(change, true, $"{(file.Old is null ? "" : "content put back; ")}the link to {target} was removed. What it leads to wasn't touched");
+                    continue;
+                }
+
+                if (aside is not null)
+                {
+                    moved++;
+                    TakeFolderPermissions(aside, log);
+                }
+
                 log.Record(change, true, file.Old is null ? $"moved to {aside}" : $"content put back{(aside is null ? "" : $"; the newer version is now {aside}")}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -226,6 +237,54 @@ internal sealed class FilesArea : ICheckpointArea
         Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
         File.Move(path, aside);
         return aside;
+    }
+
+    /// <summary>
+    /// Deletes a link that was set aside, and returns where it led from <paramref name="original"/>. Null when it isn't a
+    /// link, or can't be deleted. It holds no content of its own, and one left in the checkpoints folder is followed when
+    /// JumpBag checks who else can change that folder: a target someone else can change, or none, stops every elevated command.
+    /// </summary>
+    private static string? RemoveLink(string aside, string original)
+    {
+        try
+        {
+            if (new FileInfo(aside).LinkTarget is not { } link)
+                return null;
+            var target = Path.GetFullPath(link, Path.GetDirectoryName(original)!);
+            File.Delete(aside);
+            return target;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Replaces a file that was set aside with a copy of itself. A moved file keeps its own permissions and owner, and one
+    /// that another account can change makes JumpBag refuse every later elevated command. A new file gets the folder's.
+    /// When that fails, the file stays as it is: it's the only copy of the newer version.
+    /// </summary>
+    private static void TakeFolderPermissions(string aside, RestoreLog log)
+    {
+        var copy = aside + ".copy";
+        try
+        {
+            File.Copy(aside, copy);
+            File.Move(copy, aside, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Notes.Add($"files: {aside} keeps the permissions it had ({ex.Message.TrimEnd('.')}). If another account can change it, JumpBag won't run with administrator rights until you move the file.");
+            try
+            {
+                File.Delete(copy);
+            }
+            catch (Exception again) when (again is IOException or UnauthorizedAccessException)
+            {
+                // A second copy of the newer version, beside the first.
+            }
+        }
     }
 
     /// <summary>After a failure: the file as it was before rollback touched it. False when it stays where it was moved to.</summary>

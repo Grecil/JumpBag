@@ -187,8 +187,17 @@ internal static class ActionCommands
         if (!Elevated && plan.ToUndo.FirstOrDefault(i => catalog.Find(i.Entry.ActionId)?.Manifest.Elevation == "required") is { } admin)
             return Fail(stdout, $"{admin.Entry.Id} ({admin.Entry.ActionId}) was made with administrator rights, so undoing this group needs them too. {JumpBag.Core.Insight.Elevation.HowTo} Nothing was changed.");
 
-        // Compared before the Confirm-tier check, so the person sees what else changed before anyone passes --yes.
+        // Also first: one that this version can't undo would stop the group after the later ones were undone.
         var engine = Engine(catalog, journal, options, stdout);
+        var cant = plan.ToUndo.Select(i => (i.Entry, Why: engine.WhyNotUndoable(i.Entry))).Where(i => i.Why is not null).ToList();
+        if (cant.Count > 0)
+        {
+            foreach (var (entry, why) in cant)
+                stdout.WriteLine($"{entry.Id} can't be undone: {why}");
+            return Fail(stdout, $"A checkpoint that holds the old values can put {(cant.Count == 1 ? "it" : "them")} back: 'jumpbag rollback <checkpoint>'. Undo the others one by one, newest first, with 'jumpbag undo <id>'. Nothing was changed.");
+        }
+
+        // Compared before the Confirm-tier check, so the person sees what else changed before anyone passes --yes.
         if (!options.Yes && engine.GroupDifferences(plan.ToUndo.Select(i => i.Entry).ToList()) is { Count: > 0 } differences)
         {
             foreach (var (entry, details) in differences)
@@ -202,6 +211,7 @@ internal static class ActionCommands
 
         var hazards = new Dictionary<string, List<string>>();
         var replaced = new Dictionary<string, List<string>>();
+        var errors = new Dictionary<string, string?>();
         var result = GroupUndo.Run(plan, item =>
         {
             try
@@ -209,6 +219,7 @@ internal static class ActionCommands
                 var undo = engine.Undo(item.Entry.Id, new RunRequest(options.Yes, RequestedBy, options.Reason ?? $"undo --since {since}"));
                 hazards[item.Entry.Id] = undo.Steps.Where(s => s.Phase == "hazard").Select(s => $"{s.Name}: {s.Detail}").ToList();
                 replaced[item.Entry.Id] = undo.Steps.Where(s => s.Phase == "replaced").Select(s => $"{s.Name}: {s.Detail}").ToList();
+                errors[item.Entry.Id] = undo.Error;
                 return (undo.Outcome == Outcomes.Undone, undo.Error ?? undo.Outcome);
             }
             catch (EngineException ex)
@@ -223,6 +234,8 @@ internal static class ActionCommands
             PrintHazards(item.Entry.Id);
             foreach (var line in replaced.GetValueOrDefault(item.Entry.Id) ?? [])
                 stdout.WriteLine($"        replaced {line}");
+            if (errors.GetValueOrDefault(item.Entry.Id) is { } failure)
+                stdout.WriteLine($"        {failure}");
         }
         if (result.FailedAt is { } failed)
         {

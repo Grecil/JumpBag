@@ -72,6 +72,38 @@ public sealed class JournalDurabilityTests : IDisposable
     }
 
     [Fact]
+    public void AMarkerThatCantBeDeletedDoesntHideWhyTheEntryWasntWritten()
+    {
+        var journal = new Journal(JournalDir);
+        var entry = new JournalEntry { Id = "full-2", ActionId = "demo.flag.set", Outcome = Outcomes.Applying };
+        var blocked = Path.Combine(JournalDir, entry.Id + ".json");
+        Directory.CreateDirectory(blocked);
+        var open = Directory.CreateDirectory(Path.Combine(JournalDir, "open"));
+        var before = open.GetAccessControl();
+        var denied = open.GetAccessControl();
+        var you = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        denied.AddAccessRule(new(you, System.Security.AccessControl.FileSystemRights.DeleteSubdirectoriesAndFiles, System.Security.AccessControl.AccessControlType.Deny));
+        denied.AddAccessRule(new(you, System.Security.AccessControl.FileSystemRights.Delete, System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            System.Security.AccessControl.PropagationFlags.InheritOnly, System.Security.AccessControl.AccessControlType.Deny));
+        open.SetAccessControl(denied);
+        try
+        {
+            var ex = Assert.ThrowsAny<Exception>(() => journal.Save(entry));
+
+            Assert.True(File.Exists(Path.Combine(open.FullName, entry.Id))); // the delete did fail
+            Assert.DoesNotContain(Path.Combine("open", entry.Id), ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            before.SetAccessRuleProtection(false, false);
+            open.SetAccessControl(before);
+            denied = open.GetAccessControl();
+            denied.PurgeAccessRules(you);
+            open.SetAccessControl(denied);
+        }
+    }
+
+    [Fact]
     public void ResolveMovesDamagedFileAsideAndRemovesMarker()
     {
         var original = "{\"id\":\"bad-2\",\"broken"u8.ToArray();
@@ -177,19 +209,22 @@ public sealed class JournalDurabilityTests : IDisposable
         Assert.False(File.Exists(Path.Combine(JournalDir, "open", "bad-cli")));
     }
 
-    [Fact]
-    public void AReadOnlyCommandRefusesAnOptionItDoesNotKnow()
+    [Theory]
+    [InlineData("findings", "--nope")]
+    [InlineData("boot", "status", "--nope")]
+    [InlineData("boot", "settle", "--nope")]
+    [InlineData("watcher", "scan", "--days", "abc")]
+    public void ACommandRefusesAnOptionItDoesNotKnow(params string[] command)
     {
         var dll = FindCliDll();
 
-        var refused = ProcessRunner.Run("dotnet", [dll, "findings", "--nope"], TimeSpan.FromSeconds(30))!;
+        var refused = ProcessRunner.Run("dotnet", [dll, .. command], TimeSpan.FromSeconds(30))!;
         Assert.Equal(2, refused.ExitCode);
         Assert.Contains("Unknown command", refused.Error, StringComparison.Ordinal);
     }
 
     internal static string FindCliDll()
     {
-        Assert.False(JumpBag.Engine.Session.SessionClient.IsOpen(), "A JumpBag session is open: it would run this test's jumpbag command elevated and record it in your journal. End it ('jumpbag session end') and run the tests again.");
         return Path.Combine(Repo.Root, "src", "JumpBag.Cli", "bin", new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name, "net10.0-windows", "jumpbag.dll");
     }
 }

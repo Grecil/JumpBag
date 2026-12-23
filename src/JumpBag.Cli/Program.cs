@@ -59,7 +59,7 @@ internal static class Cli
             case ["exec", .. var rest]:
                 return SessionCommands.Exec(rest, stdout, stderr);
 
-            case ["boot", "status", .. var rest]:
+            case ["boot", "status", .. var rest] when rest is [] or ["--journal", _]:
             {
                 var journal = rest is ["--journal", var folder] ? Path.GetFullPath(folder) : JumpBag.Engine.Journal.DefaultDirectory;
                 JumpBag.Engine.BootTrialState? trial;
@@ -92,7 +92,7 @@ internal static class Cli
                 return 0;
             }
 
-            case ["boot", "settle", .. var rest]:
+            case ["boot", "settle", .. var rest] when rest is [] or ["--journal", _]:
             {
                 // Run by the trial's SYSTEM task two minutes after Windows starts, or by hand.
                 var journal = rest is ["--journal", var folder] ? Path.GetFullPath(folder) : JumpBag.Engine.Journal.DefaultDirectory;
@@ -283,9 +283,9 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Sharing.SharingCollector.Collect()));
                 return 0;
 
-            case ["watcher", "scan", .. var rest] when rest is [] or ["--days", _]:
+            case ["watcher", "scan", .. var rest] when rest is [] || (rest is ["--days", var number] && int.TryParse(number, out _)):
             {
-                var days = rest is [_, var d] && int.TryParse(d, out var n) ? Math.Clamp(n, 1, 90) : JumpBag.Core.Watcher.Watcher.HistoryDays;
+                var days = rest is [_, var d] ? Math.Clamp(int.Parse(d), 1, 90) : JumpBag.Core.Watcher.Watcher.HistoryDays;
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Watcher.WatcherScan.Scan(ActionCommands.DefaultPacksRoot(), days)));
                 return 0;
             }
@@ -587,6 +587,8 @@ internal static class Cli
         writer.WriteLine("  jumpbag session start [--for 2h]    One UAC prompt, then an administrator session for this agent (up to 12h).");
         writer.WriteLine("                                    Takes a checkpoint first. Most JumpBag commands go through it from an");
         writer.WriteLine("                                    unelevated terminal. network, drivers fix, watcher scan and setup don't.");
+        writer.WriteLine("                                    Run network capture through jumpbag exec. For admin changes, network fix,");
+        writer.WriteLine("                                    drivers fix and setup need an elevated terminal.");
         writer.WriteLine("  jumpbag session status | end        Show or end the session.");
         writer.WriteLine("  jumpbag exec [--yes] [--cwd D] [--timeout S] -- <program> [arguments]   or   jumpbag exec --ps \"<script>\"");
         writer.WriteLine("                                    Run one command with administrator rights (a session, or an elevated");

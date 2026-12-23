@@ -128,6 +128,131 @@ public sealed class UndoSafetyTests : IDisposable
         Assert.All([refused, undo], entry => Assert.Contains(entry.Steps, s => s.Phase == "hazard" && s.Detail.Contains("Winlogon", StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// Undo is a hazard when the value it writes back is one, not when the change was. The firewall service's own key is
+    /// only named here: undo stops for the missing yes before it writes.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 2, false, true)] // the change turned it on, so undo turns it off
+    [InlineData(2, 4, true, false)] // the change turned it off, so undo turns it on
+    public void UndoNamesTheHazardOfTheValueItWritesBack(int saved, int written, bool approved, bool hazard)
+    {
+        const string path = @"HKLM:\SYSTEM\CurrentControlSet\Services\mpssvc";
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var change = new JournalEntry
+        {
+            Id = "20261201-120000-abc124",
+            Started = DateTimeOffset.Now.AddDays(-1),
+            ActionId = "registry.machine-value.set",
+            ActionVersion = ActionCatalog.Load(Packs()).Find("registry.machine-value.set")!.Manifest.Version,
+            Tier = "confirm",
+            Outcome = Outcomes.Committed,
+            Parameters = new() { ["path"] = path, ["name"] = "Start", ["type"] = "DWord", ["value"] = $"{written}" },
+            Captured = [new CapturedState("registry_value", new JsonObject { ["path"] = path, ["name"] = "Start" }, new JsonObject { ["keyExists"] = true, ["valueExists"] = true, ["kind"] = "DWord", ["value"] = saved })],
+        };
+        if (approved)
+            change.Record("hazard", "security", true, $"approved: {JumpBag.Core.Safety.Hazards.Registry(path, "Start", "4")}");
+        change.Record("hazard", "disk", true, "approved: Something else. Risk."); // not about a saved value: always kept
+        journal.Save(change);
+        var engine = new TransactionEngine(ActionCatalog.Load(Packs()), journal, TestEngineOptions.Safe(new EngineOptions { IsElevated = () => true }));
+
+        var refused = engine.Undo(change.Id, new RunRequest(Approved: false));
+
+        Assert.Equal(Outcomes.Refused, refused.Outcome);
+        Assert.Equal(hazard ? ["disk", "security"] : ["disk"], refused.Steps.Where(s => s.Phase == "hazard").Select(s => s.Name));
+    }
+
+    /// <summary>A pack with one action, test.state.set: a script capture that takes the parameter, and a rollback script. No guards, no registry capture.</summary>
+    private (TransactionEngine Engine, Journal Journal) StateEngine(string capture, string rollback)
+    {
+        var packs = Path.Combine(scratch, "state-packs");
+        var pack = Path.Combine(packs, "test");
+        Directory.CreateDirectory(Path.Combine(pack, "actions"));
+        Directory.CreateDirectory(Path.Combine(pack, "tests"));
+        File.WriteAllText(Path.Combine(pack, "tests", "state.Tests.ps1"), "Describe 'x' { }");
+        File.WriteAllText(Path.Combine(pack, "pack.yaml"), "name: test\nversion: 0.1.0\ntitle: Test\nmaintainers: [tester]\nmin_windows_build: 19045\n");
+        File.WriteAllText(Path.Combine(pack, "actions", "state.set.yaml"), $$"""
+            id: test.state.set
+            version: 1.0.0
+            title: Set some state
+            tier: auto-undo
+            elevation: none
+            reboot: none
+            touches: [registry]
+            commands: [Set-Content]
+            params:
+              service: { type: string, required: true }
+            capture:
+              - {{capture}}
+            apply: state.ps1#Apply
+            verify:
+              - script: state.ps1#Ok
+            rollback: state.ps1#Rollback
+            """);
+        File.WriteAllText(Path.Combine(pack, "actions", "state.ps1"), $$"""
+            function Apply { param([string] $Service) }
+            function Ok { $true }
+            function Rollback {
+                param([hashtable] $Captured)
+                {{rollback}}
+            }
+            """);
+        var catalog = ActionCatalog.Load(packs);
+        Assert.Empty(catalog.Problems);
+        var journal = new Journal(Path.Combine(scratch, "state-journal"));
+        return (new TransactionEngine(catalog, journal, TestEngineOptions.Safe()), journal);
+    }
+
+    [Fact]
+    public void ARollbackScriptRunsWhenTheSavedParametersNoLongerBind()
+    {
+        var marker = Path.Combine(scratch, "rollback-ran.txt");
+        var (engine, journal) = StateEngine("service_state: { name: $service }", $"Set-Content -Path '{marker}' -Value 'ran'; return 'One thing stays.'");
+        var run = engine.Run("test.state.set", new Dictionary<string, string> { ["service"] = "Spooler" }, new RunRequest());
+        Assert.Equal(Outcomes.Committed, run.Outcome);
+        var entry = journal.Load(run.Id)!;
+        entry.Parameters = [];
+        journal.Save(entry);
+
+        var undo = engine.Undo(run.Id, new RunRequest());
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.True(File.Exists(marker), string.Join(" | ", undo.Steps.Select(s => s.Detail)));
+        Assert.Contains(undo.Steps, s => s is { Phase: "undo", Ok: true, Detail: "One thing stays." }); // what the script said is in the journal
+    }
+
+    [Fact]
+    public void ARollbackScriptThatFailsIsNamedThoughTheSavedStateIsBack()
+    {
+        var (engine, journal) = StateEngine("service_state: { name: $service }", "throw 'no such thing'");
+        var run = engine.Run("test.state.set", new Dictionary<string, string> { ["service"] = "Spooler" }, new RunRequest());
+
+        var undo = engine.Undo(run.Id, new RunRequest());
+
+        Assert.Equal(Outcomes.Undone, undo.Outcome);
+        Assert.Contains("no such thing", undo.Error, StringComparison.Ordinal);
+        Assert.Null(journal.SafetyStop);
+    }
+
+    [Fact]
+    public void AValueSavedWithoutItsTypeIsRefusedBeforeAnythingChanges()
+    {
+        var engine = Engine();
+        var run = Set(engine, "Flag", "one");
+        var journal = new Journal(Path.Combine(scratch, "journal"));
+        var entry = journal.Load(run.Id)!;
+        entry.Captured[0] = entry.Captured[0] with { State = new JsonObject { ["keyExists"] = true, ["valueExists"] = true, ["kind"] = "Unknown", ["value"] = "old" } };
+        journal.Save(entry);
+
+        var ex = Assert.Throws<EngineException>(() => engine.Undo(run.Id, new RunRequest(Approved: true)));
+
+        Assert.Contains("registry type", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was changed", ex.Message, StringComparison.Ordinal);
+        Assert.Equal([run.Id], journal.List().Select(e => e.Id));
+        Assert.Null(journal.SafetyStop);
+        Assert.Equal("one", Read("Flag"));
+    }
+
     [Fact]
     public void UndoOfAnEntryFromTheOldMajorVersionIsRefusedBeforeAnythingChanges()
     {

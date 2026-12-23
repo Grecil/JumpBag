@@ -410,6 +410,22 @@ public class CheckpointUpdatesTests
     public void AShortProxyBlobDoesNotThrow() =>
         Assert.Single(Compare(Connections, "DefaultConnectionSettings", new RegValue("Binary", Convert.ToBase64String([1, 2, 3])), ProxyBlob(5, 0x01)));
 
+    /// <summary>beta.1 to beta.3 left this key out, so their checkpoints lack it: deleting it as added would wipe every proxy setting.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // Internet Settings itself counts as added then, and holds the key
+    public void RollbackLeavesTheProxySettingsAnOldCheckpointDoesntHold(bool parentSaved)
+    {
+        const string settings = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        var parent = (settings, Values(("ProxyEnable", DWord(0))));
+        var old = parentSaved ? Snap((@"HKCU\Software\Microsoft\Windows\CurrentVersion", Values()), parent) : Snap((@"HKCU\Software\Microsoft\Windows\CurrentVersion", Values()));
+
+        var change = Assert.Single(Compare(old, Snap((@"HKCU\Software\Microsoft\Windows\CurrentVersion", Values()), parent, (Connections, Values(("DefaultConnectionSettings", ProxyBlob(5, 0x03)))))));
+
+        Assert.Equal(parentSaved ? Connections : settings, change.Item);
+        Assert.Contains("doesn't hold the proxy settings", change.CantPutBack, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void HibernationAddedSinceTheCheckpointComesBackOn()
     {
