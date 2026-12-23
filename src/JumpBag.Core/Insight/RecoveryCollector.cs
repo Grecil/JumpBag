@@ -13,13 +13,24 @@ public sealed record RecoveryVolume(
     string Free,
     bool IsSystemDrive,
     int? ShadowCopies,
-    DateTime? NewestShadowCopy);
+    DateTime? NewestShadowCopy)
+{
+    /// <summary>What restore points and other shadow copies of this drive use, and the most they may use. Null without administrator rights, or when the drive keeps none.</summary>
+    public string? ShadowStorageUsed { get; init; }
+    public string? ShadowStorageLimit { get; init; }
+}
+
+/// <summary>A System Restore point: Windows' settings and system files at that time, not personal files.</summary>
+public sealed record RestorePoint(int Number, string Description, DateTime? Created);
 
 public sealed record RecoveryReport
 {
     /// <summary>TRIM tells SSDs to erase deleted blocks, which usually makes deleted files on SSDs unrecoverable within minutes.</summary>
     public bool? TrimEnabled { get; init; }
     public List<RecoveryVolume> Volumes { get; init; } = [];
+
+    /// <summary>Newest first. Null without administrator rights.</summary>
+    public List<RestorePoint>? RestorePoints { get; init; }
     public long RecycleBinItems { get; init; }
     public string RecycleBinSize { get; init; } = "";
     public bool FileHistoryConfigured { get; init; }
@@ -37,6 +48,7 @@ public static class RecoveryCollector
         var notes = new List<string>();
         var mediaByDrive = MediaTypeByDrive(notes);
         var shadows = ShadowCopiesByDrive(notes);
+        var storage = ShadowStorageByDrive(notes);
         var systemDrive = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
 
         var volumes = DriveInfo.GetDrives()
@@ -45,6 +57,7 @@ public static class RecoveryCollector
             {
                 var letter = d.Name[..1].ToUpperInvariant();
                 shadows.TryGetValue(letter, out var shadow);
+                var space = storage.TryGetValue(letter, out var found) ? found : ((long Used, long Limit)?)null;
                 return new RecoveryVolume(
                     d.Name,
                     string.IsNullOrWhiteSpace(d.VolumeLabel) ? null : d.VolumeLabel,
@@ -54,7 +67,12 @@ public static class RecoveryCollector
                     Bytes.Format(d.TotalFreeSpace),
                     string.Equals(d.Name, systemDrive, StringComparison.OrdinalIgnoreCase),
                     shadow.Count,
-                    shadow.Newest);
+                    shadow.Newest)
+                {
+                    ShadowStorageUsed = space is { } s ? Bytes.Format(s.Used) : null,
+                    // "No limit" is stored as the largest number there is.
+                    ShadowStorageLimit = space is { } t ? t.Limit is < 0 or > 1L << 60 ? "none" : Bytes.Format(t.Limit) : null,
+                };
             })
             .ToList();
 
@@ -76,6 +94,7 @@ public static class RecoveryCollector
         {
             TrimEnabled = trim,
             Volumes = volumes,
+            RestorePoints = RestorePoints(notes),
             RecycleBinItems = recycle.Items,
             RecycleBinSize = Bytes.Format(recycle.Bytes),
             FileHistoryConfigured = File.Exists(Path.Combine(local, @"Microsoft\Windows\FileHistory\Configuration\Config1.xml")),
@@ -122,9 +141,7 @@ public static class RecoveryCollector
             return [];
         }
 
-        var letters = Wmi.Query(Wmi.Cimv2, "SELECT DeviceID, DriveLetter FROM Win32_Volume", notes, "Volumes")
-            .Where(v => Wmi.Str(v, "DriveLetter") is not null && Wmi.Str(v, "DeviceID") is not null)
-            .ToDictionary(v => Wmi.Str(v, "DeviceID")!, v => Wmi.Str(v, "DriveLetter")![..1].ToUpperInvariant(), StringComparer.OrdinalIgnoreCase);
+        var letters = VolumeLetters(notes);
 
         var result = letters.Values.Distinct().ToDictionary(l => l, _ => ((int?)0, (DateTime?)null));
         foreach (var copy in copies)
@@ -138,6 +155,44 @@ public static class RecoveryCollector
         }
 
         return result;
+    }
+
+    private static Dictionary<string, string> VolumeLetters(List<string> notes) =>
+        Wmi.Query(Wmi.Cimv2, "SELECT DeviceID, DriveLetter FROM Win32_Volume", notes, "Volumes")
+            .Where(v => Wmi.Str(v, "DriveLetter") is not null && Wmi.Str(v, "DeviceID") is not null)
+            .ToDictionary(v => Wmi.Str(v, "DeviceID")!, v => Wmi.Str(v, "DriveLetter")![..1].ToUpperInvariant(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>By the drive that the copies are of. Volume is a WMI path: Win32_Volume.DeviceID="\\\\?\\Volume{...}\\".</summary>
+    private static Dictionary<string, (long Used, long Limit)> ShadowStorageByDrive(List<string> notes)
+    {
+        var result = new Dictionary<string, (long, long)>();
+        var rows = Wmi.Query(Wmi.Cimv2, "SELECT Volume, UsedSpace, MaxSpace FROM Win32_ShadowStorage", notes, "Space used by restore points");
+        var letters = rows.Count == 0 ? [] : VolumeLetters(notes);
+        foreach (var row in rows)
+        {
+            if (VolumeIn(Wmi.Str(row, "Volume")) is { } volume && letters.TryGetValue(volume, out var letter))
+                result[letter] = (Wmi.Long(row, "UsedSpace") ?? 0, Limit(Wmi.Value(row, "MaxSpace")));
+        }
+
+        return result;
+    }
+
+    internal static string? VolumeIn(string? path) =>
+        path?.IndexOf("Volume{", StringComparison.OrdinalIgnoreCase) is >= 0 and var start && path.IndexOf('}', start) is > 0 and var end
+            ? $@"\\?\{path[start..(end + 1)]}\"
+            : null;
+
+    /// <summary>An unsigned 64-bit number, and "no limit" is all ones, which doesn't fit a long.</summary>
+    private static long Limit(object? value) => value is ulong size ? size > long.MaxValue ? long.MaxValue : (long)size : -1;
+
+    private static List<RestorePoint>? RestorePoints(List<string> notes)
+    {
+        var problems = new List<string>();
+        var points = Wmi.Query(@"root\default", "SELECT SequenceNumber, Description, CreationTime FROM SystemRestore", problems, "Restore points");
+        notes.AddRange(problems);
+        return problems.Count > 0 ? null : [.. points
+            .Select(p => new RestorePoint(Wmi.Int(p, "SequenceNumber") ?? 0, Wmi.Str(p, "Description") ?? "", Wmi.Date(p, "CreationTime")))
+            .OrderByDescending(p => p.Number)];
     }
 
     [StructLayout(LayoutKind.Sequential)]

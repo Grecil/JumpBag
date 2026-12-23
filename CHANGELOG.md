@@ -5,6 +5,9 @@
 - **`get_crash_history` shows graphics driver resets.** Sometimes the graphics driver stops responding, and Windows restarts it without a blue screen. A game closes or the screen goes black for a moment. JumpBag now lists each time, and the errors that NVIDIA's driver logs itself.
 - **The watcher tells you when that keeps happening.** It has two new rules, one for Windows' event and one for NVIDIA's.
 - **A graphics playbook for the agent.** It covers driver resets, games that crash or go black, DirectX error codes, missing files such as `d3dx9_43.dll`, a hot GPU, and which GPU an app uses.
+- **A new tool shows which program has a file open.** Use it when Windows says that a file is in use, or when a folder can't be deleted. It's `get_file_locks` for the agent and `jumpbag locks <path>` in a terminal. It tells you how to free the file and closes nothing itself.
+- **`get_activity` reads the temperature and power of NVIDIA cards.** It says when a card slows down because it's too hot or because of its power supply, and for how long that happened earlier.
+- **`get_recovery_options` lists restore points.** It also shows how much space they use on each drive, and the limit. This needs admin rights.
 
 ## 0.1.0
 

@@ -10,7 +10,7 @@ In a terminal, `jumpbag snapshot` gives the same data for the PC. Each area also
 
 ## Tools
 
-All 43 tools are listed here. 39 of them only read. `diagnose_network`, `benchmark_network` and `get_checkup` send [test traffic](network.md#tools-and-commands), and `get_devices` searches Windows Update if you ask it to. The other four handle an administrator session: `start_session`, `session_status`, `end_session` and `exec`. They follow the same rules as the CLI. You get one UAC prompt, a hazard needs your yes, and the journal records every command.
+All 44 tools are listed here. 40 of them only read. `diagnose_network`, `benchmark_network` and `get_checkup` send [test traffic](network.md#tools-and-commands), and `get_devices` searches Windows Update if you ask it to. The other four handle an administrator session: `start_session`, `session_status`, `end_session` and `exec`. They follow the same rules as the CLI. You get one UAC prompt, a hazard needs your yes, and the journal records every command.
 
 Every result has a `notes` list. It says what the tool couldn't read, and why.
 
@@ -26,7 +26,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_boot_performance` | Boot times and what slowed them (admin), the last boot, Fast Startup, and the boots of the last 30 days |
 | `get_memory_usage` | RAM and commit charge, and the processes that use the most memory and CPU |
 | `get_kernel_memory` | The nonpaged and paged pools compared with RAM and uptime, the pool tags that use the most, and the driver behind each. For a PC that gets slower until you restart it |
-| `get_activity` | What's busy now: CPU and disk I/O for each process, how active each disk is, GPU use for each process, and Windows' own background work. It shows JumpBag's own load separately, so run it when no other tool is running |
+| `get_activity` | What's busy now: CPU and disk I/O for each process, how active each disk is, GPU use for each process, and Windows' own background work. For an NVIDIA card it also shows the temperature, the power, and whether heat or the power supply slows it down. It shows JumpBag's own load separately, so run it when no other tool is running |
 | `get_power_status` | Sleep states, the plan's processor limits and wake timers, processor speed, two weeks of wakes and what caused them, and what blocks sleep now (admin) |
 | `get_installed_apps` | Desktop and Store apps with version, publisher, date and size |
 | `get_services` | Services with state, start mode and publisher |
@@ -48,7 +48,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | `get_repair_status` | The health of the component store, SFC results, waiting restarts and why. Failed updates that haven't installed since, with each code explained. Boot partitions and WinRE |
 | `get_crash_history` | Blue screens, told apart from power loss and sleep failures. Graphics driver resets, and errors that NVIDIA's driver logged. Dumps and live kernel reports, and the driver that a small dump points to |
 | `get_devices` | Devices with a problem, with the code explained. The age of each driver, and older and newer versions on the PC |
-| `get_recovery_options` | For lost files: SSD or HDD, TRIM, free space, shadow copies (admin), File History, OneDrive, and whether winfr is installed |
+| `get_recovery_options` | For lost files: SSD or HDD, TRIM, free space, File History, OneDrive, and whether winfr is installed. With admin rights also shadow copies, restore points and the space they use |
 | `get_user_folders` | Where Desktop, Documents and Pictures really are, and whether OneDrive backs them up |
 
 **Network** ([guide](network.md))
@@ -77,6 +77,7 @@ Every result has a `notes` list. It says what the tool couldn't read, and why.
 | --- | --- |
 | `get_accounts` | Local and Microsoft accounts, administrators, sign-in settings, UAC, temporary and leftover profiles |
 | `get_permissions` | Who owns a file or folder and who may use it, to explain "Access denied" |
+| `get_file_locks` | Which programs have a file open, or a file in a folder, to explain "The file is in use" (also `jumpbag locks <path>`). It closes nothing |
 | `get_policies` | Group Policy and MDM settings that grey out or revert a setting, and who manages the PC |
 | `get_everyday_settings` | Update active hours, restarts and pauses, time zone and clock, languages and keyboards, the Print Screen key |
 | `get_dev_environment` | Every PATH entry, which copy of each tool runs and what it hides, package managers, CUDA, long paths, Dev Drives ([guide](dev.md)) |
@@ -101,6 +102,7 @@ The tools work as a normal user. These details need an elevated process:
 - boot times, and what slowed each boot (the Diagnostics-Performance event log)
 - disk temperature, wear and error counters
 - the state of the TPM
+- restore points, shadow copies and the space they use
 - some system folders in the disk scan
 
 To get them, the agent opens a session: `jumpbag session start` and the `start_session` tool both show one UAC prompt. Most of JumpBag's own commands, such as `jumpbag snapshot`, then use the session by themselves. `jumpbag network capture` doesn't, so run it through `jumpbag exec`. Don't wrap the others in `jumpbag exec`: `exec` records each command as a change. You can also use "Run as administrator" for the terminal where you start Claude Code or run `jumpbag snapshot`. The tools still only read when they run elevated.
@@ -168,4 +170,5 @@ jumpbag snapshot --only system,disk --out snapshot.json
 - A Store app is listed only if it's registered for you and has a Start menu entry. Frameworks and Windows' own components are left out.
 - JumpBag doesn't measure WinSxS. Its hard links make a simple size misleading. `DISM /Online /Cleanup-Image /AnalyzeComponentStore` (admin) reports the right number.
 - The disk scan has a time limit. A result marked `partial` is a minimum.
-- Disk temperature is the only temperature it reports. Windows isn't consistent about the others.
+- It reports the temperature of disks and NVIDIA cards. Windows isn't consistent about the others, so they show up only on some PCs.
+- `get_file_locks` doesn't see a program that only works inside a folder, such as a terminal. It checks at most 5,000 files in a folder.

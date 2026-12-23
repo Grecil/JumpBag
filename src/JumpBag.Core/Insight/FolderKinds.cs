@@ -161,7 +161,7 @@ public sealed class FolderKinds
 
     /// <summary>Folders and files directly under a drive's root that are Windows' own.</summary>
     private static readonly Dictionary<string, FolderKind> DriveHousekeeping = Build(
-        (["System Volume Information"], "Restore points and shadow copies. System Protection manages their size (vssadmin list shadowstorage shows the limit); never delete by hand."),
+        (["System Volume Information"], "Restore points and shadow copies. With administrator rights, get_recovery_options shows what they use and their limit. System Protection manages their size; never delete by hand."),
         (["$Recycle.Bin"], "The Recycle Bin: storage.recycle-bin.empty empties it (get_disk_usage shows its size)."),
         (["Windows.old", "$Windows.~BT", "$Windows.~WS", "$WinREAgent", "$GetCurrent", "$SysReset"], "Left by a Windows upgrade, update or reset: storage.disk-cleanup.run category=\"Previous Installations\" or \"Temporary Setup Files\" removes it."),
         (["Recovery", "Boot", "EFI", "bootmgr", "BOOTNXT"], "Windows' recovery and boot files."),

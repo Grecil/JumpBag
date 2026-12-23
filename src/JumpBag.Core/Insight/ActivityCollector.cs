@@ -14,6 +14,16 @@ public sealed record GpuMemoryUse(string Name, int Pid, double DedicatedMB);
 
 public sealed record GpuAdapter(string Name, double? DedicatedTotalMB, double DedicatedUsedMB, double SharedUsedMB);
 
+/// <summary>
+/// What nvidia-smi says about an NVIDIA card. SlowedBy: what holds its clock back right now. The two totals count
+/// the time since the driver started counting, so they also show heat from a game that has closed by now.
+/// </summary>
+public sealed record NvidiaReading(string Name, int? TemperatureC, double? PowerWatts, double? PowerLimitWatts, List<string> SlowedBy)
+{
+    public double? SecondsSlowedByHeat { get; init; }
+    public double? SecondsSlowedByPowerSupply { get; init; }
+}
+
 public sealed record DiskActivity(string Disk, int ActivePercent, double QueueLength, double ReadMBps, double WriteMBps);
 
 public sealed record ActivityReport
@@ -29,6 +39,9 @@ public sealed record ActivityReport
     public List<GpuActivity> TopGpu { get; init; } = [];
     public List<GpuMemoryUse> TopVideoMemory { get; init; } = [];
     public List<GpuAdapter> Gpus { get; init; } = [];
+
+    /// <summary>Temperature, power and throttling, for NVIDIA cards only: their driver comes with a program that reads them.</summary>
+    public List<NvidiaReading> Nvidia { get; init; } = [];
 
     /// <summary>Windows' own background work running now (updates, scans, indexing), which explains a busy PC for a while.</summary>
     public List<string> BackgroundWork { get; init; } = [];
@@ -110,6 +123,7 @@ public static partial class ActivityCollector
             TopGpu = gpu,
             TopVideoMemory = memory,
             Gpus = adapters,
+            Nvidia = Nvidia(notes),
             BackgroundWork = background,
             Notes = notes,
         };
@@ -252,6 +266,58 @@ public static partial class ActivityCollector
         return result;
     }
 
+    // ----- NVIDIA temperature, power and throttling -----
+
+    private static List<NvidiaReading> Nvidia(List<string> notes)
+    {
+        var smi = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
+        if (!File.Exists(smi))
+            return [];
+
+        // Older drivers don't know the counters, and one unknown field fails the whole query: hence two.
+        string? Query(string fields) =>
+            ProcessRunner.Run(smi, [$"--query-gpu={fields}", "--format=csv,noheader,nounits"], TimeSpan.FromSeconds(5), notes) is { Succeeded: true } result ? result.Output : null;
+        return ParseNvidia(
+            Query("name,temperature.gpu,power.draw,enforced.power.limit,clocks_throttle_reasons.active"),
+            Query("clocks_event_reasons_counters.sw_thermal_slowdown,clocks_event_reasons_counters.hw_thermal_slowdown,clocks_event_reasons_counters.hw_power_brake_slowdown"));
+    }
+
+    /// <summary>One line for each card, in the same order in both. A value that the card doesn't have reads "[N/A]".</summary>
+    internal static List<NvidiaReading> ParseNvidia(string? readings, string? counters)
+    {
+        static List<string[]> Lines(string? text) => [.. (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.Split(',', StringSplitOptions.TrimEntries))];
+        static double? Number(string text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+        static double? Seconds(double? microseconds) => microseconds is { } value ? Math.Round(value / 1_000_000, 1) : null;
+
+        var totals = Lines(counters).Where(c => c.Length == 3).ToList();
+        var cards = Lines(readings).Where(r => r.Length == 5).ToList();
+        return [.. cards.Select((r, i) =>
+        {
+            var reasons = long.TryParse(r[4].Replace("0x", "", StringComparison.OrdinalIgnoreCase), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var bits) ? bits : 0;
+            var total = totals.Count == cards.Count ? totals[i] : null;
+            return new NvidiaReading(r[0], (int?)Number(r[1]), Number(r[2]), Number(r[3]), SlowedBy(reasons))
+            {
+                SecondsSlowedByHeat = total is null ? null : Seconds(Number(total[0]) is null && Number(total[1]) is null ? null : (Number(total[0]) ?? 0) + (Number(total[1]) ?? 0)),
+                SecondsSlowedByPowerSupply = total is null ? null : Seconds(Number(total[2])),
+            };
+        })];
+    }
+
+    /// <summary>The bits of NVML's clocks event reasons that mean less speed than the card could give. Idle, sync and display settings are left out.</summary>
+    private static List<string> SlowedBy(long bits)
+    {
+        var reasons = new List<string>();
+        if ((bits & (0x20 | 0x40)) != 0)
+            reasons.Add("heat");
+        if ((bits & 0x80) != 0)
+            reasons.Add("power supply");
+        if ((bits & 0x8) != 0 && reasons.Count == 0)
+            reasons.Add("hardware protection");
+        if ((bits & 0x4) != 0)
+            reasons.Add("power limit");
+        return reasons;
+    }
+
     // ----- findings -----
 
     internal static List<string> Findings(ActivityReport r)
@@ -272,9 +338,25 @@ public static partial class ActivityCollector
         foreach (var adapter in r.Gpus.Where(a => a.DedicatedTotalMB > 0 && a.DedicatedUsedMB / a.DedicatedTotalMB >= 0.9))
             findings.Add($"{adapter.Name}'s video memory is nearly full ({adapter.DedicatedUsedMB:0} of {adapter.DedicatedTotalMB:0} MB); games and apps then spill into slower shared memory and stutter. Biggest users: {string.Join(", ", r.TopVideoMemory.Take(3).Select(p => $"{p.Name} ({p.DedicatedMB:0} MB)"))}.");
 
+        foreach (var card in r.Nvidia)
+        {
+            var temperature = card.TemperatureC is { } degrees ? $" ({degrees} °C)" : "";
+            if (card.SlowedBy.Contains("heat"))
+                findings.Add($"{card.Name} is too hot{temperature} and slows itself down right now. Clean its fans and vents and give it air; the graphics playbook has the steps.");
+            else if (card.SecondsSlowedByHeat >= 60)
+                findings.Add($"{card.Name} got too hot earlier and slowed itself down for {Duration(card.SecondsSlowedByHeat.Value)} in total. It isn't doing that now{temperature}. Clean its fans and vents and give it air, if games or long jobs get slower over time.");
+
+            if (card.SlowedBy.Contains("power supply"))
+                findings.Add($"{card.Name} slows down right now because its power supply told it to. On a desktop, check the card's power cables and whether the power supply is strong enough. On a laptop, use the charger it came with.");
+            else if (card.SecondsSlowedByPowerSupply >= 60)
+                findings.Add($"{card.Name} slowed down earlier for {Duration(card.SecondsSlowedByPowerSupply.Value)} in total because its power supply told it to. On a desktop, check the card's power cables and whether the power supply is strong enough. On a laptop, use the charger it came with.");
+        }
+
         if (r.BackgroundWork.Count > 0 && (r.Disks.Any(d => d.ActivePercent >= 50) || r.CpuPercent >= 50))
             findings.Add("Some of the load is Windows' own background work (see backgroundWork); it ends by itself. Leave the PC on and plugged in for a while rather than stopping it.");
 
         return findings;
     }
+
+    private static string Duration(double seconds) => seconds < 120 ? $"{seconds:0} seconds" : seconds < 7200 ? $"{seconds / 60:0} minutes" : $"{seconds / 3600:0} hours";
 }

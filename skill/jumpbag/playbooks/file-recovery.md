@@ -46,7 +46,7 @@ These take seconds and often solve it outright:
 
 1. **Recycle Bin** on every drive (`recycleBinItems` from the tool). Restore from it in Explorer.
 2. **OneDrive's online Recycle Bin** (`oneDrivePresent`) at onedrive.live.com, under Recycle bin. It keeps files for 30 days (93 for work or school accounts), even after they are deleted on the PC. Other cloud services (Google Drive, Dropbox, iCloud) have their own trash and version history.
-3. **Previous versions** (shadow copies, from `shadowCopies` per drive): right-click the folder that held the file, choose Properties, then **Previous Versions**. They only exist if System Protection or backups made them.
+3. **Previous versions** (shadow copies, from `shadowCopies` per drive): right-click the folder that held the file, choose Properties, then **Previous Versions**. They only exist if System Protection or backups made them. A restore point (`restorePoints`) shows a day to look for, but System Restore itself doesn't bring personal files back.
 4. **File History** or **Windows Backup** (`fileHistoryConfigured`): Settings, System, Storage, Advanced, Backup, or search for "Restore your files with File History".
 5. **App autosave and history:**
    - Office: File, Info, Manage Document, Recover Unsaved Documents.

@@ -58,7 +58,7 @@ public static class InsightTools
     public static string GetSecurityStatus() => InsightJson.Serialize(SecurityCollector.Collect());
 
     [McpServerTool(Name = "get_recovery_options", Title = "File recovery options", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What decides whether deleted files can be recovered: each drive's type (SSD or HDD), file system, free space and shadow copies (previous versions, needs administrator rights), whether TRIM is on, the Recycle Bin, File History, OneDrive, and whether Windows File Recovery (winfr) is installed. Call this first when someone has lost files.")]
+    [Description("What decides whether deleted files can be recovered: each drive's type (SSD or HDD), file system, free space and shadow copies (previous versions) with the space they use and their limit, System Restore points (these need administrator rights), whether TRIM is on, the Recycle Bin, File History, OneDrive, and whether Windows File Recovery (winfr) is installed. Call this first when someone has lost files.")]
     public static string GetRecoveryOptions() => InsightJson.Serialize(RecoveryCollector.Collect());
 
     [McpServerTool(Name = "get_hardware_health", Title = "Hardware health", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

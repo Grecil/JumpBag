@@ -73,11 +73,11 @@ This takes up to a minute and returns before the file is there. Then read `Featu
 
 ## 5. Temperature, throttling and power
 
-NVIDIA: `nvidia-smi -q -d TEMPERATURE,PERFORMANCE,POWER`, **while the game runs**. An idle GPU tells you nothing.
+NVIDIA: `get_activity` **while the game runs**. `nvidia` shows the temperature, the power, what slows the card down now, and for how many seconds heat or the power supply did so since the driver started. Those totals help after the game is closed too. For more detail: `nvidia-smi -q -d TEMPERATURE,PERFORMANCE,POWER`.
 
-- `HW Thermal Slowdown` or `SW Thermal Slowdown` active: it's too hot and slows down. Clean the fans and vents. On a laptop, raise the back and use the maker's performance mode.
-- `HW Power Brake Slowdown` active: the power supply or the cable is holding it back.
-- `SW Power Cap` active under load is normal: the card is at its power limit.
+- `heat` (`HW Thermal Slowdown` or `SW Thermal Slowdown`): it's too hot and slows down. Clean the fans and vents. On a laptop, raise the back and use the maker's performance mode.
+- `power supply` (`HW Power Brake Slowdown`): the power supply or the cable is holding it back.
+- `power limit` (`SW Power Cap`) under load is normal: the card is at its power limit.
 - `GPU Slowdown Temp` is this card's own limit. Compare with that, not with a number from a forum.
 
 For AMD and Intel, Windows has no such command. AMD Software, Intel Graphics Software and Task Manager (Performance, GPU) show the temperature. JumpBag doesn't read it.

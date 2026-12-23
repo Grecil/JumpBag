@@ -287,6 +287,10 @@ internal static class Cli
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.PermissionsCollector.Collect(permissionsPath)));
                 return 0;
 
+            case ["locks", var locksPath]:
+                stdout.WriteLine(InsightJson.Serialize(FileLocksCollector.Collect(locksPath)));
+                return 0;
+
             case ["accounts"]:
                 stdout.WriteLine(InsightJson.Serialize(JumpBag.Core.Accounts.AccountsCollector.Collect()));
                 return 0;
@@ -660,6 +664,7 @@ internal static class Cli
         writer.WriteLine("  jumpbag settings [--find-layout X]  Update restarts, time zone and clock, keyboards, Print Screen. Read-only.");
         writer.WriteLine("  jumpbag accounts                    Accounts, admins, sign-in options, UAC and profiles. Read-only.");
         writer.WriteLine("  jumpbag permissions <path>          Owner and permissions of a file or folder. Read-only.");
+        writer.WriteLine("  jumpbag locks <path>                Which programs have a file open, or a file in a folder. Read-only.");
         writer.WriteLine("  jumpbag dev                         PATH, which copy of each dev tool runs, GPU and CUDA,");
         writer.WriteLine("                                    long paths, Dev Drive. Read-only.");
         writer.WriteLine("  jumpbag devices [--windows-update]  Problem devices and drivers, with older and newer versions");
@@ -670,7 +675,8 @@ internal static class Cli
         writer.WriteLine("      [--max N] [--list]            Read any event log (Security needs admin), repeats grouped. Read-only.");
         writer.WriteLine();
         writer.WriteLine("See what changed:");
-        writer.WriteLine("  jumpbag activity                    What is busy now: CPU, disk I/O, GPU and video memory per process. Read-only.");
+        writer.WriteLine("  jumpbag activity                    What is busy now: CPU, disk I/O, GPU and video memory per process,");
+        writer.WriteLine("                                    and an NVIDIA card's temperature and throttling. Read-only.");
         writer.WriteLine("  jumpbag findings                    What the watcher service noticed, explained. Read-only.");
         writer.WriteLine("  jumpbag watcher scan [--days N]     Replay the event logs through the watcher rules. Read-only.");
         writer.WriteLine("  (See 'jumpbag diff' above for what changed in the registry, services, tasks and files since a checkpoint.)");

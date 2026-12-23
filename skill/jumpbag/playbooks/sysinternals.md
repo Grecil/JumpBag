@@ -18,7 +18,7 @@
 | What starts with Windows, all of it? | Autoruns / `autorunsc` | `autorunsc -a * -c -h -s -m -accepteula > "$env:USERPROFILE\Desktop\autoruns.csv"` lists every autostart place as CSV, with hashes and signatures, hiding Microsoft entries (`-m`) |
 | Is this process legitimate? | Process Explorer | Check the Company and Verified Signer columns (Options, Verify Image Signatures); the VirusTotal column (Options, Check VirusTotal) uploads hashes only |
 | What is a program doing? | Process Monitor | Set a filter first (Process Name is X), capture briefly, then stop. Unfiltered captures are huge |
-| What is locking this file? | Handle | `handle.exe -accepteula "<part of the path or file name>"` names the process holding it |
+| What is locking this file? | `get_file_locks` first, then Handle | `get_file_locks` needs no download. For a folder that stays locked with no program listed: `handle.exe -accepteula "<part of the path>"` (admin) also shows programs that work inside it |
 | What is connecting to the network? | TCPView | Shows each connection with its process; `tcpvcon -a -c` for CSV |
 | Is this file signed, or known bad? | Sigcheck | `sigcheck -accepteula -a -h "<file>"`; with `-v` it checks hashes on VirusTotal (sends hashes, not files) |
 | Where did my RAM go? | RAMMap | The Use Counts tab shows standby, modified and driver memory that Task Manager hides |

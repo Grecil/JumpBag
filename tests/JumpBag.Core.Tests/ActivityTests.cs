@@ -31,6 +31,25 @@ public sealed class ActivityTests
     }
 
     [Fact]
+    public void ReadsTemperaturePowerAndWhatSlowsAnNvidiaCard()
+    {
+        var cards = ActivityCollector.ParseNvidia(
+            "NVIDIA GeForce RTX 3050 Laptop GPU, 60, 12.73, 93.76, 0x0000000000000001\r\nNVIDIA GeForce GTX 1050, 91, [N/A], [N/A], 0x000000000000006C\r\n",
+            "39672, 0, 0\r\n90000000, 300000000, 1000000\r\n");
+
+        Assert.Equal(("NVIDIA GeForce RTX 3050 Laptop GPU", 60, 12.73, 93.76, 0, 0.0), (cards[0].Name, cards[0].TemperatureC, cards[0].PowerWatts, cards[0].PowerLimitWatts, cards[0].SlowedBy.Count, cards[0].SecondsSlowedByHeat));
+        Assert.Null(cards[1].PowerWatts);
+        Assert.Equal(["heat", "power limit"], cards[1].SlowedBy);
+        Assert.Equal((390.0, 1.0), (cards[1].SecondsSlowedByHeat, cards[1].SecondsSlowedByPowerSupply));
+
+        Assert.Contains("too hot (91 °C) and slows itself down right now", Assert.Single(ActivityCollector.Findings(new ActivityReport { Nvidia = cards })), StringComparison.Ordinal);
+        Assert.Contains("got too hot earlier and slowed itself down for 7 minutes", Assert.Single(ActivityCollector.Findings(new ActivityReport { Nvidia = [cards[1] with { SlowedBy = ["power limit"] }] })), StringComparison.Ordinal);
+
+        Assert.Empty(ActivityCollector.ParseNvidia(null, null)); // the driver isn't running
+        Assert.Null(Assert.Single(ActivityCollector.ParseNvidia("Card, 50, 10, 90, 0x0", null)).SecondsSlowedByHeat); // an older driver without the counters
+    }
+
+    [Fact]
     public void AQuietPcHasNoFindings() =>
         Assert.Empty(ActivityCollector.Findings(new ActivityReport { CpuPercent = 5, Disks = [new DiskActivity("0 C:", 2, 0, 0, 0)] }));
 
