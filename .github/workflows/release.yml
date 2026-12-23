@@ -186,5 +186,5 @@ jobs:
           VERSION: ${{ needs.build-and-test.outputs.version }}
         run: |
           $files = @(Get-ChildItem artifacts/release -Filter *.zip | ForEach-Object FullName) + 'artifacts/release/SHA256SUMS.txt'
-          $prerelease = if ($env:VERSION -like '*-*') { '--prerelease' } else { $null }
-          gh release create "v$env:VERSION" @files --title "JumpBag $env:VERSION" --notes-file "$env:RUNNER_TEMP/notes.md" $prerelease
+          $prerelease = @(if ($env:VERSION -like '*-*') { '--prerelease' })
+          gh release create "v$env:VERSION" @files --title "JumpBag $env:VERSION" --notes-file "$env:RUNNER_TEMP/notes.md" @prerelease
