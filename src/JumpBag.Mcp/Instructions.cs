@@ -38,7 +38,7 @@ internal static class Instructions
         "changes. exec refuses the hazards " +
         "it recognizes until the user agrees (--yes, or approved = true). It can't recognize them all, so name any other hazard to the user " +
         "yourself before you run it. It runs nothing during a safety stop. JumpBag's own read-only commands " +
-        "still run then, to look. The session takes a checkpoint first: " +
+        "that use the session still run then, to look. The session takes a checkpoint first: " +
         "show `jumpbag diff` against it when you're done. session_status shows it, end_session ends it. If this client is already " +
         "elevated, no session is needed.";
 }
