@@ -31,7 +31,7 @@ A few things to know:
 
 Most of the tools work without admin rights. When the agent needs them, it opens a session. You get one UAC prompt, and the session lasts two hours. JumpBag takes a checkpoint when the session starts, and logs every command. To end it early, run `jumpbag session end`.
 
-Your AI client asks you before it runs a command. Keep that on for `jumpbag run`, `jumpbag exec` and `jumpbag rollback`, because that's where you approve changes. Before a bigger change, such as a boot setting, the agent tells you what could go wrong and how to go back. Then it waits for your yes.
+Your AI client asks you before it runs a command. Keep that on for `jumpbag run`, `jumpbag exec`, `jumpbag undo`, `jumpbag rollback` and `jumpbag recipe apply`, because that's where you approve changes. Before a bigger change, such as a boot setting, the agent tells you what could go wrong and how to go back. Then it waits for your yes.
 
 ## Privacy
 
