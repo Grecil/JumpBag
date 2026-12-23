@@ -221,6 +221,8 @@ public sealed class SessionTests : IDisposable
     /// <summary>The way up from the process that runs jumpbag, nearest first, and the owner's place in it (-1: none).</summary>
     [Theory]
     [InlineData("explorer", -1)] // the Run box, a shortcut
+    [InlineData("Taskmgr explorer", -1)] // Task Manager's "Run new task"
+    [InlineData("PowerToys.PowerLauncher PowerToys explorer", -1)] // PowerToys Run
     [InlineData("WindowsTerminal explorer", -1)] // a terminal profile that starts jumpbag itself
     [InlineData("svchost services", -1)] // a scheduled task that starts jumpbag itself
     [InlineData("pwsh WindowsTerminal explorer", 0)]

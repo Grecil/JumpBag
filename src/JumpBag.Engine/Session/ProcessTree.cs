@@ -23,6 +23,7 @@ public static class ProcessTree
     private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "explorer", "WindowsTerminal", "sihost", "svchost", "services", "wininit", "winlogon", "userinit", "System", "Idle", "smss", "csrss", "RuntimeBroker", "ShellExperienceHost", "StartMenuExperienceHost",
+        "Taskmgr", "PowerToys.PowerLauncher",
     };
 
     /// <summary>

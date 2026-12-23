@@ -169,6 +169,9 @@ public sealed class SessionStartTests : IDisposable
             Assert.Contains("takes commands only from it and its children", refused.Text, StringComparison.Ordinal);
             Assert.Empty(Directory.GetFiles(Path.Combine(root, "stranger"), "*.json")); // nothing ran, so nothing is journaled
 
+            // A request that calls itself a forwarded JumpBag command gets no further.
+            Assert.Equal("refused", (await ExecThroughASessionOf(ProcessTree.Identify(stranger.Id)!, "forwarded", forwarded: true)).Type);
+
             // The same command from the agent itself runs.
             var ran = await ExecThroughASessionOf(ProcessTree.Identify(Environment.ProcessId)!, "own");
             Assert.Equal("exit", ran.Type);
@@ -182,7 +185,7 @@ public sealed class SessionStartTests : IDisposable
     }
 
     /// <summary>Runs "echo x" through a session that belongs to the agent, and returns the last reply.</summary>
-    private async Task<SessionReply> ExecThroughASessionOf(ProcessIdentity agent, string journal)
+    private async Task<SessionReply> ExecThroughASessionOf(ProcessIdentity agent, string journal, bool forwarded = false)
     {
         Directory.CreateDirectory(Path.Combine(root, journal));
         var broker = new SessionBroker(agent, TimeSpan.FromMinutes(1), new Journal(Path.Combine(root, journal)), new CheckpointStore(Path.Combine(root, "checkpoints")))
@@ -193,7 +196,7 @@ public sealed class SessionStartTests : IDisposable
         var serve = Task.Run(broker.Serve);
         try
         {
-            return await Ask("""{"op":"exec","program":"cmd.exe","arguments":["/c","echo","x"]}""");
+            return await Ask($$"""{"op":"exec","program":"cmd.exe","arguments":["/c","echo","x"],"forwarded":{{(forwarded ? "true" : "false")}}}""");
         }
         finally
         {
