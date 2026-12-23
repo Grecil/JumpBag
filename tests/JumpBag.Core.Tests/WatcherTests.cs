@@ -99,6 +99,20 @@ public sealed class WatcherTests : IDisposable
         Assert.Equal("services.crashes", finding.Rule);
     }
 
+    /// <summary>A blue screen that wrote no dump has no report of its own, so the restart's event is the only place for its code.</summary>
+    [Fact]
+    public void AnUncleanRestartNamesTheBlueScreenBehindIt()
+    {
+        var rule = WatchRule.LoadAll(Packs(), []).Single(r => r.Id == "repair.unexpected-shutdown");
+        var engine = new RulesEngine([rule], new WatchStore(folder));
+
+        var crash = Assert.Single(engine.Process(Event("System", "Microsoft-Windows-Kernel-Power", 41, Start, data: new() { ["BugcheckCode"] = "159" })));
+        Assert.Contains("blue screen 0x9F DRIVER_POWER_STATE_FAILURE", crash.Explanation, StringComparison.Ordinal);
+
+        var power = Assert.Single(engine.Process(Event("System", "Microsoft-Windows-Kernel-Power", 41, Start.AddDays(3), data: new() { ["BugcheckCode"] = "0" })));
+        Assert.Contains("(no blue screen)", power.Explanation, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ForgetsOldEventsWhileItRuns()
     {

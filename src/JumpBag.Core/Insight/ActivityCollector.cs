@@ -260,7 +260,7 @@ public static partial class ActivityCollector
         foreach (var disk in r.Disks.Where(d => d.ActivePercent >= 90))
         {
             var top = r.TopDisk.Take(3).Select(p => $"{p.Name} ({p.ReadMBps + p.WriteMBps:0.#} MB/s)").ToList();
-            findings.Add($"Disk {disk.Disk} is {disk.ActivePercent}% busy (queue {disk.QueueLength:0.#}). {(top.Count > 0 ? "Reading and writing most: " + string.Join(", ", top) + "." : "")} A disk at 100% makes everything feel slow; on a hard drive (not an SSD) that's common and an SSD is the real fix.");
+            findings.Add($"Disk {disk.Disk} is {disk.ActivePercent}% busy (queue {disk.QueueLength:0.#}). {(top.Count > 0 ? "Reading and writing most (network and files already in memory count too): " + string.Join(", ", top) + "." : "")} A disk at 100% makes everything feel slow; on a hard drive (not an SSD) that's common and an SSD is the real fix.");
         }
 
         if (r.CpuPercent >= 90 && r.TopCpu.Count > 0)

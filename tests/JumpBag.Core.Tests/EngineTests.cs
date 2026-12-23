@@ -393,6 +393,7 @@ public sealed class EngineTests : IDisposable
     public void OnlyOneChangeRunsAtATime()
     {
         var (engine, journal) = Setup(Manifest(), Script());
+        journal.ChangeWait = TimeSpan.Zero;
 
         using (journal.AcquireLock())
         {
@@ -401,6 +402,38 @@ public sealed class EngineTests : IDisposable
         }
 
         Assert.Equal(Outcomes.Committed, engine.Run("test.flag.set", On, new RunRequest()).Outcome);
+    }
+
+    [Fact]
+    public async Task ASecondChangeWaitsForTheFirst()
+    {
+        var (engine, journal) = Setup(Manifest(), Script());
+
+        var held = journal.AcquireLock();
+        var second = Task.Run(() => engine.Run("test.flag.set", On, new RunRequest()));
+        Assert.NotSame(second, await Task.WhenAny(second, Task.Delay(200)));
+        held.Dispose();
+        Assert.Equal(Outcomes.Committed, (await second).Outcome);
+    }
+
+    /// <summary>One refusal says everything the command still needs, and nothing about the steps it couldn't fill in.</summary>
+    [Fact]
+    public void MissingParametersSayWhatTheyTake()
+    {
+        var specs = new Dictionary<string, JumpBag.Core.Packs.ParamSpec>
+        {
+            ["hz"] = new() { Type = "int", Required = true, Max = 600 },
+            ["state"] = new() { Type = "string", Required = true, Values = ["on", "off"] },
+            ["dns"] = new() { Type = "ip[]", Required = true, Max = 4 },
+        };
+        var error = Assert.Throws<EngineException>(() => Parameters.Bind(specs, new Dictionary<string, string>())).Message;
+        Assert.Contains("'hz' is required: a whole number up to 600.", error, StringComparison.Ordinal);
+        Assert.Contains("'state' is required: one of on, off.", error, StringComparison.Ordinal);
+        Assert.Contains("'dns' is required: a list with commas between the items, at most 4, each an IP address.", error, StringComparison.Ordinal);
+
+        var problem = Assert.Single(new TransactionEngine(ActionCatalog.Load(Path.Combine(Repo.Root, "packs")), new Journal(Path.GetTempPath()), new EngineOptions { IsElevated = () => true })
+            .Plan("display.refresh-rate.set", new Dictionary<string, string>()).Problems);
+        Assert.DoesNotContain("Step refers", problem, StringComparison.Ordinal);
     }
 
     [Fact]

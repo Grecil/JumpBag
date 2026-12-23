@@ -321,7 +321,7 @@ public static class FolderUsageCollector
     }
 
     /// <summary>The space a file takes: compressed and sparse files take less than their length.</summary>
-    private static long OnDisk(FileInfo file)
+    internal static long OnDisk(FileInfo file)
     {
         if ((file.Attributes & (FileAttributes.Compressed | FileAttributes.SparseFile)) == 0)
             return file.Length;

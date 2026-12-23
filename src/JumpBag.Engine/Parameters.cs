@@ -35,7 +35,7 @@ public static class Parameters
             if (!raw.TryGetValue(name, out var text))
             {
                 if (spec.Required)
-                    problems.Add($"Parameter '{name}' is required.");
+                    problems.Add($"Parameter '{name}' is required: {Expected(spec)}.");
                 continue;
             }
 
@@ -54,6 +54,19 @@ public static class Parameters
 
         return bound;
     }
+
+    /// <summary>What a parameter takes, so that one refusal is enough to get the command right.</summary>
+    private static string Expected(ParamSpec spec) => spec.Type switch
+    {
+        _ when spec.Type.EndsWith("[]", StringComparison.Ordinal) =>
+            $"a list with commas between the items{(spec.Max is { } most ? $", at most {most}" : "")}, each {Expected(new ParamSpec { Type = spec.Type[..^2], MaxLength = spec.MaxLength })}",
+        "string" when spec.Values is { Count: > 0 } choices => $"one of {string.Join(", ", choices)}",
+        "int" => spec.Max is { } max ? $"a whole number up to {max}" : "a whole number",
+        "bool" => "true or false",
+        "ip" => "an IP address",
+        "path" => "a full path",
+        _ => "text",
+    };
 
     private static object Convert(string name, ParamSpec spec, string text)
     {

@@ -264,11 +264,20 @@ public class RepairStatusTests
     public void ExplainsUpdateErrors(string code, string text) =>
         Assert.Contains(text, RepairCollector.UpdateErrorMeaning(code), StringComparison.Ordinal);
 
+    /// <summary>Printer drivers and installers leave these for months. Only a servicing or update restart comes before other work.</summary>
+    [Fact]
+    public void FilesLeftForTheNextRestartDoNotHoldUpAnythingElse()
+    {
+        var finding = Assert.Single(RepairCollector.Findings(null, [], [], null, RepairCollector.FilesIn([@"*1\??\C:\Windows\old.dll", @"\??\C:\Windows\kept.dll", @"\??\C:\Windows\gone.dll", ""])));
+        Assert.StartsWith(@"2 file(s) are waiting to be replaced or deleted at the next restart, such as C:\Windows\old.dll.", finding, StringComparison.Ordinal);
+        Assert.StartsWith("A restart is pending", Assert.Single(RepairCollector.Findings(null, ["Windows Update"], [], null, ["x"])), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void FindsWhatNeedsRepair()
     {
         var problems = RepairCollector.Problems("repairable", new Dictionary<string, ServiceStatus> { ["wuauserv"] = new ServiceStatus("Stopped", "Disabled") });
-        var findings = RepairCollector.Findings(new SystemFileScan(0, 2, DateTimeOffset.Now, []), ["files are waiting to be replaced at the next restart"],
+        var findings = RepairCollector.Findings(new SystemFileScan(0, 2, DateTimeOffset.Now, []), ["Windows Update installed updates that need a restart"],
             [new UpdateFailure(DateTimeOffset.Now, "2026-11 Cumulative Update", "0x80073712", RepairCollector.UpdateErrorMeaning("0x80073712"))], 7.5);
 
         Assert.Contains(problems, f => f.Contains("repairable", StringComparison.Ordinal));

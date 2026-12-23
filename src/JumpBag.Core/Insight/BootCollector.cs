@@ -46,6 +46,9 @@ public static class BootCollector
         var slow = new List<(string Kind, string Name, double Delay)>();
         ReadDiagnostics(boots, slow, notes);
 
+        if (Untimed(lastBoot, boots.Count > 0 ? boots[0].Time : null) is { } untimed)
+            notes.Add(untimed);
+
         var thirtyDays = "TimeCreated[timediff(@SystemTime) <= 2592000000]";
         var bootCount = CountSystemEvents($"*[System[Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12 and {thirtyDays}]]", notes);
 
@@ -76,6 +79,11 @@ public static class BootCollector
             Notes = notes,
         };
     }
+
+    /// <summary>Windows doesn't time every start, so the newest timed one can be weeks old and say nothing about the last.</summary>
+    internal static string? Untimed(DateTime? lastBoot, DateTime? newestTimed) => lastBoot > newestTimed
+        ? $"Windows didn't time the last start ({lastBoot:yyyy-MM-dd HH:mm}): the newest one that it timed is from {newestTimed:yyyy-MM-dd HH:mm}. The times here are from that start and earlier ones."
+        : null;
 
     private static void ReadDiagnostics(List<BootRecord> boots, List<(string Kind, string Name, double Delay)> slow, List<string> notes)
     {

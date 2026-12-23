@@ -20,7 +20,7 @@
 SFC repairs system files *from* the component store; DISM repairs the component store itself. Run DISM first, so SFC has good copies to restore from.
 
 1. **Check the disk is healthy** (`get_hardware_health`). Repairing files on a failing disk is pointless; back up first.
-2. **Restart first** if `get_repair_status` says a restart is pending.
+2. **Restart first** if `get_repair_status` says a restart is pending. `filesWaitingForRestart` alone doesn't count: an installer or a driver left those files, and repairs don't wait for them.
 3. **Repair the store:** `repair.dism-restorehealth` when the store is "repairable", or before SFC when SFC couldn't repair files. It takes 10 to 30 minutes, needs the internet, and often sits at 62% for a long time; that is normal.
 4. **Repair system files:** `repair.sfc`.
 5. **Reboot,** then run `repair.sfc` once more. Some fixes only complete after a restart.

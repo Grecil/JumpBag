@@ -28,7 +28,7 @@ public sealed record OsInfo(
     DateTime? LastBoot,
     double? UptimeHours);
 
-public sealed record ComputerInfo(string? Manufacturer, string? Model, string? SystemType, string? BiosVersion, DateTime? BiosDate, string? SerialNumber = null);
+public sealed record ComputerInfo(string? Manufacturer, string? Model, string? SystemType, string? BiosVersion, DateTime? BiosDate, string? SerialNumber = null, string? Family = null);
 
 public sealed record CpuInfo(string? Name, int? Cores, int? LogicalProcessors, int? MaxClockMhz, int? LoadPercent);
 
@@ -115,7 +115,7 @@ public static partial class SystemCollector
 
     private static ComputerInfo? CollectComputer(List<string> notes)
     {
-        var system = Wmi.Query(Wmi.Cimv2, "SELECT Manufacturer, Model, SystemType FROM Win32_ComputerSystem", notes, "Computer").FirstOrDefault();
+        var system = Wmi.Query(Wmi.Cimv2, "SELECT Manufacturer, Model, SystemFamily, SystemType FROM Win32_ComputerSystem", notes, "Computer").FirstOrDefault();
         var bios = Wmi.Query(Wmi.Cimv2, "SELECT SMBIOSBIOSVersion, ReleaseDate, SerialNumber FROM Win32_BIOS", notes, "BIOS").FirstOrDefault();
         if (system is null && bios is null)
             return null;
@@ -126,7 +126,8 @@ public static partial class SystemCollector
             system is null ? null : Wmi.Str(system, "SystemType"),
             bios is null ? null : Wmi.Str(bios, "SMBIOSBIOSVersion"),
             bios is null ? null : Wmi.Date(bios, "ReleaseDate"),
-            bios is null ? null : Wmi.Str(bios, "SerialNumber"));
+            bios is null ? null : Wmi.Str(bios, "SerialNumber"),
+            system is null ? null : Wmi.Str(system, "SystemFamily")); // the name on the lid, where the model is a code such as 82NL
     }
 
     private static CpuInfo? CollectCpu(List<string> notes)

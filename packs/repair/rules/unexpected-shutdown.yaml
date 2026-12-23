@@ -9,8 +9,9 @@ when:
   count: 1
   within_hours: 24
 explain: >-
-  Windows restarted without a clean shutdown {count} time(s) in the last {window} (latest {last}): a
-  freeze, a blue screen, a power cut, holding the power button, or the power supply or battery giving out.
+  Windows restarted without a clean shutdown {count} time(s) in the last {window} (latest {last}).
+  What Windows recorded about the latest: {crash}. Without a blue screen, the usual causes are a freeze,
+  a power cut, holding the power button, or the power supply or battery giving out.
 next: >-
   get_crash_history tells these apart (a bugcheck code means a blue screen); several a week on a
   desktop point at power or overheating (get_hardware_health).

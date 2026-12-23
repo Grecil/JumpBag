@@ -179,7 +179,7 @@ public sealed class TimeMachine(CheckpointStore store, Journal journal)
     /// </summary>
     public RollbackResult Rollback(CheckpointInfo checkpoint, IReadOnlyCollection<string>? areas = null)
     {
-        using var lockHandle = journal.AcquireLock();
+        using var lockHandle = journal.AcquireLock(journal.ChangeWait);
         if (journal.SafetyStop is { } stop)
             throw new EngineException($"A safety stop is active after a failed rollback ({stop}). The user checks the system, then clears it with 'jumpbag safety-stop clear'. Nothing was changed.");
 

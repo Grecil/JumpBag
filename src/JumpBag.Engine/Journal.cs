@@ -71,6 +71,9 @@ public sealed class Journal(string directory)
 
     public string Directory { get; } = directory;
 
+    /// <summary>How long a change waits for the one before it: agents start several at once, and most take seconds.</summary>
+    public TimeSpan ChangeWait { get; set; } = TimeSpan.FromSeconds(90);
+
     public static string DefaultDirectory => JumpBag.Core.Setup.InstallLayout.Journal;
 
     public JournalEntry Create(CatalogAction action)

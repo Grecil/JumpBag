@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Suggested commands keep your folders.** If you use `--journal`, `--packs` or `--checkpoints`, the commands that JumpBag suggests now repeat them. So you can copy a command and run it as it is.
+- **`get_activity` leaves out JumpBag's own work.** It used to count its own checks, so the processor looked busier than it was. Now it shows JumpBag's share separately, and says so when that share is large.
+- **The checkup tells you about a new version.** It asks GitHub for the list of JumpBag's releases. The request says nothing about you or your PC, and JumpBag never updates by itself.
+- **A second change waits for the first.** An agent often starts several changes at once. All but the first failed right away. Now each one waits up to 90 seconds for its turn.
+- **Leftover files no longer mean "restart first".** Printer drivers and some installers leave files that Windows replaces at the next restart. JumpBag used to call that a pending restart, and to put it before everything else. Now only Windows Update and changes to Windows itself count. The leftover files get a finding of their own.
+- **The watcher names the blue screen behind an unclean restart.** Some blue screens leave no crash dump, so the watcher only said that Windows restarted without shutting down. Now it adds the stop code that Windows recorded.
+- **`get_disk_usage` shows the space that files take on the disk.** It used to add up their lengths, so compressed and sparse files looked bigger than they are. It also names the action that empties the Recycle Bin.
+- **An action with missing parameters says what each one takes**, and lists them all at once.
+- `get_boot_performance` says when Windows didn't time the last start.
+- `get_system_overview` shows the name of the PC's product line, where the model is only a code.
+- `get_activity` no longer says that all reading and writing is on the disk. Network traffic and files in memory count too.
+- The skill covers a touchpad, keys or a keyboard backlight that stopped working.
+
 ## 0.1.0-beta.4
 
 This version fixes the problems that a full audit of the program found. Most of them were in undo, rollback and the reports. If you have an earlier beta, please update before you use `jumpbag undo` or `jumpbag rollback` again.

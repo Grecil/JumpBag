@@ -47,7 +47,7 @@ public sealed partial class WatchRule
     public RuleEvents? When { get; set; }
     public RuleBoot? Boot { get; set; }
 
-    /// <summary>Plain words for the finding. {count}, {window}, {last} and {provider} are filled in.</summary>
+    /// <summary>Plain words for the finding. {count}, {window}, {last} and {provider} are filled in, and {crash} for Kernel-Power 41.</summary>
     public string? Explain { get; set; }
 
     /// <summary>What to look at or run next: a tool, skill or action.</summary>

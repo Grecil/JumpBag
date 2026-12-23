@@ -63,16 +63,17 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         var manifest = action.Manifest;
         var problems = new List<string>();
 
-        IReadOnlyDictionary<string, object> parameters = new Dictionary<string, object>();
+        IReadOnlyDictionary<string, object>? bound = null;
         try
         {
-            parameters = Parameters.Bind(manifest.Params, rawParameters);
+            bound = Parameters.Bind(manifest.Params, rawParameters);
         }
         catch (EngineException ex)
         {
             problems.Add(ex.Message);
         }
 
+        var parameters = bound ?? new Dictionary<string, object>();
         problems.AddRange(StaticProblems(action));
 
         if (manifest.Elevation == "required" && !options.IsElevated())
@@ -95,7 +96,8 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
         }
         catch (Exception ex)
         {
-            problems.Add(EngineException.Describe(ex));
+            if (bound is not null) // without its parameters a step can't be described, and the reason is already there
+                problems.Add(EngineException.Describe(ex));
         }
 
         return new ActionPlan(action, parameters, steps, problems.Distinct().ToList()) { Warnings = ApplicableWarnings(manifest), Hazards = hazards };
@@ -250,7 +252,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
 
     public JournalEntry Run(string actionId, IReadOnlyDictionary<string, string> rawParameters, RunRequest request)
     {
-        using var lockHandle = journal.AcquireLock();
+        using var lockHandle = journal.AcquireLock(journal.ChangeWait);
         var interrupted = journal.MarkInterrupted();
 
         var plan = Plan(actionId, rawParameters);
@@ -489,7 +491,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     /// <summary>Restores the state captured by an earlier change, and verifies it.</summary>
     public JournalEntry Undo(string entryId, RunRequest request)
     {
-        using var lockHandle = journal.AcquireLock();
+        using var lockHandle = journal.AcquireLock(journal.ChangeWait);
         var interrupted = journal.MarkInterrupted();
 
         var original = journal.Load(entryId) ?? throw new EngineException($"No journal entry '{entryId}'.");
@@ -645,7 +647,7 @@ public sealed class TransactionEngine(ActionCatalog catalog, Journal journal, En
     /// </summary>
     public IReadOnlyList<(JournalEntry Entry, string Differences)> GroupDifferences(IReadOnlyList<JournalEntry> newestFirst)
     {
-        using var lockHandle = journal.AcquireLock();
+        using var lockHandle = journal.AcquireLock(journal.ChangeWait);
         // One target under any spelling: registry paths by hive and key, and Windows names are case-insensitive.
         var putBack = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
         static string Key(CapturedState item) => item.Provider == "registry_value"

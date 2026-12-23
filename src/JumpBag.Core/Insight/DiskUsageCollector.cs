@@ -7,7 +7,7 @@ public sealed record SizedLocation(string Name, string Path, string Category, lo
 
 public sealed record LargeFile(string Path, long Bytes, string Size, DateTime LastWrite);
 
-public sealed record RecycleBinInfo(long Bytes, string Size, long Items);
+public sealed record RecycleBinInfo(long Bytes, string Size, long Items, string? Hint);
 
 public sealed record DiskUsageReport
 {
@@ -64,12 +64,12 @@ public static class DiskUsageCollector
         var knownBytes = known.ToDictionary(k => k, _ => 0L);
         var largest = new PriorityQueue<LargeFile, long>();
 
-        var profileScan = Measure(profile, deadline, file =>
+        var profileScan = Measure(profile, deadline, (file, bytes) =>
         {
             var relative = file.FullName.AsSpan(profile.Length).TrimStart('\\');
             var slash = relative.IndexOf('\\');
             var top = slash < 0 ? "(files in profile root)" : relative[..slash].ToString();
-            profileBuckets[top] = profileBuckets.GetValueOrDefault(top) + file.Length;
+            profileBuckets[top] = profileBuckets.GetValueOrDefault(top) + bytes;
 
             if (top.Equals("AppData", StringComparison.OrdinalIgnoreCase) && slash >= 0)
             {
@@ -77,19 +77,19 @@ public static class DiskUsageCollector
                 if (parts.Length >= 3)
                 {
                     var bucket = $@"AppData\{parts[0]}\{parts[1]}";
-                    appDataBuckets[bucket] = appDataBuckets.GetValueOrDefault(bucket) + file.Length;
+                    appDataBuckets[bucket] = appDataBuckets.GetValueOrDefault(bucket) + bytes;
                 }
             }
 
             foreach (var location in insideProfile)
             {
                 if (IsUnder(file.FullName, location.Path))
-                    knownBytes[location] += file.Length;
+                    knownBytes[location] += bytes;
             }
 
-            if (file.Length >= LargeFileThreshold)
+            if (bytes >= LargeFileThreshold)
             {
-                largest.Enqueue(new LargeFile(file.FullName, file.Length, Bytes.Format(file.Length), file.LastWriteTime), file.Length);
+                largest.Enqueue(new LargeFile(file.FullName, bytes, Bytes.Format(bytes), file.LastWriteTime), bytes);
                 if (largest.Count > largestFiles)
                     largest.Dequeue();
             }
@@ -126,15 +126,16 @@ public static class DiskUsageCollector
         };
     }
 
-    internal static (long Bytes, bool Partial) Measure(string path, DateTime deadline, Action<FileInfo>? onFile = null)
+    internal static (long Bytes, bool Partial) Measure(string path, DateTime deadline, Action<FileInfo, long>? onFile = null)
     {
         if (File.Exists(path))
         {
             try
             {
                 var single = new FileInfo(path);
-                onFile?.Invoke(single);
-                return (single.Length, false);
+                var size = FolderUsageCollector.OnDisk(single);
+                onFile?.Invoke(single, size);
+                return (size, false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -154,8 +155,9 @@ public static class DiskUsageCollector
                 if ((file.Attributes & NotOnDisk) != 0)
                     continue;
 
-                total += file.Length;
-                onFile?.Invoke(file);
+                var bytes = FolderUsageCollector.OnDisk(file);
+                total += bytes;
+                onFile?.Invoke(file, bytes);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
@@ -308,6 +310,7 @@ public static class DiskUsageCollector
     private static RecycleBinInfo? QueryRecycleBin()
     {
         var info = new ShQueryRbInfo { Size = Marshal.SizeOf<ShQueryRbInfo>() };
-        return ShQueryRecycleBin(null, ref info) == 0 ? new RecycleBinInfo(info.Bytes, Bytes.Format(info.Bytes), info.Items) : null;
+        return ShQueryRecycleBin(null, ref info) == 0 ? new RecycleBinInfo(info.Bytes, Bytes.Format(info.Bytes), info.Items,
+            info.Items > 0 ? "Emptying it frees this space and can't be undone: storage.recycle-bin.empty." : null) : null;
     }
 }

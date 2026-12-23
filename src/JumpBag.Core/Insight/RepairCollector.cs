@@ -19,6 +19,9 @@ public sealed record RepairReport
     public SystemFileScan? SystemFiles { get; init; }
     public bool RestartPending { get; init; }
     public List<string> RestartReasons { get; init; } = [];
+
+    /// <summary>Files Windows replaces or deletes at the next restart. An installer or a driver left them, and only that program waits for it.</summary>
+    public int FilesWaitingForRestart { get; init; }
     public Dictionary<string, ServiceStatus> UpdateServices { get; init; } = [];
     public List<UpdateFailure> UpdateFailures { get; init; } = [];
     public double? UpdateCacheGb { get; init; }
@@ -58,6 +61,7 @@ public static partial class RepairCollector
             notes.Add("Component store health needs administrator rights.");
 
         var reasons = RestartReasons();
+        var waiting = FilesWaiting();
         var services = ServicesCollector.Status(UpdateServiceNames, notes, "Update services");
         var failures = UpdateFailures(days, notes);
         var files = SystemFiles(notes);
@@ -70,12 +74,13 @@ public static partial class RepairCollector
             SystemFiles = files,
             RestartPending = reasons.Count > 0,
             RestartReasons = reasons,
+            FilesWaitingForRestart = waiting.Count,
             UpdateServices = services,
             UpdateFailures = failures,
             UpdateCacheGb = cache,
             Recovery = recovery,
             Problems = Problems(store, services),
-            Findings = [.. Findings(files, reasons, failures, cache), .. BootPartitions.Findings(recovery), .. ManagedUpdateFindings(JumpBag.Core.Settings.UpdateManagement.Read())],
+            Findings = [.. Findings(files, reasons, failures, cache, waiting), .. BootPartitions.Findings(recovery), .. ManagedUpdateFindings(JumpBag.Core.Settings.UpdateManagement.Read())],
             Notes = notes,
         };
     }
@@ -154,10 +159,16 @@ public static partial class RepairCollector
             reasons.Add("Windows Update installed updates that need a restart");
         }
 
-        if (Reg.Get(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") is string[] { Length: > 0 })
-            reasons.Add("files are waiting to be replaced at the next restart");
         return reasons;
     }
+
+    /// <summary>The files in PendingFileRenameOperations, which lists each file and then its new name (empty to delete it).</summary>
+    private static List<string> FilesWaiting() =>
+        Reg.Get(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") is string[] pairs ? FilesIn(pairs) : [];
+
+    /// <summary>Each file is written as \??\C:\..., sometimes with a number before it (*1\??\C:\...).</summary>
+    internal static List<string> FilesIn(string[] pairs) =>
+        pairs.Where((_, i) => i % 2 == 0).Select(file => file[(file.IndexOf(@"\??\", StringComparison.Ordinal) is var at and >= 0 ? at + 4 : 0)..]).ToList();
 
     /// <summary>
     /// Windows Update writes installs (event 19) and failures (event 20) to the System log, not to its own Operational log.
@@ -382,7 +393,7 @@ public static partial class RepairCollector
         return problems;
     }
 
-    internal static List<string> Findings(SystemFileScan? files, List<string> restart, List<UpdateFailure> failures, double? cacheGb)
+    internal static List<string> Findings(SystemFileScan? files, List<string> restart, List<UpdateFailure> failures, double? cacheGb, List<string>? waiting = null)
     {
         var findings = new List<string>();
 
@@ -393,6 +404,8 @@ public static partial class RepairCollector
 
         if (restart.Count > 0)
             findings.Add($"A restart is pending: {string.Join("; ", restart)}. Restart before repairing or updating anything else.");
+        else if (waiting is { Count: > 0 })
+            findings.Add($"{waiting.Count} file(s) are waiting to be replaced or deleted at the next restart, such as {waiting[0]}. An installer or a driver left them. Some installers refuse to run until then, and nothing else has to wait.");
 
         foreach (var group in failures.GroupBy(f => f.Code).OrderByDescending(g => g.Count()))
         {

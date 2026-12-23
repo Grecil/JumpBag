@@ -65,7 +65,8 @@ public sealed class RulesEngine(IReadOnlyList<WatchRule> rules, WatchStore store
             .Replace("{count}", recent.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
             .Replace("{window}", Window(when.WithinHours), StringComparison.Ordinal)
             .Replace("{last}", e.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{provider}", e.Provider, StringComparison.Ordinal);
+            .Replace("{provider}", e.Provider, StringComparison.Ordinal)
+            .Replace("{crash}", Crash(e), StringComparison.Ordinal);
         return new Finding
         {
             Key = $"{rule.Id}@{e.Time:O}",
@@ -148,6 +149,13 @@ public sealed class RulesEngine(IReadOnlyList<WatchRule> rules, WatchStore store
             Evidence = [Describe(timing), .. earlier.Take(3).Select(Describe)],
             Next = rule.Next?.Trim(),
         };
+    }
+
+    /// <summary>What Windows wrote about an unclean restart (Kernel-Power 41): a blue screen that left no dump has its code only there.</summary>
+    private static string Crash(WatchEvent e)
+    {
+        var crash = CrashCollector.FromKernelPower(e.Time, e.Data);
+        return crash.BugCheck is null ? crash.Detail ?? crash.Kind : $"{crash.Kind} {crash.BugCheck} {crash.BugCheckName}".TrimEnd();
     }
 
     private static string Window(int hours) => hours % 24 == 0 && hours >= 48 ? $"{hours / 24} days" : hours == 24 ? "24 hours" : $"{hours} hours";

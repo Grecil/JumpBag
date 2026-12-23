@@ -177,6 +177,18 @@ public class InsightParsingTests
     }
 }
 
+public class BootTimingTests
+{
+    [Fact]
+    public void SaysWhenTheLastStartWasNotTimed()
+    {
+        var boot = new DateTime(2026, 12, 20, 9, 0, 0);
+        Assert.Contains("2026-11-30", BootCollector.Untimed(boot, new DateTime(2026, 11, 30, 8, 0, 0)), StringComparison.Ordinal);
+        Assert.Null(BootCollector.Untimed(boot, boot.AddMinutes(2)));
+        Assert.Null(BootCollector.Untimed(boot, null)); // nothing was timed or could be read: another note says why
+    }
+}
+
 public class DiskMeasureTests
 {
     [Fact]
@@ -189,11 +201,20 @@ public class DiskMeasureTests
         try
         {
             var seen = 0;
-            var (bytes, partial) = DiskUsageCollector.Measure(root, DateTime.UtcNow.AddMinutes(1), _ => seen++);
+            // A sparse file is as long as it was made, and takes no space until something is written.
+            var sparse = Path.Combine(root, "sparse.bin");
+            File.WriteAllBytes(sparse, []);
+            using (var fsutil = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("fsutil", ["sparse", "setflag", sparse]) { CreateNoWindow = true })!)
+                fsutil.WaitForExit();
+            using (var stream = File.OpenWrite(sparse))
+                stream.SetLength(50_000_000);
+            Assert.True(File.GetAttributes(sparse).HasFlag(FileAttributes.SparseFile));
+
+            var (bytes, partial) = DiskUsageCollector.Measure(root, DateTime.UtcNow.AddMinutes(1), (_, _) => seen++);
 
             Assert.Equal(1234, bytes);
             Assert.False(partial);
-            Assert.Equal(2, seen);
+            Assert.Equal(3, seen);
         }
         finally
         {

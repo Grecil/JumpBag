@@ -382,7 +382,7 @@ internal static class RecipeCommands
 
         // Before the checkpoint, which takes a while: an interrupted change would refuse the first action anyway.
         List<JournalEntry> interrupted;
-        using (journal.AcquireLock())
+        using (journal.AcquireLock(journal.ChangeWait))
             interrupted = journal.MarkInterrupted();
         if (interrupted.Count > 0)
         {

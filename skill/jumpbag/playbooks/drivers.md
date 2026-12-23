@@ -21,6 +21,8 @@
 
 **Yellow mark or error code.** Read the explained code. Code 28 (no driver): Windows Update's optional updates, or the maker's site. Code 43 or 10 (device reported a problem or won't start): a rollback if an older version exists, otherwise a newer driver from the maker, otherwise the hardware. Code 22 (disabled): ask whether it was disabled on purpose.
 
+**A touchpad, some keys, Fn keys or the keyboard backlight stopped working.** `get_devices` first: a problem device names the cause. If it lists none, ask whether the key or touchpad works in the firmware setup (UEFI/BIOS): if it fails there too, it's the hardware or a firmware setting, not Windows. Fn keys and the backlight usually need the PC maker's own service or app: look for a stopped or removed one with `get_services` and `get_installed_apps`. For a touchpad, check that it isn't turned off in Settings > Bluetooth & devices > Touchpad, or with its Fn key.
+
 **Old drivers.** `get_devices` flags graphics, network, audio and Bluetooth drivers three or more years old. Newer ones from Windows Update or the maker often fix drops, crashes and sleep problems. Laptops: prefer the PC maker's support page (it matches the exact model).
 
 **"A newer driver is on disk but not in use."** If it arrived since the last restart, restart first. Otherwise Windows didn't switch by itself: in Device Manager, open the device, Update driver, Search automatically for drivers. "Browse my computer, Let me pick" shows every version on the PC.

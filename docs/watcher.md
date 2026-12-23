@@ -42,7 +42,7 @@ when:
   count: 1                              # events: this many in the window raise a finding
   within_hours: 24
   unless_message: []                    # phrases that mark an event as harmless
-explain: >-                             # {count}, {window}, {last} and {provider} are filled in
+explain: >-                             # {count}, {window}, {last} and {provider} are filled in, and {crash} for Kernel-Power 41
   Windows restarted without a clean shutdown {count} time(s) in the last {window} ...
 next: get_crash_history tells these apart ...
 ```

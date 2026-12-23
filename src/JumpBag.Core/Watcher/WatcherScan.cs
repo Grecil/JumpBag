@@ -7,7 +7,9 @@ public sealed record WatcherReport
     public string Source { get; init; } = "";
 
     public bool ServiceInstalled { get; init; }
-    public int Rules { get; init; }
+
+    /// <summary>How many rules the scan used. The service's own count isn't in its store, so it's left out there.</summary>
+    public int? Rules { get; init; }
     public List<Finding> Findings { get; init; } = [];
     public List<string> Notes { get; init; } = [];
 }
