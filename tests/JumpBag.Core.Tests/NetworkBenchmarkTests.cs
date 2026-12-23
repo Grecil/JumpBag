@@ -154,7 +154,7 @@ public class NetworkBenchmarkTests
     [Fact]
     public void FindsDoubleNat()
     {
-        var b = Healthy() with { Route = [new(1, "192.168.0.1", true, 3), new(2, "192.168.1.1", true, 3), new(3, null, false, null), new(4, "202.88.156.197", false, 4)] };
+        var b = Healthy() with { Route = [new(1, "192.168.0.1", true, 3), new(2, "192.168.1.1", true, 3), new(3, null, false, null), new(4, "203.0.113.197", false, 4)] };
 
         Assert.Contains(NetworkBenchmarker.Rank(b), x => x.Finding.StartsWith("Double NAT", StringComparison.Ordinal));
     }

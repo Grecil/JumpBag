@@ -278,7 +278,7 @@ public static class HardwareAddress
             ? string.Join('-', bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture)))
             : null;
 
-    /// <summary>An address written without separators, as WMI gives it ("546CEB2AF4BD").</summary>
+    /// <summary>An address written without separators, as WMI gives it ("00005E005301").</summary>
     public static string? Parse(string? text) =>
         System.Net.NetworkInformation.PhysicalAddress.TryParse(text, out var address) ? Format(address) : null;
 

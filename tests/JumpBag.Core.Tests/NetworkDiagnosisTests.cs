@@ -276,7 +276,7 @@ public class NetworkLadderTests
     {
         NetworkDiagnoser.AdapterInfo[] all =
         [
-            new("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz", State: 3, Virtual: false, "22.160.0.4", "2022-08-14", "54-6C-EB-2A-F4-BD"),
+            new("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz", State: 3, Virtual: false, "22.160.0.4", "2022-08-14", "00-00-5E-00-53-01"),
             new("Ethernet", "Realtek PCIe GbE Family Controller", State: 2, Virtual: false, "10.77", "2025-08-07", null), // on, and shown already
             new("Ethernet 2", "USB GbE", State: 3, Virtual: false, null, null, null),                                     // off, but shown already
             new("Local Area Connection* 3", "Microsoft Wi-Fi Direct Virtual Adapter #3", State: 3, Virtual: true, null, null, null),
@@ -285,7 +285,7 @@ public class NetworkLadderTests
         var off = Assert.Single(NetworkDiagnoser.TurnedOff(all, ["ethernet", "ethernet 2"]));
 
         Assert.Equal(("Wi-Fi", "wifi", false, "22.160.0.4"), (off.Name, off.Kind, off.Enabled, off.DriverVersion));
-        Assert.Equal("54-6C-EB-2A-F4-BD", off.MacAddress);
+        Assert.Equal("00-00-5E-00-53-01", off.MacAddress);
     }
 
     /// <summary>On this PC: .NET also lists adapters that were unplugged long ago, and turned-off ones like any other.</summary>
@@ -317,7 +317,7 @@ public class NetworkLadderTests
     }
 
     [Theory]
-    [InlineData("546CEB2AF4BD", "54-6C-EB-2A-F4-BD")]
+    [InlineData("00005E005301", "00-00-5E-00-53-01")]
     [InlineData("000000000000", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
