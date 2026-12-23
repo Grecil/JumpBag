@@ -1,24 +1,26 @@
 using System.Collections;
 using System.Globalization;
 using System.Management.Automation;
+using System.Text;
 using System.Text.RegularExpressions;
+using JumpBag.Engine.Checkpoints;
 using Microsoft.Win32;
 
 namespace JumpBag.Engine;
 
 /// <summary>
 /// Edit-KeyboardLayout: adds or removes one keyboard layout in the user's language list, or puts a saved
-/// list back. Windows' International module does the writing (Set-WinUserLanguageList), but its list
-/// objects are awkward to edit in place, so this cmdlet edits them. The order of languages
+/// list back; List returns the list as it is. Windows' International module does the reading and writing, in Windows
+/// PowerShell: on Windows 10 it doesn't work in PowerShell 7. The order of languages
 /// is never changed (the first is the preferred display language), and the last keyboard of the first
 /// language, or the last keyboard overall, is never removed.
 /// </summary>
 [Cmdlet(VerbsData.Edit, "KeyboardLayout")]
-[OutputType(typeof(string))]
+[OutputType(typeof(string), typeof(Hashtable))]
 public sealed partial class KeyboardLayoutCommand : PSCmdlet
 {
     [Parameter(Mandatory = true)]
-    [ValidateSet("Add", "Remove", "Restore")]
+    [ValidateSet("List", "Add", "Remove", "Restore")]
     public string Operation { get; set; } = "";
 
     /// <summary>The language the keyboard belongs to, such as en-US. For Add, the language is added if it isn't in the list.</summary>
@@ -79,11 +81,18 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
         return key is not null;
     }
 
+    /// <summary>Windows renames some languages when it saves the list: ja-JP becomes ja, and zh-CN becomes zh-Hans-CN. keyboard.ps1 has the same rule.</summary>
+    internal static bool SameLanguage(string a, string b)
+    {
+        string[] x = a.ToUpperInvariant().Split('-'), y = b.ToUpperInvariant().Split('-');
+        return x[0] == y[0] && (x.All(y.Contains) || y.All(x.Contains));
+    }
+
     /// <summary>Plans a change on a plain copy of the list: (tag, keyboards) in order. Throws when the change isn't allowed.</summary>
     internal static List<(string Tag, List<string> Layouts)> Plan(List<(string Tag, List<string> Layouts)> current, string operation, string? language, string? layout)
     {
         var list = current.Select(l => (l.Tag, Layouts: l.Layouts.ToList())).ToList();
-        int Find(string tag) => list.FindIndex(l => l.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase));
+        int Find(string tag) => list.FindIndex(l => l.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase)) is >= 0 and var exact ? exact : list.FindIndex(l => SameLanguage(l.Tag, tag));
 
         if (operation == "Add")
         {
@@ -125,35 +134,45 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
         return list;
     }
 
-    private IList Invoke(string script, params object[] args)
+    private static string WindowsPowerShell(string script)
     {
-        var output = InvokeCommand.InvokeScript(script, true, System.Management.Automation.Runspaces.PipelineResultTypes.None, null, args);
-        var items = new List<object>();
-        foreach (var item in output)
-        {
-            if (item?.BaseObject is IList inner)
-                items.AddRange(inner.Cast<object>());
-            else if (item?.BaseObject is { } single)
-                items.Add(single);
-        }
-
-        return items;
+        var result = AreaFile.PowerShell(script);
+        return result is { Succeeded: true } ? result.Output : throw new InvalidOperationException($"Windows' language list couldn't be read or changed: {AreaFile.Failure(result)}");
     }
 
-    private static string Tag(object language) => (string)PSObject.AsPSObject(language).Properties["LanguageTag"].Value;
+    private static List<(string Tag, List<string> Layouts)> Current() =>
+        WindowsPowerShell("$list = Get-WinUserLanguageList; foreach ($l in $list) { \"$($l.LanguageTag)=$($l.InputMethodTips -join ',')\" }")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split('=', 2))
+            .Select(parts => (parts[0], parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries).ToList()))
+            .ToList();
 
-    private static IList Tips(object language) => (IList)PSObject.AsPSObject(language).Properties["InputMethodTips"].Value;
+    /// <summary>Rebuilds the list in the wanted order, keeping each existing language's own settings. No layouts means Windows' default keyboard.</summary>
+    internal static string SetScript(List<(string Tag, List<string> Layouts)> wanted)
+    {
+        var script = new StringBuilder("$have = @{}; $list = Get-WinUserLanguageList; foreach ($l in $list) { $have[$l.LanguageTag] = $l }; ");
+        script.Append(CultureInfo.InvariantCulture, $"$new = New-WinUserLanguageList {AreaFile.Quote(wanted[0].Tag)}; $new.Clear(); ");
+        foreach (var (tag, layouts) in wanted)
+        {
+            script.Append(CultureInfo.InvariantCulture, $"$l = $have[{AreaFile.Quote(tag)}]; if (-not $l) {{ $l = (New-WinUserLanguageList {AreaFile.Quote(tag)})[0] }}; ");
+            if (layouts.Count > 0)
+                script.Append("$l.InputMethodTips.Clear(); ").AppendJoin("", layouts.Select(t => $"$l.InputMethodTips.Add({AreaFile.Quote(t)}); "));
+            script.Append("$new.Add($l); ");
+        }
 
-    private object NewLanguage(string tag) =>
-        Invoke("param($t) New-WinUserLanguageList -Language $t", tag).Cast<object>().FirstOrDefault()
-        ?? throw new InvalidOperationException($"Windows couldn't add the language {tag}.");
+        return script.Append("Set-WinUserLanguageList -LanguageList $new -Force -WarningAction SilentlyContinue").ToString();
+    }
 
     protected override void ProcessRecord()
     {
         Language = string.IsNullOrWhiteSpace(Language) ? null : Language.Trim();
         Layout = string.IsNullOrWhiteSpace(Layout) ? null : Layout.Trim();
-        var languages = Invoke("Get-WinUserLanguageList").Cast<object>().ToList();
-        var current = languages.Select(l => (Tag(l), Tips(l).Cast<string>().ToList())).ToList();
+        if (Operation == "List")
+        {
+            foreach (var (tag, layouts) in Current())
+                WriteObject(new Hashtable { ["tag"] = tag, ["layouts"] = layouts.ToArray() });
+            return;
+        }
 
         List<(string Tag, List<string> Layouts)> wanted;
         if (Operation == "Restore")
@@ -174,7 +193,7 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
         {
             if (Operation == "Add" && Layout is not null && !LayoutInstalled(CheckLayout(Layout)))
                 throw new InvalidOperationException($"Windows doesn't have the keyboard layout {Layout[5..]}.");
-            wanted = Plan(current, Operation, Language, Layout);
+            wanted = Plan(Current(), Operation, Language, Layout);
         }
 
         if (Check)
@@ -183,23 +202,7 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
             return;
         }
 
-        // Rebuild the list in the wanted order, keeping each existing language's own settings.
-        var chosen = wanted.Select(w => languages.FirstOrDefault(l => Tag(l).Equals(w.Tag, StringComparison.OrdinalIgnoreCase)) ?? NewLanguage(w.Tag)).ToList();
-        var result = NewContainer(chosen[0]);
-        foreach (var ((_, layouts), language) in wanted.Zip(chosen))
-        {
-            if (layouts.Count > 0)
-            {
-                var tips = Tips(language);
-                tips.Clear();
-                foreach (var layout in layouts)
-                    tips.Add(layout);
-            }
-
-            result.Add(language);
-        }
-
-        Invoke("param($l) Set-WinUserLanguageList -LanguageList $l -Force -WarningAction SilentlyContinue", result);
+        WindowsPowerShell(SetScript(wanted));
         WriteObject(string.Join("; ", wanted.Select(w => $"{w.Tag}: {string.Join(", ", w.Layouts)}")));
     }
 
@@ -213,8 +216,4 @@ public sealed partial class KeyboardLayoutCommand : PSCmdlet
 
         static object? Unwrap(object? value) => value is PSObject inner ? inner.BaseObject : value;
     }
-
-    /// <summary>An empty list of the type Set-WinUserLanguageList takes (a list of the language objects' own type).</summary>
-    private static IList NewContainer(object language) =>
-        (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(language.GetType()))!;
 }

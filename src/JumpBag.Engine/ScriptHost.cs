@@ -103,7 +103,9 @@ public sealed class ScriptSession : IDisposable
         {
             var manifest = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules", module, $"{module}.psd1");
             using var shell = PowerShell.Create(runspace);
-            shell.AddCommand("Import-Module").AddParameter("Name", manifest).AddParameter("Global").AddParameter("SkipEditionCheck");
+            shell.AddCommand("Import-Module").AddParameter("Name", manifest).AddParameter("Global")
+                // Windows 10's Appx module doesn't run in PowerShell 7, so Windows PowerShell runs it there.
+                .AddParameter(module == "Appx" && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "UseWindowsPowerShell" : "SkipEditionCheck");
             ScriptHost.Run(shell, $"importing Windows module {module}");
             importedModules.Add(module);
         }

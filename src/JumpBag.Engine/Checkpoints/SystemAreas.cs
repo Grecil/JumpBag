@@ -639,11 +639,12 @@ internal sealed class DefenderArea : ICheckpointArea
 
     private static List<DefenderExclusion>? Read(List<string> notes)
     {
-        var rows = Wmi.Query(Wmi.Defender, "SELECT " + string.Join(", ", Kinds) + " FROM MSFT_MpPreference", notes, "defender");
+        var rows = Wmi.Query(Wmi.Defender, "SELECT * FROM MSFT_MpPreference", notes, "defender");
         if (rows.Count == 0)
             return null;
         var exclusions = new List<DefenderExclusion>();
-        foreach (var kind in Kinds)
+        var known = rows[0].Properties.Cast<PropertyData>().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var kind in Kinds.Where(known.Contains)) // older versions of Defender have no ExclusionIpAddress
         {
             foreach (var value in rows[0][kind] as string[] ?? [])
             {

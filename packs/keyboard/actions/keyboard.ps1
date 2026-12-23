@@ -1,20 +1,21 @@
-# Keyboard layouts. Reading the language list is plain PowerShell; changing it goes through the
+# Keyboard layouts. Reading and changing the language list goes through the
 # engine's Edit-KeyboardLayout, which keeps the order of languages and never removes the last keyboard.
 
 function GetLayouts {
-    $languages = @()
-    # Get-WinUserLanguageList writes the whole list as one object; foreach enumerates it.
-    $list = Get-WinUserLanguageList
-    foreach ($language in $list) {
-        $languages += @{ tag = "$($language.LanguageTag)"; layouts = @($language.InputMethodTips | ForEach-Object { "$_" }) }
-    }
-    return @{ languages = $languages }
+    return @{ languages = @(Edit-KeyboardLayout -Operation List) }
+}
+
+# Windows renames some languages when it saves the list: ja-JP becomes ja, and zh-CN becomes zh-Hans-CN.
+function Test-SameLanguage {
+    param([string] $A, [string] $B)
+    $x = $A -split '-'; $y = $B -split '-'
+    return $x[0] -eq $y[0] -and (-not ($x | Where-Object { $_ -notin $y }) -or -not ($y | Where-Object { $_ -notin $x }))
 }
 
 function Find-Layout {
     param([string] $Language, [string] $Layout)
     foreach ($entry in (GetLayouts).languages) {
-        if ($Language -ne '' -and $entry.tag -ne $Language) { continue }
+        if ($Language -ne '' -and -not (Test-SameLanguage -A $entry.tag -B $Language)) { continue }
         if ($Layout -eq '' -or $entry.layouts -contains $Layout) { return $true }
     }
     return $false

@@ -18,4 +18,12 @@ Describe 'Finding a keyboard' {
         Find-Layout -Language 'fr-FR' -Layout '' | Should -BeTrue
         Find-Layout -Language 'de-DE' -Layout '' | Should -BeFalse
     }
+
+    It 'finds a language that Windows renamed' {
+        Mock GetLayouts { @{ languages = @(@{ tag = 'ja'; layouts = @() }, @{ tag = 'zh-Hans-CN'; layouts = @() }, @{ tag = 'sr-Latn-RS'; layouts = @() }) } }
+        Find-Layout -Language 'ja-JP' -Layout '' | Should -BeTrue
+        Find-Layout -Language 'zh-CN' -Layout '' | Should -BeTrue
+        Find-Layout -Language 'zh-TW' -Layout '' | Should -BeFalse
+        Find-Layout -Language 'sr-Cyrl-RS' -Layout '' | Should -BeFalse
+    }
 }

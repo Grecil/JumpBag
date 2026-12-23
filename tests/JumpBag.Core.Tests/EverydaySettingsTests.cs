@@ -114,6 +114,18 @@ public sealed class EverydaySettingsTests : IDisposable
     public void RefusesUnknownLanguages(string tag) =>
         Assert.Throws<InvalidOperationException>(() => KeyboardLayoutCommand.CheckLanguage(tag));
 
+    [Theory]
+    [InlineData("ja", "ja-JP", true)]
+    [InlineData("zh-Hans-CN", "zh-CN", true)]
+    [InlineData("zh-Hans-CN", "zh-TW", false)]
+    [InlineData("sr-Latn-RS", "sr-Cyrl-RS", false)]
+    [InlineData("en-GB", "en-US", false)]
+    public void KnowsALanguageThatWindowsRenamed(string listed, string asked, bool same)
+    {
+        Assert.Equal(same, KeyboardLayoutCommand.SameLanguage(listed, asked));
+        Assert.Equal(same ? 1 : 2, KeyboardLayoutCommand.Plan([(listed, [])], "Add", asked, "0409:00000409").Count);
+    }
+
     [Fact]
     public void RefusesRemovingAKeyboardThatIsNotThereBeforeAnythingChanges()
     {
@@ -165,11 +177,11 @@ public sealed class EverydaySettingsTests : IDisposable
     [Fact]
     public void CapturesEachLanguageSeparately()
     {
-        // The capture runs Windows' own language list command in the constrained session; it must list
+        // The capture runs Windows' own language list command in Windows PowerShell; it must list
         // languages one by one, as the registry does, or undo would put back a garbled list.
         using var session = new ScriptSession();
         var script = Path.Combine(Packs(), "keyboard", "actions", "keyboard.ps1");
-        var captured = ScriptHost.ToJson(Assert.Single(session.Invoke(script, "GetLayouts", new Dictionary<string, object?>(), ["Get-WinUserLanguageList", "ForEach-Object"])))!;
+        var captured = ScriptHost.ToJson(Assert.Single(session.Invoke(script, "GetLayouts", new Dictionary<string, object?>(), ["Edit-KeyboardLayout"])))!;
 
         var tags = captured["languages"]!.AsArray().Select(l => l!["tag"]!.ToString()).ToList();
         Assert.Equal(EverydaySettingsCollector.Languages().Select(l => l.Tag), tags);

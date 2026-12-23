@@ -21,6 +21,8 @@ If something doesn't work, open a [GitHub issue](https://github.com/Grecil/JumpB
 - **Admin sessions and the tray icon start without a security warning each time.** Windows marks files that you download, and setup used to copy that mark. So Windows stopped the installed programs with an "unknown publisher" window. Now the installed copy has no mark, as with other installers.
 - **Names with accents are read correctly.** An account name such as `Zoë` came back with a broken letter when an agent ran JumpBag. The output of older Windows tools had the same problem.
 - **Setup works with Codex when your user folder has an apostrophe**, as in `C:\Users\O'Neil`. It used to fail for Codex only.
+- **Removing Store apps works on Windows 10.** `debloat.app.remove` failed there every time, because it could not load Windows' own tools for Store apps.
+- **Adding and removing keyboards works on Windows 10**, where it failed for the same reason. On every version of Windows, you can now add languages that Windows renames, such as Japanese (`ja-JP` becomes `ja`) and Chinese.
 - **`get_repair_status` could take over a minute** after a large Windows update. Now it takes a few seconds.
 - **Suggested commands keep your folders.** If you use `--journal`, `--packs` or `--checkpoints`, the commands that JumpBag suggests now repeat them. So you can copy a command and run it as it is.
 - **`get_activity` leaves out JumpBag's own work.** It used to count its own checks, so the processor looked busier than it was. Now it shows JumpBag's share separately, and says so when that share is large.

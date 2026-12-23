@@ -44,7 +44,8 @@ function Get-ProvisionedEntry {
         Where-Object { $_.PSChildName -like "$($PackageName)_*" })
     foreach ($entry in $entries) {
         $path = (Get-ItemProperty -LiteralPath $entry.PSPath -Name Path -ErrorAction SilentlyContinue).Path
-        if ($path -and (Test-Path -LiteralPath $path)) { return $entry.PSChildName }
+        # Windows 10 writes %SYSTEMDRIVE%\Program Files\... as plain text here.
+        if ($path -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($path)))) { return $entry.PSChildName }
     }
     return $null
 }
