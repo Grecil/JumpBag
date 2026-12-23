@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.4
+
+This version fixes the problems that a full audit of the program found. Most of them were in undo, rollback and the reports. If you have an earlier beta, please update before you use `jumpbag undo` or `jumpbag rollback` again.
+
+**To install or update:** download the zip for your PC, unzip it, and run `.\jumpbag.exe setup` from a normal terminal. Setup keeps your settings, the list of changes and their undo. If you installed the watcher, also run `jumpbag setup --service` from an admin terminal. The [README](https://github.com/Grecil/JumpBag#install) has the details.
+
+**Before you update:** six actions save their old values in a new way. If you want to undo one of those changes, do it with the version that you have now. The first section names them.
 
 ### Actions and undo
 
@@ -85,6 +91,27 @@
 ### Removed
 
 - `jumpbag repair fix`. Start with `get_repair_status`, and run the repair actions that it points to. `jumpbag drivers fix` and `jumpbag network fix` stay.
+
+### Before you install
+
+- **Your AI provider sees what the tools read.** Nothing is masked. It can include user names, Wi-Fi names, and secrets stored in environment variables or the registry. JumpBag itself has no telemetry.
+- **The programs aren't code-signed yet.** SmartScreen or your antivirus may warn you. With Smart App Control on, Windows won't start them. Some versions of Windows can't turn Smart App Control on again without a reinstall.
+- **Undo has limits.** It can't bring back a wiped disk, or deleted data that has no copy. See the [accepted risks](https://github.com/Grecil/JumpBag/blob/main/docs/SAFETY.md#accepted-risks).
+- **Keep your AI client's permission prompt on** for `jumpbag run`, `jumpbag exec`, `jumpbag undo`, `jumpbag rollback` and `jumpbag recipe apply`. That's where you approve changes.
+
+### Known issues
+
+- **The ARM64 version is untested.** It hasn't run on an ARM PC yet. If you try it, tell us how it went.
+- **We haven't tested JumpBag with another firewall app.** If you use one and a report still says that your firewall is off, tell us which one it is.
+- **You may see more than one UAC prompt.** An admin session belongs to the agent process that opened it. Some apps restart that process between messages, which ends the session early. We saw this in T3 Code.
+- **Rollback can't restore every Defender setting.** Windows refuses some, and rollback names them. To set one yourself, use `Set-MpPreference` in an admin terminal.
+- **With a journal of your own (`--journal`), the undo command that JumpBag suggests leaves that option out.** Add it yourself. Without it, the command changes nothing.
+- **`get_activity` counts JumpBag's own work.** Right after a checkup, the processor looks busier than it is.
+- **JumpBag doesn't tell you about new versions.**
+
+### Tell us how it went
+
+Paste the [tester prompt](https://github.com/Grecil/JumpBag/blob/main/docs/tester-report.md) into your agent at the end of a session. Criticism helps most.
 
 ## 0.1.0-beta.3
 
