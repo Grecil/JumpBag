@@ -2,7 +2,7 @@
 
 JumpBag helps an AI agent find out what's wrong with a Windows PC, and fix it. It works with Claude Code, the Claude app, Cursor, VS Code and Codex.
 
-Windows keeps records of crashes, slow boots, failed updates and dropped connections, but they're hard to read. JumpBag gives your agent 39 tools that read them and look for the cause.
+Windows keeps records of crashes, slow boots, failed updates and dropped connections, but they're hard to read. JumpBag gives your agent 40 tools that read them and look for the cause.
 
 It also has 117 actions that change things, from turning off a startup app to rolling back a driver. Most of them can be undone. They save the current state before they change anything, and check the result afterwards. If the change didn't work, JumpBag puts the old state back. If you change your mind later, `jumpbag undo` does the same.
 
