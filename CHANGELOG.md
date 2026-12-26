@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+This version is about graphics problems. JumpBag now sees when the graphics driver stops responding, and reads the heat and power of NVIDIA cards. A new playbook covers games that crash and DirectX errors. It also shows which program has a file open, and lists your restore points.
+
+**To install or update:** download the zip for your PC, unzip it, and run `.\jumpbag.exe setup` from a normal terminal. Most PCs need `win-x64`. Setup keeps your settings, the list of changes and their undo. If you installed the watcher, also run `jumpbag setup --service` from an admin terminal. The new watcher rules need that.
+
+### Known issues
+
+- **JumpBag isn't code-signed yet.** SmartScreen may show a warning, and Smart App Control blocks it.
+- **The ARM64 version is untested.** It hasn't run on an ARM PC yet. If you try it, tell us how it went.
+- **Temperature and power work for NVIDIA cards only.** For AMD and Intel graphics, JumpBag shows the load but not the heat.
+- **We haven't tested JumpBag with another firewall app.** If you use one and a report still says that your firewall is off, tell us which one it is.
+- **You may see more than one UAC prompt.** An admin session belongs to the agent process that opened it. Some apps restart that process between messages, which ends the session early. We saw this in T3 Code.
+
+If something doesn't work, open a [GitHub issue](https://github.com/Grecil/JumpBag/issues).
+
+### Changes since 0.1.0
 
 - **`get_crash_history` shows graphics driver resets.** Sometimes the graphics driver stops responding, and Windows restarts it without a blue screen. A game closes or the screen goes black for a moment. JumpBag now lists each time, and the errors that NVIDIA's driver logs itself.
 - **The watcher tells you when that keeps happening.** It has two new rules, one for Windows' event and one for NVIDIA's.
